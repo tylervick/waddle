@@ -295,6 +295,52 @@ final class BundledFreedoomCopyTests: XCTestCase {
         XCTAssertEqual(try storeContents(), ["freedoom2.wad"])
     }
 
+    /// Killed mid-copy on the last launch of a build that shipped the files,
+    /// then updated to one that does not (#505): the partial file must
+    /// still go, though no copy is made to remove it.
+    func testAPartialFileIsRemovedOnceTheBundleIsGone() async throws {
+        try service.seedBundledContentIfNeeded()
+        let partial = tmp.appendingPathComponent(WADStore.partialCopyPrefix + "freedoom2.wad")
+        try Data(repeating: 0x11, count: 100).write(to: partial)
+
+        try launchWithoutTheBundle()
+        let copied = await service.copyBundledFreedoomIntoLibrary()
+
+        XCTAssertEqual(copied, [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: partial.path))
+    }
+
+    /// A copied row whose file was deleted is being copied again when an
+    /// import of the same file repairs it under a name of its own. The copy
+    /// must not take the row back, nor leave a file no row names.
+    func testAnImportRepairingTheRowDuringARecopyLeavesNoFileWithoutARow() async throws {
+        try await launch()
+        let phase1 = try row("freedoom1.wad")
+        try FileManager.default.removeItem(at: service.fileURL(for: phase1))
+
+        let copying = expectation(description: "the copy is writing")
+        let release = DispatchSemaphore(value: 0)
+        service.bundledCopyProgress = { _ in
+            copying.fulfill()
+            release.wait()
+        }
+        let library = service!
+        let recopy = Task { await library.copyBundledFreedoomIntoLibrary() }
+        await fulfillment(of: [copying], timeout: 10)
+        // What `ImportService` does for the same bytes meanwhile: the row's
+        // file is missing, so the import stores its own copy and repoints it.
+        try FileManager.default.copyItem(at: try FreedoomFixture.directory().appendingPathComponent("freedoom1.wad"),
+                                         to: tmp.appendingPathComponent("freedoom1 (2).wad"))
+        try service.repairFilename(of: phase1, to: "freedoom1 (2).wad", hasMaps: true)
+        release.signal()
+        let copied = await recopy.value
+
+        XCTAssertEqual(copied, [])
+        XCTAssertEqual(try row("freedoom1.wad").filename, "freedoom1 (2).wad", "the import's repair stands")
+        XCTAssertEqual(try storeContents(), ["freedoom1 (2).wad", "freedoom2.wad"],
+                       "the copy that lost the race must not stay behind with no row")
+    }
+
     // MARK: Disk space
 
     func testWithoutRoomNothingIsWrittenAndTheNextLaunchCopies() async throws {
@@ -391,10 +437,42 @@ final class BundledFreedoomCopyTests: XCTestCase {
         XCTAssertEqual(try service.allWADs().map { "\($0.id) \($0.filename) \($0.isBundled)" }.sorted() + playerState(),
                        before, "no row released, re-created or added")
         for wad in try service.allWADs() {
-            XCTAssertEqual(service.fileStatus(for: wad), .bundled, "\(wad.displayName) must still be playable")
+            XCTAssertEqual(service.fileStatus(for: wad), .imported, "\(wad.displayName) must still be playable")
         }
         XCTAssertEqual(service.saveSlots(forKey: phase1.id).map(\.id), ["woofsav0.dsg"])
         XCTAssertEqual(try service.games().count, 2)
+    }
+
+    /// The owner's decision of 2026-11-28: once the bundle no longer carries
+    /// the file (#505), the copy is an ordinary import for everyone, the same
+    /// as a Freedoom the tile restored for a player who skipped the copy. It
+    /// reads "Imported", counts as the player's, and can be deleted, with its
+    /// game and saves, as any imported IWAD can. While the bundle carries the
+    /// file, the same row is the app's and cannot be deleted.
+    func testOnceTheBundleIsGoneTheCopyIsAnOrdinaryDeletableImport() async throws {
+        try await launch()
+        let phase1 = try row("freedoom1.wad")
+        XCTAssertThrowsError(try service.deleteWAD(phase1), "with the bundle, the copy is the app's") {
+            XCTAssertEqual($0 as? LibraryError, .wadIsBundled)
+        }
+        let saves = try writeSave(forGameID: phase1.id)
+
+        try launchWithoutTheBundle()
+
+        XCTAssertFalse(service.cameWithTheApp(phase1))
+        XCTAssertEqual(service.fileStatus(for: phase1), .imported)
+        XCTAssertFalse(try service.isFactoryState(), "Freedoom is the player's now, as a restored one is")
+        XCTAssertEqual(UsageGameBucket.of(try XCTUnwrap(try service.game(id: phase1.id)), in: service), .imported)
+        let file = service.fileURL(for: phase1)
+
+        try service.deleteWAD(phase1)
+
+        XCTAssertNil(try service.wad(id: phase1.id))
+        XCTAssertNil(try service.game(id: phase1.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saves.path))
+        try service.seedBundledContentIfNeeded()
+        XCTAssertEqual(try service.allWADs().map(\.displayName), ["Freedoom Phase 2"], "nothing comes back on its own")
     }
 
     /// The same on Freedoom 0.13.0's own bytes, the only ones the Get

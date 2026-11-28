@@ -328,8 +328,8 @@ existing version. The dry run only says what it would create; with
 - [ ] **App Privacy:** "Data Not Collected" across the board — the app
       collects nothing (matches
       `App/PrivacyInfo.xcprivacy`: `NSPrivacyCollectedDataTypes` empty,
-      `NSPrivacyTracking` false, UserDefaults reason CA92.1 and
-      FileTimestamp only). The answer never changes, but the questionnaire
+      `NSPrivacyTracking` false, UserDefaults reason CA92.1,
+      FileTimestamp C617.1 and DiskSpace E174.1 only; DiskSpace since #562). The answer never changes, but the questionnaire
       must still be **completed and published once** — that is the gate,
       not the value. Web UI only: App Privacy is absent from the REST API
       entirely (`appDataUsages` and friends 404 at the resource level), so

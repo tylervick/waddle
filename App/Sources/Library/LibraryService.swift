@@ -10,7 +10,8 @@ enum LibraryError: Error, Equatable {
     /// Bundled files are never deletable (spec §4.4): they live in the signed
     /// app bundle, and deleting the row would orphan its base game's saves —
     /// the seeder would simply re-create both under a fresh id. Their copies
-    /// in the store are not deletable either (issue #562,
+    /// in the store are not deletable either while the bundle carries the
+    /// file (issue #562,
     /// `LibraryService.cameWithTheApp`).
     case wadIsBundled
     /// A base game *is* its IWAD; its base cannot change (spec §3.2).
@@ -250,22 +251,32 @@ final class LibraryService {
     }
 
     /// Whether `wad` came with the app: bundled, or the copy of a bundled
-    /// file that `copyBundledFreedoomIntoLibrary()` made. Everything that
-    /// treated a bundled Freedoom as the app's rather than the player's reads
-    /// this, not `isBundled`, so the copy changes nothing the player sees:
-    /// factory state, the base picker's and Files' order, pairing, the usage
-    /// buckets, the Files label and the delete rule. `isBundled` itself now
-    /// says only where the bytes are read from.
+    /// file that `copyBundledFreedoomIntoLibrary()` made **while the bundle
+    /// still carries that file**. Everything that treated a bundled Freedoom
+    /// as the app's rather than the player's reads this, not `isBundled`, so
+    /// the copy changes nothing the player sees: factory state, the base
+    /// picker's and Files' order, pairing, the usage buckets, the Files label
+    /// and the delete rule. `isBundled` itself now says only where the bytes
+    /// are read from.
+    ///
+    /// Once a build no longer carries the file (#505), a copied row is an
+    /// ordinary import, the same as a Freedoom restored by the Get Freedoom
+    /// tile for a player who skipped the copy (owner's decision, 2026-11-28):
+    /// deletable, labelled Imported, and counted as the player's. That needs
+    /// no migration, so no player can miss it, and no row is ever left
+    /// undeletable without a file.
     func cameWithTheApp(_ wad: WADFile) -> Bool {
-        wad.isBundled || providedFreedoom[wad.id.uuidString] != nil
+        bundledEntry(of: wad) != nil
     }
 
     /// The bundled file a row that came with the app came as, or nil for a
-    /// row that did not. Unlike its `filename`, this does not change when a
-    /// copy has to be stored under another name.
+    /// row that did not (`cameWithTheApp`). Unlike its `filename`, this does
+    /// not change when a copy has to be stored under another name.
     func bundledEntry(of wad: WADFile) -> String? {
         if wad.isBundled { return wad.filename }
-        return providedFreedoom[wad.id.uuidString]
+        guard let entry = providedFreedoom[wad.id.uuidString],
+              FileManager.default.fileExists(atPath: bundledURL(forFilename: entry).path) else { return nil }
+        return entry
     }
 
     /// Whether a row copied from `entry` is still in the library. Keyed on
@@ -302,6 +313,12 @@ final class LibraryService {
         guard !isCopyingBundledFreedoom else { return [] }
         isCopyingBundledFreedoom = true
         defer { isCopyingBundledFreedoom = false }
+        // Before anything that needs the bundle: a copy killed on the last
+        // launch of a build that still shipped the files leaves a partial
+        // file, and a later build without them never reaches
+        // `storeVerifiedCopy`, which would otherwise be the one to remove it.
+        let store = self.store
+        await Task.detached { store.removePartialCopies() }.value
         var copied: [String] = []
         for entry in Self.freedoomIWADs {
             do {
@@ -334,7 +351,7 @@ final class LibraryService {
               // The seeder re-hashes a placeholder while the file ships, so
               // this holds by now; the copy must be checked against real bytes.
               !wad.sha1.hasPrefix(Self.legacyBundledSHA1Prefix) else { return false }
-        let id = wad.id, sha1 = wad.sha1
+        let id = wad.id, sha1 = wad.sha1, filenameBefore = wad.filename
         let preferredName = wad.isBundled ? entry : wad.filename
         let reserved = try claimedStoreFilenames(excluding: wad)
         let store = self.store, capacity = availableCapacity, progress = bundledCopyProgress
@@ -344,9 +361,14 @@ final class LibraryService {
                                         reserved: reserved, headroom: headroom,
                                         availableCapacity: capacity, progress: progress)
         }.value
-        // The row may have changed while the copy ran off the main actor.
+        // The row may have changed while the copy ran off the main actor:
+        // gone, given other bytes, or (a copied row whose file had gone)
+        // repaired by an import of the same file, which stored it under a
+        // name of its own. Then the copy is not needed, and is removed
+        // unless a row names it, rather than left with no row.
         guard let row = try self.wad(id: id), row.sha1 == sha1,
-              row.isBundled || providedFreedoom[id.uuidString] == entry else {
+              row.isBundled || (providedFreedoom[id.uuidString] == entry && row.filename == filenameBefore)
+        else {
             if !(try claimedStoreFilenames().contains(filename)) { try? store.delete(filename: filename) }
             return false
         }
@@ -493,14 +515,30 @@ final class LibraryService {
     /// their rows were released come back with the files rather than arrive
     /// hidden, which would take the tile away and add nothing. Only the two
     /// base games; a game of the player's built on Freedoom keeps its state.
-    func showFreedoomOnShelf() throws {
+    ///
+    /// `restoring` names the rows whose files were missing when the player
+    /// tapped Get (`missingFreedoomIDs`). When some were, only their games
+    /// come back: a Freedoom game that was there all along and that the
+    /// player hid stays hidden (#562's half-copied install, where one file
+    /// is missing and the other is not). When none were, the download
+    /// brought rows of its own, and every Freedoom base game is shown.
+    func showFreedoomOnShelf(restoring: Set<UUID> = []) throws {
         for wad in try allWADs()
-        where FreedoomRelease.wadSHA1s.contains(wad.sha1.lowercased()) && fileStatus(for: wad) != .missing {
+        where FreedoomRelease.wadSHA1s.contains(wad.sha1.lowercased()) && fileStatus(for: wad) != .missing
+            && (restoring.isEmpty || restoring.contains(wad.id)) {
             if let game = try game(id: wad.id), game.isBaseGame, game.isHidden {
                 game.isHidden = false
             }
         }
         try context.save()
+    }
+
+    /// The Freedoom 0.13.0 rows whose files are missing: what a download
+    /// from the Get Freedoom tile restores under their own ids.
+    func missingFreedoomIDs() throws -> Set<UUID> {
+        Set(try allWADs().filter {
+            FreedoomRelease.wadSHA1s.contains($0.sha1.lowercased()) && fileStatus(for: $0) == .missing
+        }.map(\.id))
     }
 
     /// Whether the shelf shows the Get Freedoom tile (#552);
@@ -788,8 +826,10 @@ final class LibraryService {
     }
 
     /// Deletes a file (spec §4.4). Bundled files are never deletable, nor
-    /// is a bundled file's copy in the store (issue #562; `cameWithTheApp`) —
-    /// Files deletes without asking, and an IWAD takes its saves along. The
+    /// is a bundled file's copy in the store while the bundle still carries
+    /// it (issue #562; `cameWithTheApp`) — Files deletes without asking, and
+    /// an IWAD takes its saves along. Once the bundle no longer carries it,
+    /// the copy is an ordinary import and deletable as one. The
     /// row stays, since removing it would orphan its base game's saves (the
     /// seeder would just re-create both under a fresh id). Otherwise blocked
     /// while any game *other than the IWAD's own base game* loads it — that

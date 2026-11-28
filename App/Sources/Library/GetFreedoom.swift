@@ -104,12 +104,15 @@ final class GetFreedoom {
     /// ended. A failure's full reason goes to the import banner, in the
     /// tile's own words (`bannerMessage`); the tile keeps a short one.
     ///
-    /// Freedoom that arrives is put on the shelf, both games, even ones the
-    /// player once hid (`LibraryService.showFreedoomOnShelf`): tapping Get
-    /// asks for it, and games restored hidden would take the tile away and
-    /// add nothing.
+    /// Freedoom that arrives is put on the shelf, even games the player once
+    /// hid (`LibraryService.showFreedoomOnShelf`): tapping Get asks for it,
+    /// and games restored hidden would take the tile away and add nothing.
+    /// When only one file was missing (#562), only its game comes back.
     @discardableResult
     func get(onFinish: @escaping @MainActor () -> Void = {}) -> Bool {
+        // Taken now, before the download repairs them: which games the
+        // download brings back (`LibraryService.showFreedoomOnShelf`).
+        let restoring = (try? library.missingFreedoomIDs()) ?? []
         let started = link.start(url, expectedSHA256: sha256,
                                  failureMessage: Self.bannerMessage(for:)) { [weak self] result in
             guard let self else { return }
@@ -126,7 +129,7 @@ final class GetFreedoom {
                 self.announce("Freedoom could not be added.")
             case .imported:
                 self.failure = nil
-                try? self.library.showFreedoomOnShelf()
+                try? self.library.showFreedoomOnShelf(restoring: restoring)
                 self.announce(self.arrivalAnnouncement())
             case .cancelled:
                 // A cancel goes back to Get, keeping any earlier reason
