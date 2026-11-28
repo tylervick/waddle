@@ -97,9 +97,11 @@ extension ColumnInsetRepairTests {
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
         let fixture = ShelfPreviewFixture.factory()
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
         let host = UIHostingController(rootView: ShelfStack(
             library: fixture.library, importer: fixture.importer,
-            lastExitCode: .constant(nil), panelModel: ShelfPanelModel()))
+            lastExitCode: .constant(nil), panelModel: model))
         host.traitOverrides.horizontalSizeClass = .regular
         let keyBefore = scene.keyWindow
         window.rootViewController = host
@@ -119,6 +121,17 @@ extension ColumnInsetRepairTests {
         let repair = try XCTUnwrap(repairs.first)
         XCTAssertNotNil(ColumnInsetRepair.contentColumn(containing: repair),
                         "the repair is not inside the inspector's content column, where the inset is left")
+
+        // And it is told whether a column is wanted, not given a constant:
+        // a constant true would switch it off with everything above green.
+        XCTAssertFalse(repair.columnIsWanted, "with nothing open the repair must be free to act")
+        model.panel = .settings
+        let opened = Date().addingTimeInterval(1)
+        repeat {
+            window.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        } while Date() < opened
+        XCTAssertTrue(repair.columnIsWanted, "with a panel open the repair must leave the column's inset alone")
     }
 
     private static func views<T: UIView>(of type: T.Type, in view: UIView) -> [T] {

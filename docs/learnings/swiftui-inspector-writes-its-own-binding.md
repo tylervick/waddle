@@ -143,8 +143,11 @@ an interleaved run) and killed at its next turn.
 | third review | background, interleaved | 1 of 23 | – | – | 0 of 22 |
 
 The rate on `main` moves a lot between runs and paths (0 of 39 to 10 of 22
-on the same kill path), for reasons not found. The repair had none in 186
-counted launches across the two runs that measured it. Every repair I logged
+on the same kill path), for reasons not found. The repair had none in the 165
+counted launches of the two runs that measured it, the "this repair" column
+above: 120 of mine (78 background, 39 kill, and 3 first relaunches after an
+erase) and the third review's 45 (23 kill, 22 background). Without the 3
+after an erase, 162. Every repair I logged
 read 364 against 84 before it and 84 after.
 
 **How to measure it.** Only real taps through the hook, the builds side by
