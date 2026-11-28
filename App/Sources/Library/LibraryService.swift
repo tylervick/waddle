@@ -591,6 +591,19 @@ final class LibraryService {
         return try context.fetch(descriptor).first
     }
 
+    /// The row an import of content with `sha1` belongs to: one whose file
+    /// is missing if there is one, so the import restores it, else any.
+    /// Usually there is one row per hash. Installs from before rows carried
+    /// real hashes (TestFlight build 210 and earlier) can hold two, a
+    /// bundled one and the player's own import of the same file; once the
+    /// bundled one is released (#503), `findWAD`'s arbitrary pick could be the
+    /// present one, and the import would report a duplicate and leave the
+    /// missing one, and the Get Freedoom tile, for good (#562's re-review).
+    func wadToImportInto(sha1: String) throws -> WADFile? {
+        let rows = try context.fetch(FetchDescriptor<WADFile>(predicate: #Predicate { $0.sha1 == sha1 }))
+        return rows.first { fileStatus(for: $0) == .missing } ?? rows.first
+    }
+
     func findWAD(sha1: String) throws -> WADFile? {
         var descriptor = FetchDescriptor<WADFile>(predicate: #Predicate { $0.sha1 == sha1 })
         descriptor.fetchLimit = 1

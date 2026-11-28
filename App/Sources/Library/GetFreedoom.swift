@@ -127,10 +127,17 @@ final class GetFreedoom {
                 // has the import's own reason.
                 self.failure = "Couldn't add it"
                 self.announce("Freedoom could not be added.")
+            case .imported where !restoring.isDisjoint(with: (try? self.library.missingFreedoomIDs()) ?? []):
+                // The zip arrived, but a file the tap was for is still
+                // missing (#562: storing it failed, say for want of space).
+                // The other file, already there, counts as a duplicate, so
+                // this is no success: the banner has the import's reason.
+                self.failure = "Couldn't add it"
+                self.announce("Freedoom could not be added.")
             case .imported:
                 self.failure = nil
                 try? self.library.showFreedoomOnShelf(restoring: restoring)
-                self.announce(self.arrivalAnnouncement())
+                self.announce(self.arrivalAnnouncement(restoring: restoring))
             case .cancelled:
                 // A cancel goes back to Get, keeping any earlier reason
                 // until a download arrives.
@@ -144,11 +151,13 @@ final class GetFreedoom {
         return true
     }
 
-    /// "Freedoom added: Freedoom Phase 1 and Freedoom Phase 2."
-    private func arrivalAnnouncement() -> String {
+    /// "Freedoom added: Freedoom Phase 1 and Freedoom Phase 2." When the tap
+    /// was to restore some games (`restoring`), only those are named.
+    private func arrivalAnnouncement(restoring: Set<UUID>) -> String {
         let names = ((try? library.shelfGames()) ?? [])
             .filter { game in
-                game.isBaseGame
+                (restoring.isEmpty || restoring.contains(game.id))
+                    && game.isBaseGame
                     && ((try? library.wad(id: game.id)).flatMap { $0 }
                         .map { FreedoomRelease.wadSHA1s.contains($0.sha1.lowercased()) } ?? false)
             }
