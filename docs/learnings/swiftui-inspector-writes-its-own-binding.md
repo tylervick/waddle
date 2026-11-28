@@ -66,19 +66,24 @@ Issue #496, measured 2026-11-26 to 11-28 on an open iPhone Duo simulator held
 wide (iOS 27.1, Xcode 27.1), with real gear taps through
 `Scripts/duo-pose-device-hub.sh touch`.
 
-**Where it comes from.** UIKit saves a split view's columns in two places:
-the app's user defaults (`com.apple.UIKit.UISplitViewController.Root`,
-where `secondaryEdgeSplitViewControllerColumn` reads 4, the inspector, while
-a panel is up), and the scene's saved state
+**Where it is saved.** UIKit saves a split view's columns in two places:
+the app's user defaults (`com.apple.UIKit.UISplitViewController.Root`, where
+`secondaryEdgeSplitViewControllerColumn` reads 4, the inspector, while a
+panel is up), and the scene's saved state
 (`Library/Saved Application State/<bundle>.savedState/<session>/internalUserInfo.data`,
-the same dictionary). The scene's copy is written when the scene deactivates
-or goes to the background, not when the app is killed. At the next launch
-UIKit restores the column from the scene's copy: in a probe that logged both
-at `WaddleApp.init`, every launch found 4 in the defaults, and only the
-launches whose scene copy also read 4 got the column back (SwiftUI's `true`
-write and a first layout pass at 587 of 951 pt). With the scene copy at 2,
-the defaults' 4 did nothing. `userInfo.data` beside it holds only SwiftUI's
-scene id.
+the same dictionary, written when the scene deactivates or goes to the
+background; `userInfo.data` beside it holds only SwiftUI's scene id).
+
+**Which copy brings it back is not established.** In one of my probe runs
+(kill path) every launch read 4 in the defaults and only the launches whose
+scene copy also read 4 got the column back, which looked like the scene's
+copy deciding. The third review of pull request 554 contradicts that: 10 of
+`main`'s 11 strays there had the scene copy at 2 (one scene session folder
+per app, so the right file was read), most of them on the kill path. So the
+column can come back with either copy saying so, and why it comes back on
+one launch and not the next is not known. Do not build a fix on either
+copy: the earlier versions of pull request 554 edited the defaults copy, and
+that fixed only the `WADDLE_OPEN_PANEL` seam.
 
 **What a stray is.** In every launch that gets the column back, SwiftUI
 writes `true`, `systemSetPresented` refuses it, and by 0.8 s UIKit reports
@@ -92,10 +97,9 @@ empty band. Nothing of ours sets that inset (`additionalSafeAreaInsets` was
 
 **What did not work.**
 - Editing the defaults copy before the scene connects (the first versions of
-  pull request 554: removing the key, or rewriting 4 to 2). It fixed only the
-  `WADDLE_OPEN_PANEL` seam, which never deactivates the scene and so never
-  writes the scene's copy. With real taps it was no better than `main`, and
-  with the app backgrounded first, worse: the scene copy still says 4.
+  pull request 554: removing the key, or rewriting 4 to 2). It fixed the
+  `WADDLE_OPEN_PANEL` seam, and with real taps it was no better than `main`,
+  and worse after a trip to the background (counts below).
 - Forcing a layout of the split view (`setNeedsLayout`, `layoutIfNeeded`):
   the inset stayed 364.
 - `ignoresSafeArea(.container, edges: .trailing)` outside the shelf's
@@ -106,27 +110,42 @@ empty band. Nothing of ours sets that inset (`additionalSafeAreaInsets` was
 
 **What does.** Changing the content column's `additionalSafeAreaInsets`
 makes UIKit work its safe area out again, and the leftover 364 goes.
-`ColumnInsetRepair` sits inside the shelf and, when no column is wanted
-(`ShelfPanelModel.columnIsWanted`), none is showing, and the content column
-is still inset more than the window, moves the additional inset by a point
-and back on the next turn. Public API only, and nothing UIKit saved is
+`ColumnInsetRepair` sits inside the shelf (`ShelfStack`) and, when no column
+is wanted (`ShelfPanelModel.columnIsWanted`), none is showing, and the
+content column is still inset more than the window, moves the additional
+inset by a point and back on the next turn. It acts on the leftover inset,
+whatever restored the column. Public API only, and nothing UIKit saved is
 touched, so a width the player dragged the inspector to on an iPad is kept
-(410.5 pt before and after a relaunch).
+(410.5 pt and 409.5 pt before and after a relaunch, in two separate runs).
 
-Counted with the builds installed side by side and interleaved, real taps,
-a launch counted only after one with Settings confirmed open:
+What a player sees when it acts (third review, video of the inner display):
+the shelf first draws at the stray width, as every launch that gets the
+column back does on `main` too; about 0.45 s later it snaps to full width in
+one step, with about 30 ms (two frames) where the card and tiles are already
+full width and the wordmark is about 10 pt left of centre. The settled
+picture is pixel-identical to a normal launch.
 
-| Path | `main` | defaults rewritten 4 → 2 | this repair |
-|---|---|---|---|
-| background, then kill (two blocks) | 6 of 78 | 5 of 39 | 0 of 78 (11 repairs) |
-| kill only | 0 of 39 | 0 of 39 | 0 of 39 |
-| first relaunch after erasing the device | 0 of 3 | 0 of 3 | 0 of 3 |
+All counts with real gear taps through the hook, a launch counted only after
+one with Settings confirmed open. "Kill" is killed in front and relaunched;
+"background" is sent to the background (another app, or the other build in
+an interleaved run) and killed at its next turn.
 
-On the kill-only run the scene's copy read 2 before every launch, so no
-column was restored and nothing could stray: whether a kill strays depends
-on whether something deactivated the scene while the panel was up (taps
-through Device Hub sometimes do). Every repair logged 364 against 84 before
-it, and 84 after.
+| Run | Path, design | `main` | defaults key removed | defaults rewritten 4 → 2 | this repair |
+|---|---|---|---|---|---|
+| first review | kill, sequential | 2 of 30 | 0 of 36 | – | – |
+| second review | kill, sequential | 3 of 28 | 3 of 59 | 7 of 99 | – |
+| second review | seam, sequential | 4 of 30 | – | 0 of 30 | – |
+| second review | background, interleaved | 0 of 31 | 7 of 31 | 5 of 31 | – |
+| mine | background, interleaved (two blocks) | 6 of 78 | – | 5 of 39 | 0 of 78 (11 repairs) |
+| mine | kill, interleaved | 0 of 39 | – | 0 of 39 | 0 of 39 |
+| mine | first relaunch after erasing the device | 0 of 3 | – | 0 of 3 | 0 of 3 |
+| third review | kill, interleaved | 10 of 22 | – | – | 0 of 23 |
+| third review | background, interleaved | 1 of 23 | – | – | 0 of 22 |
+
+The rate on `main` moves a lot between runs and paths (0 of 39 to 10 of 22
+on the same kill path), for reasons not found. The repair had none in 186
+counted launches across the two runs that measured it. Every repair I logged
+read 364 against 84 before it and 84 after.
 
 **How to measure it.** Only real taps through the hook, the builds side by
 side under their own bundle ids and interleaved, and the background path

@@ -85,6 +85,50 @@ final class ColumnInsetRepairTests: XCTestCase {
     }
 }
 
+extension ColumnInsetRepairTests {
+    /// The repair is only any use inside the shelf's content column, which
+    /// is where `ShelfStack` puts it. Nothing CI runs can show the stray
+    /// itself, so without this, taking the repair off the shelf (or moving
+    /// it outside the column) would leave every test green and bring #496
+    /// back. This hosts the app's own `ShelfStack` in a regular-width window
+    /// and looks for the repair's view inside the column.
+    func testTheShelfStackCarriesTheRepairInsideItsContentColumn() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        let fixture = ShelfPreviewFixture.factory()
+        let host = UIHostingController(rootView: ShelfStack(
+            library: fixture.library, importer: fixture.importer,
+            lastExitCode: .constant(nil), panelModel: ShelfPanelModel()))
+        host.traitOverrides.horizontalSizeClass = .regular
+        let keyBefore = scene.keyWindow
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            keyBefore?.makeKey()
+        }
+        let end = Date().addingTimeInterval(1)
+        repeat {
+            window.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        } while Date() < end
+
+        let repairs = Self.views(of: ColumnInsetRepair.RepairView.self, in: window)
+        XCTAssertEqual(repairs.count, 1, "the shelf's stack no longer carries ColumnInsetRepair")
+        let repair = try XCTUnwrap(repairs.first)
+        XCTAssertNotNil(ColumnInsetRepair.contentColumn(containing: repair),
+                        "the repair is not inside the inspector's content column, where the inset is left")
+    }
+
+    private static func views<T: UIView>(of type: T.Type, in view: UIView) -> [T] {
+        var found: [T] = []
+        if let match = view as? T { found.append(match) }
+        for sub in view.subviews { found += views(of: type, in: sub) }
+        return found
+    }
+}
+
 private final class MarkerView: UIView {}
 
 private struct MarkerRepresentable: UIViewRepresentable {

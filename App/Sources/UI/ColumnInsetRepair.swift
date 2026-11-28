@@ -4,8 +4,9 @@ import UIKit
 /// Clears a trailing safe-area inset that the inspector's column leaves on
 /// the shelf after UIKit has hidden the column (issue #496).
 ///
-/// UIKit saves the inspector's column with the scene and brings it back at
-/// the next launch, before anything of ours runs. SwiftUI refuses it
+/// UIKit saves the inspector's column (in the app's user defaults and with
+/// the scene) and can bring it back at the next launch, before anything of
+/// ours runs; which saved copy does it is not established. SwiftUI refuses it
 /// (`ShelfPanelModel.systemSetPresented`) and UIKit hides it again, but on
 /// an open iPhone Duo it sometimes leaves the content column's trailing
 /// safe-area inset at the column's width (364 pt) for good: the shelf and
@@ -18,7 +19,11 @@ import UIKit
 /// work its safe area out again, without the column. So when no column is
 /// wanted, none is showing and the content column's trailing inset is still
 /// larger than the window's, this moves the additional inset by a point and
-/// back on the next turn. Public API only; nothing UIKit saved is touched.
+/// back on the next turn. It acts on the leftover inset, whatever brought
+/// the column back. Public API only; nothing UIKit saved is touched. A
+/// player sees one snap to full width about 0.45 s after the first frame,
+/// with the wordmark briefly (about 30 ms) off centre during it, where
+/// without it the shelf would stay squeezed until a panel next opened.
 struct ColumnInsetRepair: UIViewRepresentable {
     /// Whether the panel model wants the column up (`columnIsWanted`).
     let columnIsWanted: Bool

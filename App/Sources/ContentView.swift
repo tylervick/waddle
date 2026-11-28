@@ -28,7 +28,8 @@ struct ContentView: View {
         // shelf without rebuilding it. Flat, `halves` is nil, the column has
         // one child at its own size and the safe area is left alone.
         VStack(spacing: 0) {
-            shelfStack
+            ShelfStack(library: library, importer: importer, lastExitCode: $lastExitCode,
+                       panelModel: panelModel)
                 .frame(height: halves?.pictureArea.height)
                 #if DEBUG
                 .background(alignment: .bottomLeading) { halfMarker("launcherUpperHalf") }
@@ -163,30 +164,6 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
     }
 
-    /// The shelf in its navigation stack, with the inspector that is its
-    /// panel everywhere but in two halves.
-    private var shelfStack: some View {
-        NavigationStack {
-            ShelfView(library: library, importer: importer, lastExitCode: $lastExitCode,
-                      panelModel: panelModel)
-                // Inside the content column, where UIKit can leave the
-                // inspector's inset behind after a relaunch (issue #496).
-                .background { ColumnInsetRepair(columnIsWanted: panelModel.columnIsWanted) }
-        }
-        // A trailing column beside the shelf on a regular-width window, and a
-        // sheet on a compact one. The shelf only opens it on a regular-width
-        // window, so the sheet form is what a panel becomes when an iPhone
-        // Duo is folded with it open: nothing is lost, and unfolding brings
-        // the column back.
-        .inspector(isPresented: Binding(
-            get: { panelModel.isPresented },
-            set: { panelModel.systemSetPresented($0) }
-        )) {
-            ShelfPanelView(model: panelModel, library: library)
-                .inspectorColumnWidth(min: 320, ideal: 376, max: 420)
-        }
-    }
-
     #if DEBUG
     /// Where a half meets the band, for `HalfOpenLauncherTests` to read: the
     /// corner-marker pattern the touch overlay uses, a 2 pt element in the
@@ -266,4 +243,38 @@ struct ContentView: View {
         }
     }
     #endif
+}
+
+/// The shelf in its navigation stack, with the inspector that is its panel
+/// everywhere but in two halves. A view of its own, not part of
+/// `ContentView`, so that a test can host it as the app has it
+/// (`ColumnInsetRepairTests`) without the root's fold reader, which is one
+/// per app.
+struct ShelfStack: View {
+    let library: LibraryService
+    let importer: ImportService
+    @Binding var lastExitCode: Int32?
+    let panelModel: ShelfPanelModel
+
+    var body: some View {
+        NavigationStack {
+            ShelfView(library: library, importer: importer, lastExitCode: $lastExitCode,
+                      panelModel: panelModel)
+                // Inside the content column, where UIKit can leave the
+                // inspector's inset behind after a relaunch (issue #496).
+                .background { ColumnInsetRepair(columnIsWanted: panelModel.columnIsWanted) }
+        }
+        // A trailing column beside the shelf on a regular-width window, and a
+        // sheet on a compact one. The shelf only opens it on a regular-width
+        // window, so the sheet form is what a panel becomes when an iPhone
+        // Duo is folded with it open: nothing is lost, and unfolding brings
+        // the column back.
+        .inspector(isPresented: Binding(
+            get: { panelModel.isPresented },
+            set: { panelModel.systemSetPresented($0) }
+        )) {
+            ShelfPanelView(model: panelModel, library: library)
+                .inspectorColumnWidth(min: 320, ideal: 376, max: 420)
+        }
+    }
 }
