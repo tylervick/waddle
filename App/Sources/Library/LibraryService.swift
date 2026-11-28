@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftData
 
 enum LibraryError: Error, Equatable {
@@ -8,7 +9,9 @@ enum LibraryError: Error, Equatable {
     case cannotDeleteBaseGame
     /// Bundled files are never deletable (spec §4.4): they live in the signed
     /// app bundle, and deleting the row would orphan its base game's saves —
-    /// the seeder would simply re-create both under a fresh id.
+    /// the seeder would simply re-create both under a fresh id. Their copies
+    /// in the store are not deletable either (issue #562,
+    /// `LibraryService.cameWithTheApp`).
     case wadIsBundled
     /// A base game *is* its IWAD; its base cannot change (spec §3.2).
     case baseGameIsLocked
@@ -96,6 +99,12 @@ final class LibraryService {
     /// fresh id — and an empty saves directory — is ever made for it. Pinned by
     /// `GameServiceTests.testSeederLeavesAHiddenBaseGameAlone`.
     ///
+    /// A file that `copyBundledFreedoomIntoLibrary()` has copied into the
+    /// store (issue #562) is never registered as bundled again: its row is an
+    /// imported one by then, which the filename-and-flag lookup does not find,
+    /// so without that guard the next launch would add a second row (two
+    /// Freedoom Phase 1 tiles, one with no saves) beside the copy.
+    ///
     /// Order relative to `migrateToGames()` is immaterial for bundled rows:
     /// both build the same `Game.baseGame(for:)` under the same "no existing
     /// game with this id" guard, so whichever runs first makes the base game
@@ -118,7 +127,10 @@ final class LibraryService {
                     // every later launch skips it.
                     wad.sha1 = try WADStore.sha1(ofFileAt: bundleURL)
                 }
-            } else if isShipped {
+            } else if isShipped, !(try hasCopiedRow(for: entry.file)) {
+                // Not once this entry has been copied into the library
+                // (issue #562): its row is imported now, so the lookup above
+                // misses it, and a bundled row here would be a second one.
                 wad = WADFile(filename: entry.file, displayName: entry.title,
                               kindRaw: WADKind.iwad.rawValue,
                               sha1: try WADStore.sha1(ofFileAt: bundleURL),
@@ -204,6 +216,156 @@ final class LibraryService {
         "freedoom2.wad": "975f781e6d801c0a23e3caa33f70493efe68a880",
     ]
 
+    // MARK: Copying the bundled Freedoom into the library (issue #562)
+
+    /// `UserDefaults` key for the rows `copyBundledFreedoomIntoLibrary()` has
+    /// turned from bundled into imported: row id (`uuidString`) → the bundled
+    /// file it came as (`freedoomIWADs`' `file`). Written before the row is
+    /// saved, so a crash in between leaves a bundled row that is copied again,
+    /// never a copied row the seeder does not know about. `WaddleApp` clears
+    /// it under `WADDLE_RESET_STORE`. A Freedoom the player downloads or
+    /// imports is never in it.
+    static let providedFreedoomKey = "providedFreedoomRows"
+
+    /// Room a copy leaves on the volume, beyond the file itself. Below that,
+    /// the row stays bundled and a later launch tries again: a player's disk
+    /// is not worth filling for a file the bundle still carries.
+    nonisolated static let copyHeadroomBytes: Int64 = 100 * 1024 * 1024
+
+    /// Injectable seam for tests only, as `bundledContentDirectory` is:
+    /// production asks the volume.
+    var availableCapacity: @Sendable (URL) -> Int64? = LibraryService.importantUsageCapacity(at:)
+
+    /// Injectable seam for tests only: called off the main thread after each
+    /// chunk a copy writes, with the bytes written so far. A test throws from
+    /// it to interrupt a copy part way, as a full disk or a killed app would.
+    var bundledCopyProgress: @Sendable (Int64) throws -> Void = { _ in }
+
+    private var isCopyingBundledFreedoom = false
+
+    private static let log = Logger(subsystem: "com.tylervick.waddle", category: "FreedoomCopy")
+
+    private var providedFreedoom: [String: String] {
+        defaults.dictionary(forKey: Self.providedFreedoomKey) as? [String: String] ?? [:]
+    }
+
+    /// Whether `wad` came with the app: bundled, or the copy of a bundled
+    /// file that `copyBundledFreedoomIntoLibrary()` made. Everything that
+    /// treated a bundled Freedoom as the app's rather than the player's reads
+    /// this, not `isBundled`, so the copy changes nothing the player sees:
+    /// factory state, the base picker's and Files' order, pairing, the usage
+    /// buckets, the Files label and the delete rule. `isBundled` itself now
+    /// says only where the bytes are read from.
+    func cameWithTheApp(_ wad: WADFile) -> Bool {
+        wad.isBundled || providedFreedoom[wad.id.uuidString] != nil
+    }
+
+    /// The bundled file a row that came with the app came as, or nil for a
+    /// row that did not. Unlike its `filename`, this does not change when a
+    /// copy has to be stored under another name.
+    func bundledEntry(of wad: WADFile) -> String? {
+        if wad.isBundled { return wad.filename }
+        return providedFreedoom[wad.id.uuidString]
+    }
+
+    /// Whether a row copied from `entry` is still in the library. Keyed on
+    /// rows, not on the record alone: the record outlives a store it no
+    /// longer describes (a unit test's in-memory store beside the test host's
+    /// own record), and must not stop that store being seeded.
+    private func hasCopiedRow(for entry: String) throws -> Bool {
+        for (id, copied) in providedFreedoom where copied == entry {
+            if let uuid = UUID(uuidString: id), try wad(id: uuid) != nil { return true }
+        }
+        return false
+    }
+
+    /// Copies each bundled Freedoom file the bundle carries into the WAD
+    /// store, and makes its row an ordinary imported row naming the copy,
+    /// under the same id, so its base game, saves, hidden state, name and hash
+    /// carry on (issue #562). A later build without the files (#505) then
+    /// finds no bundled row to release, and the player keeps Freedoom with no
+    /// download.
+    ///
+    /// Runs every launch, after the seeder, and never on the main thread: the
+    /// copy and its hash run detached, and only the row update comes back. One
+    /// file at a time, each on its own: Phase 1 done, Phase 2 to do is a state
+    /// a launch can end in. A file is skipped, its row left bundled for a
+    /// later launch, when the volume lacks room for it plus
+    /// `copyHeadroomBytes`, or when the copy fails part way
+    /// (`WADStore.storeVerifiedCopy`, which never leaves a partial file under
+    /// a real name). A copied row whose stored file has gone (deleted in the
+    /// Files app) is copied again while the bundle still carries it.
+    ///
+    /// Returns the bundled files copied by this call.
+    @discardableResult
+    func copyBundledFreedoomIntoLibrary() async -> [String] {
+        guard !isCopyingBundledFreedoom else { return [] }
+        isCopyingBundledFreedoom = true
+        defer { isCopyingBundledFreedoom = false }
+        var copied: [String] = []
+        for entry in Self.freedoomIWADs {
+            do {
+                if try await copyIntoLibrary(entry.file) { copied.append(entry.file) }
+            } catch {
+                Self.log.error("Copying \(entry.file, privacy: .public) into the library failed; it stays bundled: \(String(describing: error), privacy: .public)")
+            }
+        }
+        if !copied.isEmpty {
+            NotificationCenter.default.post(name: .libraryDidChange, object: nil)
+        }
+        return copied
+    }
+
+    /// The row a copy of `entry` is for: its bundled row, else a copied row
+    /// whose stored file has gone.
+    private func rowToCopy(_ entry: String) throws -> WADFile? {
+        if let bundled = try wadByFilename(entry, bundled: true) { return bundled }
+        for (id, copied) in providedFreedoom where copied == entry {
+            guard let uuid = UUID(uuidString: id), let wad = try wad(id: uuid) else { continue }
+            if !wad.isBundled, !FileManager.default.fileExists(atPath: fileURL(for: wad).path) { return wad }
+        }
+        return nil
+    }
+
+    private func copyIntoLibrary(_ entry: String) async throws -> Bool {
+        let source = bundledURL(forFilename: entry)
+        guard FileManager.default.fileExists(atPath: source.path),
+              let wad = try rowToCopy(entry),
+              // The seeder re-hashes a placeholder while the file ships, so
+              // this holds by now; the copy must be checked against real bytes.
+              !wad.sha1.hasPrefix(Self.legacyBundledSHA1Prefix) else { return false }
+        let id = wad.id, sha1 = wad.sha1
+        let preferredName = wad.isBundled ? entry : wad.filename
+        let reserved = try claimedStoreFilenames(excluding: wad)
+        let store = self.store, capacity = availableCapacity, progress = bundledCopyProgress
+        let headroom = Self.copyHeadroomBytes
+        let filename = try await Task.detached {
+            try store.storeVerifiedCopy(of: source, preferredName: preferredName, expectedSHA1: sha1,
+                                        reserved: reserved, headroom: headroom,
+                                        availableCapacity: capacity, progress: progress)
+        }.value
+        // The row may have changed while the copy ran off the main actor.
+        guard let row = try self.wad(id: id), row.sha1 == sha1,
+              row.isBundled || providedFreedoom[id.uuidString] == entry else {
+            if !(try claimedStoreFilenames().contains(filename)) { try? store.delete(filename: filename) }
+            return false
+        }
+        var record = providedFreedoom
+        record[id.uuidString] = entry
+        defaults.set(record, forKey: Self.providedFreedoomKey)
+        row.filename = filename
+        row.isBundled = false
+        row.hasMaps = true
+        try context.save()
+        return true
+    }
+
+    /// What the volume holding `url` has free for something the player needs.
+    nonisolated static func importantUsageCapacity(at url: URL) -> Int64? {
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage
+    }
+
     /// `UserDefaults` keys for the one-time launch-order migration steps (see
     /// `WaddleApp`, which also clears both under `WADDLE_RESET_STORE`).
     static let didMigrateToGamesKey = "didMigrateToGames"
@@ -249,13 +411,13 @@ final class LibraryService {
 
     // MARK: Queries
 
-    /// Every installed IWAD — bundled first, then by title. This is the base
+    /// Every installed IWAD — the ones that came with the app first, then by title. This is the base
     /// picker's list (spec §3.2); whether the IWAD's own game is hidden is a
     /// shelf matter and does not remove it from here.
     func baseGames() throws -> [WADFile] {
         try allWADs()
             .filter { $0.kindRaw == WADKind.iwad.rawValue }
-            .sorted { ($0.isBundled ? 0 : 1, $0.displayName) < ($1.isBundled ? 0 : 1, $1.displayName) }
+            .sorted { (cameWithTheApp($0) ? 0 : 1, $0.displayName) < (cameWithTheApp($1) ? 0 : 1, $1.displayName) }
     }
 
     // MARK: Games
@@ -306,7 +468,8 @@ final class LibraryService {
     }
 
     /// True while the library is still exactly what the app shipped with:
-    /// nothing imported, no game but the bundled base games, and nothing saved
+    /// nothing imported, no game but the base games that came with the app
+    /// (`cameWithTheApp`: bundled, or copied from the bundle), and nothing saved
     /// anywhere (launcher spec §4). Once any of the three stops holding, it
     /// never holds again, so the welcome card does not come back.
     ///
@@ -318,7 +481,7 @@ final class LibraryService {
     /// (`GameLauncher.continuableSlot`).
     func isFactoryState() throws -> Bool {
         let wads = try allWADs()
-        guard !wads.contains(where: { !$0.isBundled }) else { return false }
+        guard wads.allSatisfy(cameWithTheApp) else { return false }
         let games = try games()
         guard !games.contains(where: { !$0.isBaseGame }) else { return false }
         return !games.contains { !saveSlots(forKey: $0.id).isEmpty }
@@ -405,7 +568,7 @@ final class LibraryService {
 
     /// The Files screen's inventory: every registered file grouped by role in
     /// fixed order (Base games / Map sets / Add-ons), empty groups omitted,
-    /// each sorted bundled-first then by filename. Patches sit with add-ons:
+    /// each sorted with what came with the app first, then by filename. Patches sit with add-ons:
     /// neither is playable on its own (spec §2.1).
     func fileGroups() throws -> [FileGroup] {
         let all = try allWADs()
@@ -413,15 +576,18 @@ final class LibraryService {
         return sections.compactMap { role, title in
             let members = all
                 .filter { $0.role == role }
-                .sorted { ($0.isBundled ? 0 : 1, $0.filename.lowercased())
-                        < ($1.isBundled ? 0 : 1, $1.filename.lowercased()) }
+                .sorted { (cameWithTheApp($0) ? 0 : 1, $0.filename.lowercased())
+                        < (cameWithTheApp($1) ? 0 : 1, $1.filename.lowercased()) }
             return members.isEmpty ? nil : FileGroup(role: role, title: title, wads: members)
         }
     }
 
+    /// `.bundled` for a file that came with the app (`cameWithTheApp`),
+    /// whether it is read from the bundle or from the copy issue #562 made of
+    /// it: to the player it is the same file, and still not theirs to delete.
     func fileStatus(for wad: WADFile) -> LibraryFileStatus {
         guard FileManager.default.fileExists(atPath: fileURL(for: wad).path) else { return .missing }
-        return wad.isBundled ? .bundled : .imported
+        return cameWithTheApp(wad) ? .bundled : .imported
     }
 
     /// On-disk size of the file backing `wad`; nil when the file is missing.
@@ -496,7 +662,8 @@ final class LibraryService {
     func pairBase(forFamily family: GameFamily) throws -> WADFile? {
         let candidates = try baseGames().map { iwad in
             Pairing.Candidate(file: iwad, lastPlayed: try game(id: iwad.id)?.lastPlayed,
-                              fileIsPresent: fileStatus(for: iwad) != .missing)
+                              fileIsPresent: fileStatus(for: iwad) != .missing,
+                              cameWithTheApp: cameWithTheApp(iwad))
         }
         return Pairing.chooseBase(forFamily: family, among: candidates)
     }
@@ -620,14 +787,16 @@ final class LibraryService {
             .filter { file in try gamesUsing(fileID: file.id).allSatisfy { $0.id == game.id } }
     }
 
-    /// Deletes a file (spec §4.4). Bundled files are never deletable — the
+    /// Deletes a file (spec §4.4). Bundled files are never deletable, nor
+    /// is a bundled file's copy in the store (issue #562; `cameWithTheApp`) —
+    /// Files deletes without asking, and an IWAD takes its saves along. The
     /// row stays, since removing it would orphan its base game's saves (the
     /// seeder would just re-create both under a fresh id). Otherwise blocked
     /// while any game *other than the IWAD's own base game* loads it — that
     /// carve-out is what makes an imported IWAD deletable at all. Deleting an
     /// IWAD takes its base game and that game's saves with it.
     func deleteWAD(_ wad: WADFile) throws {
-        guard !wad.isBundled else { throw LibraryError.wadIsBundled }
+        guard !cameWithTheApp(wad) else { throw LibraryError.wadIsBundled }
         let blockers = try gamesUsing(fileID: wad.id)
             .filter { $0.id != wad.id }
         if !blockers.isEmpty {
