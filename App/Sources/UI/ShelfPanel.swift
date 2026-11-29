@@ -192,6 +192,22 @@ final class ShelfPanelModel {
         gameLeftTheShelf(id)
     }
 
+    /// The shelf has reloaded, and these are the games on it.
+    ///
+    /// The net under `gameDeleted` and `gameHidden`. A game leaves the shelf
+    /// by more routes than the two menus: deleting an imported IWAD in
+    /// Settings' Files deletes its base game, and told nobody. With that
+    /// game's panel taken down and kept, the page came back for it at the
+    /// next widening of the window and the app crashed reading the deleted
+    /// row (issue #574, review of pull request 577). Every route that
+    /// changes the library reloads the shelf, or its tiles would be stale,
+    /// so the reload is where the model learns of it, whatever the route.
+    ///
+    /// Only the panel's game is looked at. A pushed page is the shelf's own.
+    func shelfReloaded(gameIDs: Set<UUID>) {
+        if let id = content?.gameID, !gameIDs.contains(id) { gameLeftTheShelf(id) }
+    }
+
     /// Nothing goes on showing `id`'s page: not the open panel, not one the
     /// system is keeping to bring back, not the lower half's resting page.
     private func gameLeftTheShelf(_ id: UUID) {

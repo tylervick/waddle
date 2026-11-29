@@ -17,7 +17,7 @@ import XCTest
 ///
 /// With nothing hidden or deleted the swiped-away sheet comes back as the
 /// column too when the window widens. That is the keeping itself, not this
-/// issue, and nothing here pins it either way.
+/// issue (it is issue #579), and nothing here pins it either way.
 ///
 /// Only an iPad with windowed apps can do this: the tests narrow the window
 /// by SpringBoard's resize grabber, and skip where there is none (every
@@ -44,14 +44,37 @@ extension PlayTabTests {
         }
     }
 
+    /// The route nobody told the model about: the kept panel's game deleted
+    /// by deleting its IWAD in Settings' Files. Widened, the page came back
+    /// for the deleted game and its `onAppear` read the row, which trapped
+    /// inside SwiftData: the app crashed (review of pull request 577). The
+    /// shelf's reload now tells the model (`shelfReloaded`), and the page
+    /// closes if its game is gone.
+    @MainActor
+    func testAKeptPanelDoesNotComeBackForAGameWhoseIWADWasDeletedInFiles() throws {
+        try assertAKeptPanelStaysAway(copy: false, onItsOwnPage: false) { app in
+            self.openFiles(app)
+            let row = app.descendants(matching: .any).matching(identifier: "fileRow-freedoom1.wad").firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "Files has no row for freedoom1.wad")
+            row.press(forDuration: 1.0)
+            let delete = app.buttons["Delete"].firstMatch
+            XCTAssertTrue(delete.waitForExistence(timeout: 5), "the row's menu has no Delete")
+            delete.tap()
+            XCTAssertTrue(row.waitForNonExistence(timeout: 5), "freedoom1.wad is still listed")
+            self.closeSettings(app)
+        }
+    }
+
     /// Opens a game's page as the column, narrows the window, swipes the
-    /// sheet away, opens the same game's pushed page and runs `remove` on
-    /// it, then widens the window: no page may come back.
+    /// sheet away, runs `remove` (on the same game's pushed page, opened
+    /// first, unless `onItsOwnPage` is false), then widens the window: no
+    /// page may come back, and the app is still running.
     ///
     /// `copy` uses a duplicate of Freedoom Phase 1, which can be deleted; a
     /// base game is only ever hidden.
     @MainActor
-    private func assertAKeptPanelStaysAway(copy: Bool, remove: (XCUIApplication) -> Void) throws {
+    private func assertAKeptPanelStaysAway(copy: Bool, onItsOwnPage: Bool = true,
+                                           remove: (XCUIApplication) -> Void) throws {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let app = XCUIApplication()
         app.provideFreedoom()
@@ -109,9 +132,15 @@ extension PlayTabTests {
         XCTAssertFalse(done.exists, "the sheet could not be swiped away")
         XCTAssertTrue(waitUntilTrue { tile.exists && tile.isHittable }, "the shelf is not back under the sheet")
 
-        // The same game's own page, pushed on a compact window.
-        openGamePage(app, tile: tileID)
-        XCTAssertFalse(done.exists, "the page opened as the panel on a compact window")
+        // Well past the model's pairing of a take-down with a change of
+        // width class: what is kept now is kept for good.
+        Thread.sleep(forTimeInterval: 2)
+
+        if onItsOwnPage {
+            // The same game's own page, pushed on a compact window.
+            openGamePage(app, tile: tileID)
+            XCTAssertFalse(done.exists, "the page opened as the panel on a compact window")
+        }
         remove(app)
         XCTAssertTrue(tile.waitForNonExistence(timeout: 8), "the tile is still on the shelf")
         XCTAssertTrue(page.waitForNonExistence(timeout: 5), "the pushed page did not close")
@@ -120,7 +149,10 @@ extension PlayTabTests {
         // left for it to show.
         restoreFullWidth(app, grabber: grabber, springboard: springboard)
         XCTAssertTrue(waitForPanelSwap(in: app), "the swap of panel trees never settled")
-        XCTAssertFalse(waitUntilTrue(timeout: 5) { page.exists || done.exists },
+        let cameBack = waitUntilTrue(timeout: 5) { page.exists || done.exists || app.state != .runningForeground }
+        XCTAssertEqual(app.state, .runningForeground, "widened, the app is no longer running")
+        guard app.state == .runningForeground else { return }
+        XCTAssertFalse(cameBack,
                        "widened, a page came back for a game that is gone: Done \(done.exists), "
                        + "name \"\(app.buttons["gameNameButton"].exists ? app.buttons["gameNameButton"].label : "")\"")
         XCTAssertTrue(app.buttons["touchSchemeMenu"].isHittable, "the shelf is not usable afterwards")

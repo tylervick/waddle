@@ -188,6 +188,18 @@ controls on a row the store no longer had.
 `ShelfPanelModel.gameDeleted` and `gameHidden` are called from the shelf's
 menu and from the page's own buttons, whichever page that is.
 
+**And a remover nobody thought of must not be able to skip that.** Deleting
+an imported IWAD in Settings' Files deletes its base game and told nobody
+(review of pull request 577). With that game's panel kept, widening brought
+the page back and the app crashed: the page's `onAppear` read `Game.fileIDs`
+on the deleted row, which traps inside SwiftData (`name` and `id` had read
+fine on the way there, so the page got as far as being drawn). Two things
+hold now. The shelf's reload tells the model which games are left
+(`shelfReloaded`), since every change to the library reloads the shelf
+whatever made it. And a page asks `Game.isGone` before it reads its game,
+and closes if so. Either alone passes the test; with neither the app
+crashes.
+
 **The sequence needs no fold.** An iPad window narrowed by SpringBoard's
 resize grabber and widened again makes the same writes: page open as the
 column, narrow to 375 pt (the page is the sheet), swipe the sheet away by its
@@ -200,6 +212,9 @@ Done.
 With nothing removed, the swiped-away sheet comes back as the column too when
 the window widens. That is the keeping doing what it was built for across a
 fold, applied to a dismissal the player made; nothing pins it either way.
+The model cannot tell the swipe from the system's `false` by the write
+alone, only by what does or does not follow it. Issue #579 has the two ways
+to tell them apart and what each has to be checked against.
 
 Not established: the same on an iPhone Duo closed and opened. Device Hub had
 no window that day and the hook pressed nothing. The seam

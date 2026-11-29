@@ -261,6 +261,23 @@ final class GameServiceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: tmp.appendingPathComponent("doom2.wad").path))
     }
 
+    /// A screen can still hold a game the store has let go of, and reading
+    /// it traps; `isGone` is what it asks first (issue #574).
+    func testADeletedGameReadsAsGoneWhicheverRouteDeletedIt() throws {
+        let base = try backedIWAD("doom2.wad")
+        let own = try XCTUnwrap(try service.game(id: base.id))
+        let other = try backedIWAD("plutonia.wad")
+        let copy = try service.duplicate(try XCTUnwrap(try service.game(id: other.id)))
+        XCTAssertFalse(own.isGone)
+        XCTAssertFalse(copy.isGone)
+
+        try service.deleteWAD(base)
+        XCTAssertTrue(own.isGone, "the base game deleted with its IWAD still reads as there")
+        try service.deleteGame(copy)
+        XCTAssertTrue(copy.isGone, "a deleted game still reads as there")
+        XCTAssertFalse(try XCTUnwrap(try service.game(id: other.id)).isGone)
+    }
+
     func testDeleteUnusedPWADRemovesFileAndRow() throws {
         // An add-on, not a map set: a map set would pair itself into its own
         // game at import (spec §3.5) and so never be "unused".

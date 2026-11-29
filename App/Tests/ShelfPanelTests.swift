@@ -792,4 +792,55 @@ final class ShelfPanelTests: XCTestCase {
         XCTAssertNil(model.lowerHalf, "the hidden game's page is still resting in the lower half")
         XCTAssertNil(model.shownGameID)
     }
+
+    // MARK: The shelf's reload (issue #574)
+
+    /// A game can leave the shelf with nobody telling the model (its IWAD
+    /// deleted in Files). The shelf's reload says what is left, and a panel
+    /// kept for a game that is not is dropped, so the system's next `true`
+    /// has nothing to bring back.
+    @MainActor
+    func testAReloadWithoutThePanelsGameDropsAKeptPanel() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Freedoom Phase 1", baseID: nil)
+        let other = Game(name: "Freedoom Phase 2", baseID: nil)
+        model.panel = .game(game)
+        model.systemSetPresented(false)
+        XCTAssertEqual(model.content, .game(game))
+
+        model.shelfReloaded(gameIDs: [game.id, other.id])
+        XCTAssertEqual(model.content, .game(game), "a reload that still has the game dropped its kept panel")
+
+        model.shelfReloaded(gameIDs: [other.id])
+        model.systemSetPresented(true)
+        XCTAssertNil(model.content)
+        XCTAssertFalse(model.isPresented, "the page came back for a game the shelf no longer has")
+    }
+
+    /// An open page whose game is still on the shelf is left alone, with
+    /// what it has up; so is Settings, which is no game's. One whose game
+    /// has gone closes.
+    @MainActor
+    func testAReloadClosesOnlyAPageWhoseGameHasGone() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Freedoom Phase 1", baseID: nil)
+        let other = Game(name: "Freedoom Phase 2", baseID: nil)
+        model.panel = .game(game)
+        let page = model.gamePagePresentation(for: game)
+        page.pendingEdit = .base(UUID())
+
+        model.shelfReloaded(gameIDs: [game.id, other.id])
+        XCTAssertEqual(model.panel, .game(game))
+        XCTAssertTrue(model.gamePagePresentation(for: game) === page, "the open page's state was replaced")
+
+        model.shelfReloaded(gameIDs: [other.id])
+        XCTAssertNil(model.panel, "the page of a game that has left the shelf is still open")
+        XCTAssertFalse(model.isPresented)
+
+        model.panel = .settings
+        model.shelfReloaded(gameIDs: [])
+        XCTAssertEqual(model.panel, .settings)
+    }
 }

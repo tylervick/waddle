@@ -695,6 +695,12 @@ struct GamePageView: View {
     }
 
     private func reload() {
+        // The game can be gone while something still shows its page: it was
+        // deleted elsewhere (Settings' Files deleting its IWAD) and the page
+        // drawn again afterwards. Reading it then traps inside SwiftData,
+        // which crashed the app from this page's `onAppear` (issue #574).
+        // Nothing is left to show, so the page closes.
+        guard !game.isGone else { return onClose() }
         saves = library.saveSlots(forKey: game.id)
         allFiles = (try? library.allWADs()) ?? []
         files = game.fileIDs.compactMap { id in allFiles.first { $0.id == id } }
