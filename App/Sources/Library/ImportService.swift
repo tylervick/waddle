@@ -550,7 +550,7 @@ final class ImportService {
         // Check the library's sha1 index before touching the store: a single
         // indexed DB lookup on Main, before ever touching the (potentially
         // huge) file again for a copy.
-        if let existing = try? library.findWAD(sha1: sha1) {
+        if let existing = try? library.wadToImportInto(sha1: sha1) {
             if FileManager.default.fileExists(atPath: library.fileURL(for: existing).path) {
                 outcome.duplicates.append((name as NSString).deletingPathExtension)
                 return

@@ -164,12 +164,12 @@ struct FilesView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("fileRow-\(wad.filename)")
-        .deleteDisabled(wad.isBundled)
+        .deleteDisabled(library.cameWithTheApp(wad))
         .contextMenu {
             if status == .imported, let url = Self.filesAppURL(for: library.fileURL(for: wad)) {
                 Button { openURL(url) } label: { Label("Show in Files", systemImage: "folder") }
             }
-            if !wad.isBundled {
+            if !library.cameWithTheApp(wad) {
                 Button(role: .destructive) { delete([wad]) } label: { Label("Delete", systemImage: "trash") }
             }
         }

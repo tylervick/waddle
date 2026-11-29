@@ -160,15 +160,21 @@ enum Shelf {
     }
 
     /// Whether the shelf offers Freedoom with its Get Freedoom tile (#552):
-    /// exactly when the library has neither Freedoom 0.13.0 WAD as a file
-    /// that is there, bundled or stored.
+    /// when the library has neither Freedoom 0.13.0 WAD as a file that is
+    /// there, bundled or stored, **or** has a Freedoom row whose file is
+    /// missing (#562).
     ///
     /// It asks the files, not the shelf. A Freedoom the player hid is
-    /// still there, so nothing is offered (Hidden Games brings it back); one
-    /// of the two deleted was deliberate, so nothing is offered either. Both
-    /// gone (deleted, or rows released from a bundle that no longer ships
-    /// them, #503) offers it again, and the download restores released rows
-    /// under their own ids, saves and all.
+    /// still there, so nothing is offered (Hidden Games brings it back). One
+    /// of the two deleted in Files was deliberate, and its row went with it,
+    /// so nothing is offered either. Both gone (deleted, or rows released
+    /// from a bundle that no longer ships them, #503) offers it again. So
+    /// does one row left without its file: half an install copied out of the
+    /// bundle before #505 removed it, or a copy deleted in the Files app.
+    /// Its tile cannot play, and the download is the in-app way back; once
+    /// the bundle no longer carries the file, the row can also be deleted, as
+    /// any import can. The download restores missing rows under their own
+    /// ids, saves and all, and the one present is reported as already there.
     ///
     /// `tileHidden` is the player's Hide from Shelf on the tile itself: then
     /// nothing is offered, whatever the files, until they restore the tile
@@ -178,9 +184,11 @@ enum Shelf {
         !tileHidden && freedoomIsMissing(files: files, isPresent: isPresent)
     }
 
-    /// Whether neither Freedoom 0.13.0 WAD is there as a file: what the
-    /// tile would offer to fix, hidden or not.
+    /// Whether neither Freedoom 0.13.0 WAD is there as a file, or a
+    /// Freedoom row has lost its file: what the tile would offer to fix,
+    /// hidden or not.
     static func freedoomIsMissing(files: [WADFile], isPresent: (WADFile) -> Bool) -> Bool {
-        !files.contains { FreedoomRelease.wadSHA1s.contains($0.sha1.lowercased()) && isPresent($0) }
+        let freedoom = files.filter { FreedoomRelease.wadSHA1s.contains($0.sha1.lowercased()) }
+        return !freedoom.contains(where: isPresent) || freedoom.contains { !isPresent($0) }
     }
 }

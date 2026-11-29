@@ -263,12 +263,14 @@ enum UsageGameBucket: CaseIterable {
 }
 
 extension UsageGameBucket {
-    /// The bucket `game` counts under, read from its base's row: the
-    /// bundled flag and the fixed filename, never anything the user named.
+    /// The bucket `game` counts under, read from its base's row: whether it
+    /// came with the app (bundled, or copied from the bundle, issue #562) and
+    /// the fixed file it came as, never anything the user named.
     @MainActor
     static func of(_ game: Game, in library: LibraryService) -> UsageGameBucket {
         let base = game.baseID.flatMap { try? library.wad(id: $0) }
-        return of(baseFilename: base?.filename, baseIsBundled: base?.isBundled ?? false,
+        let entry = base.flatMap(library.bundledEntry(of:))
+        return of(baseFilename: entry, baseIsBundled: entry != nil,
                   hasFiles: !game.fileIDs.isEmpty)
     }
 }

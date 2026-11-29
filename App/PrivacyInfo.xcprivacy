@@ -30,6 +30,18 @@
                 <string>C617.1</string>
             </array>
         </dict>
+        <!-- LibraryService.importantUsageCapacity reads
+             volumeAvailableCapacityForImportantUsageKey before copying the
+             bundled Freedoom into the library (issue #562). E174.1 = check
+             there is room to write files, and write less when there is not. -->
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>E174.1</string>
+            </array>
+        </dict>
     </array>
 </dict>
 </plist>

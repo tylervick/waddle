@@ -179,12 +179,22 @@ final class GetFreedoomTests: XCTestCase {
         XCTAssertFalse(Shelf.offersFreedoom(files: [row("freedoom1.wad"), row("freedoom2.wad")]) { _ in true })
     }
 
-    /// Deleting one of the two was deliberate: nothing is offered.
+    /// Deleting one of the two in Files was deliberate, and took its row
+    /// with it: nothing is offered.
     func testNotOfferedWhenOneIsPresent() {
         let one = row("freedoom1.wad")
         XCTAssertFalse(Shelf.offersFreedoom(files: [one]) { _ in true })
+    }
+
+    /// One row present, the other still in the library without its file
+    /// (#562: half an install copied out of the bundle before #505, or a copy
+    /// deleted in the Files app). That row's tile cannot play and the row
+    /// cannot be deleted, so the tile offers the download that restores it.
+    func testOfferedWhenOneRowHasLostItsFile() {
+        let one = row("freedoom1.wad")
         let other = row("freedoom2.wad")
-        XCTAssertFalse(Shelf.offersFreedoom(files: [one, other]) { $0 === other })
+        XCTAssertTrue(Shelf.offersFreedoom(files: [one, other]) { $0 === one })
+        XCTAssertTrue(Shelf.offersFreedoom(files: [one, other]) { $0 === other })
     }
 
     /// Rows whose files have gone (released from a bundle that no longer
@@ -542,6 +552,141 @@ final class GetFreedoomTests: XCTestCase {
         XCTAssertFalse(try library.offersFreedoom())
     }
 
+    // MARK: Half an install copied out of the bundle (#562)
+
+    /// Copies the bundled Freedoom into the store as a launch does, with
+    /// room for `files` of the two only, then empties the bundle (#505).
+    private func copyThenRelease(roomFor files: Int) async throws {
+        library.bundledContentDirectory = FreedoomFixture.shippedRelease
+        let asked = AskCounter()
+        library.availableCapacity = { _ in asked.next() < files ? 1 << 40 : 0 }
+        try library.seedBundledContentIfNeeded()
+        await library.copyBundledFreedoomIntoLibrary()
+        try shipWithoutFreedoom()
+        try library.seedBundledContentIfNeeded()
+    }
+
+    private func wad(_ file: String) throws -> WADFile {
+        try XCTUnwrap(try library.allWADs().first { $0.sha1 == LibraryService.shippedFreedoomSHA1[file] }, file)
+    }
+
+    /// Phase 1 copied, Phase 2 not, then the bundle goes: Phase 2's row has
+    /// no file. The tile is offered, and its download brings Phase 2 back
+    /// under its own id with its saves, leaves Phase 1 as it was (still
+    /// hidden by the player), and adds no row.
+    func testAHalfCopiedInstallIsOfferedAndTheDownloadRestoresTheMissingPhase() async throws {
+        library.bundledContentDirectory = FreedoomFixture.shippedRelease
+        try library.seedBundledContentIfNeeded()
+        let phase1 = try wad("freedoom1.wad"), phase2 = try wad("freedoom2.wad")
+        try library.hide(try XCTUnwrap(try library.game(id: phase1.id)))
+        let saves = LibraryService.savesDirectory(forGameID: phase2.id)
+        try FileManager.default.createDirectory(at: saves, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: saves) }
+        try Data("save".utf8).write(to: saves.appendingPathComponent("woofsav0.dsg"))
+
+        try await copyThenRelease(roomFor: 1)
+        XCTAssertNotEqual(library.fileStatus(for: phase1), .missing, "precondition: Phase 1 copied")
+        XCTAssertEqual(library.fileStatus(for: phase2), .missing, "precondition: Phase 2 released")
+        XCTAssertTrue(try library.offersFreedoom(), "a Freedoom row with no file must be offered back")
+        let phase1File = phase1.filename
+
+        let zip = try freedoomLikeZip()
+        serve(zip)
+        let model = getFreedoom(sha256: Self.sha256(zip))
+        let heard = Heard()
+        model.announce = { heard.lines.append($0) }
+        await get(model)
+
+        XCTAssertEqual(heard.lines.last, "Freedoom added: Freedoom Phase 2.", "only what came back is announced")
+        XCTAssertEqual(Set(try library.allWADs().map(\.id)), [phase1.id, phase2.id], "no row added or replaced")
+        XCTAssertNotEqual(library.fileStatus(for: phase2), .missing)
+        XCTAssertEqual(library.saveSlots(forKey: phase2.id).map(\.id), ["woofsav0.dsg"])
+        XCTAssertFalse(try XCTUnwrap(try library.game(id: phase2.id)).isHidden)
+        XCTAssertEqual(phase1.filename, phase1File, "Phase 1 was there already and is left alone")
+        XCTAssertTrue(try XCTUnwrap(try library.game(id: phase1.id)).isHidden,
+                      "a game the player hid, whose file never went, stays hidden")
+        XCTAssertFalse(try library.offersFreedoom())
+    }
+
+    /// A copy deleted in the Files app once the bundle no longer carries
+    /// it: its row stays, without its file, and the tile is the in-app way
+    /// to get the file back under that row, saves and all. (The row could
+    /// also be deleted now, as any import's can, but that loses its saves.)
+    func testACopyDeletedInTheFilesAppAfterTheBundleIsGoneIsOfferedAndRestored() async throws {
+        try await copyThenRelease(roomFor: 2)
+        let phase1 = try wad("freedoom1.wad")
+        XCTAssertFalse(try library.offersFreedoom(), "precondition: both copied")
+        try FileManager.default.removeItem(at: library.fileURL(for: phase1))
+        XCTAssertTrue(try library.offersFreedoom())
+
+        let zip = try freedoomLikeZip()
+        serve(zip)
+        let model = getFreedoom(sha256: Self.sha256(zip))
+        let heard = Heard()
+        model.announce = { heard.lines.append($0) }
+        await get(model)
+
+        XCTAssertEqual(heard.lines.last, "Freedoom added: Freedoom Phase 1.",
+                       "Phase 2, on the shelf all along, did not arrive and is not announced")
+
+        XCTAssertEqual(try wad("freedoom1.wad").id, phase1.id)
+        XCTAssertNotEqual(library.fileStatus(for: phase1), .missing)
+        XCTAssertEqual(try library.allWADs().count, 2)
+        XCTAssertFalse(try library.offersFreedoom())
+    }
+
+    /// The zip arrives, but the missing file cannot be stored (here, the
+    /// store refuses writes, as a full disk would). The file already there
+    /// is a duplicate, which is no success: the tile shows a failure, VoiceOver
+    /// hears it, and the tile stays for the next tap.
+    func testAHalfCopiedInstallWhoseMissingFileCannotBeStoredShowsAFailure() async throws {
+        try await copyThenRelease(roomFor: 1)
+        let phase2 = try wad("freedoom2.wad")
+        XCTAssertEqual(library.fileStatus(for: phase2), .missing, "precondition")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: storeDir.path)
+        addTeardownBlock { [storeDir] in
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: storeDir!.path)
+        }
+
+        let zip = try freedoomLikeZip()
+        serve(zip)
+        let model = getFreedoom(sha256: Self.sha256(zip))
+        let heard = Heard()
+        model.announce = { heard.lines.append($0) }
+        await get(model)
+
+        XCTAssertEqual(library.fileStatus(for: phase2), .missing, "precondition: the store refused it")
+        XCTAssertEqual(model.state, .offered(failure: "Couldn't add it"))
+        XCTAssertEqual(heard.lines.last, "Freedoom could not be added.")
+        XCTAssertTrue(try library.offersFreedoom())
+    }
+
+    /// Two rows with one Freedoom hash (an install from before rows carried
+    /// real hashes, where the player also imported the same file): one
+    /// present, one released without its file. The download restores the
+    /// missing one, not "already in your library" against the other.
+    func testWithTwoRowsOfOneHashTheDownloadRestoresTheMissingOne() async throws {
+        try shipWithoutFreedoom()
+        let sha1 = LibraryService.shippedFreedoomSHA1["freedoom2.wad"]!
+        try FileManager.default.createDirectory(at: storeDir, withIntermediateDirectories: true)
+        try shippedFreedoom("freedoom2.wad").write(to: storeDir.appendingPathComponent("freedoom2.wad"))
+        let present = try library.registerImported(filename: "freedoom2.wad", sha1: sha1,
+                                                   kind: WADKind.iwad.rawValue, family: GameFamily.doom2.rawValue)
+        let missing = try library.registerImported(filename: "freedoom2-old.wad", sha1: sha1,
+                                                   kind: WADKind.iwad.rawValue, family: GameFamily.doom2.rawValue)
+        XCTAssertEqual(library.fileStatus(for: missing), .missing, "precondition")
+        XCTAssertTrue(try library.offersFreedoom())
+
+        let zip = try freedoomLikeZip()
+        serve(zip)
+        await get(getFreedoom(sha256: Self.sha256(zip)))
+
+        XCTAssertNotEqual(library.fileStatus(for: missing), .missing, "the missing row must be the one restored")
+        XCTAssertEqual(library.fileStatus(for: present), .imported)
+        XCTAssertNotEqual(missing.filename, present.filename)
+        XCTAssertFalse(try library.offersFreedoom())
+    }
+
     // MARK: A Freedoom the player hid
 
     /// Seeds the bundled rows, hides `hidden` of the two games, then empties
@@ -780,4 +925,15 @@ final class GetFreedoomTests: XCTestCase {
 @MainActor
 private final class Heard {
     var lines: [String] = []
+}
+
+/// Counts calls from a `@Sendable` closure.
+private final class AskCounter: @unchecked Sendable {
+    private var value = 0
+    private let lock = NSLock()
+    func next() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        defer { value += 1 }
+        return value
+    }
 }

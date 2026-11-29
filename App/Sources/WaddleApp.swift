@@ -67,6 +67,9 @@ struct WaddleApp: App {
                 // And the Get Freedoom tile's Hide from Shelf (#552), so a
                 // reset launch offers it as a new install does.
                 UserDefaults.standard.removeObject(forKey: LibraryService.getFreedoomHiddenKey)
+                // And the record of Freedoom rows copied out of the bundle
+                // (issue #562): the rows it names are gone with the store.
+                UserDefaults.standard.removeObject(forKey: LibraryService.providedFreedoomKey)
             }
             #endif
 
@@ -208,6 +211,11 @@ struct WaddleApp: App {
             if let container, let library, let importer {
                 ContentView(library: library, importer: importer)
                     .task { await runAdoption() }
+                    // Issue #562: copies the bundled Freedoom into the
+                    // library, off the main thread, so a later build without
+                    // it (#505) leaves the player's games and saves as they
+                    // are. A second window's call returns at once.
+                    .task { await library.copyBundledFreedoomIntoLibrary() }
                     .onChange(of: scenePhase) { oldPhase, newPhase in
                         BreadcrumbLog.shared.record(
                             .scenePhase(from: Self.phaseName(oldPhase),

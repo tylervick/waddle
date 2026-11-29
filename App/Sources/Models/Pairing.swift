@@ -11,6 +11,10 @@ enum Pairing {
         /// app no longer bundles (issue #503), or an import deleted out of
         /// band. Such a base cannot launch until it is restored.
         var fileIsPresent: Bool = true
+        /// True for a bundled Freedoom's copy in the store (issue #562,
+        /// `LibraryService.cameWithTheApp`): no longer bundled, but still the
+        /// app's Freedoom, not an IWAD the player brought.
+        var cameWithTheApp: Bool = false
     }
 
     /// Same family only; a base whose file is present beats one whose file is
@@ -25,7 +29,7 @@ enum Pairing {
         let sameFamily = candidates.filter { $0.file.gameFamily == family }
         let present = sameFamily.filter(\.fileIsPresent)
         let matching = present.isEmpty ? sameFamily : present
-        let imported = matching.filter { !$0.file.isBundled }
+        let imported = matching.filter { !$0.file.isBundled && !$0.cameWithTheApp }
         let pool = imported.isEmpty ? matching : imported
         return pool.sorted { lhs, rhs in
             switch (lhs.lastPlayed, rhs.lastPlayed) {
