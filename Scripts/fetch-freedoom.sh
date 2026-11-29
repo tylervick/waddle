@@ -1,14 +1,27 @@
 #!/bin/bash
 # Downloads the pinned Freedoom release, verifies checksums, and stages the
 # IWADs + license into App/Resources/GameData.
+#
+# For tests and scripts only. The app bundles no game data (issue #505): its
+# target does not reference this folder, and players get Freedoom from the
+# shelf's Get Freedoom tile, which downloads the same release
+# (FreedoomRelease in App/Sources/Library/GetFreedoom.swift pins it on its
+# own). What reads the staged files: the UI-test runner's bundle
+# (App/project.yml, `provideFreedoom()`), the unit tests whose subject is the
+# real bytes (FreedoomFixture.shippedRelease), Scripts/profile-session.sh and
+# the glyph and title-art extractors.
 set -euo pipefail
 
 # Renovate opens a pull request when this falls behind: the `# renovate:` line
 # is read by the custom regex manager in renovate.json and must stay DIRECTLY
-# above the pin. Never automerged -- this is the game data the app ships. A
-# bump is this one line: the checksum below is read from the same release, so
-# there is no hash to update here, and equally it proves the download is
-# intact, not that the release is the one upstream meant to publish. See
+# above the pin. Never automerged -- this is the game data the tests run on,
+# and the release the app's own pin has to agree with. Here a bump is this one
+# line: the checksum below is read from the same release, so there is no hash
+# to update here, and equally it proves the download is intact, not that the
+# release is the one upstream meant to publish. The app does not follow this
+# line: FreedoomRelease (GetFreedoom.swift) and IWADCatalog pin the link,
+# size and hashes players download, and GetFreedoomTests fails until they
+# are moved to match. See
 # "Renovate pull requests for the native pins" in Engine/WOOF_UPSTREAM.md.
 # renovate: datasource=github-releases depName=freedoom/freedoom versioning=semver extractVersion=^v(?<version>.+)$
 FREEDOOM_VERSION="0.13.0"

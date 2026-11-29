@@ -5,7 +5,8 @@
 A free, open-source WAD player for iPhone and iPad: organize games with map
 sets and add-ons, and touch controls built around
 [Woof!](https://github.com/fabiangreffrath/woof) (Boom/MBF21 compatibility).
-Bundles [Freedoom](https://freedoom.github.io/) so it plays out of the box;
+The app ships no game data. One tap on its shelf downloads
+[Freedoom](https://freedoom.github.io/), two complete free games (24.1 MB);
 import your own WADs — commercial IWADs you own, community megawads,
 DeHackEd patches — for everything else.
 
@@ -81,8 +82,9 @@ that "or later" grant is what this exercises: linking
 [SONiVOX EAS](https://github.com/pedrolcl/sonivox) (Apache-2.0) for
 wavetable MIDI requires GPL-3.0, since Apache-2.0 is incompatible with
 GPL-2.0 and compatible with GPL-3.0. Bundled and
-linked components: [Freedoom](https://freedoom.github.io/) data
-(BSD-style), [SDL3](https://libsdl.org) (zlib),
+linked components: [Freedoom](https://freedoom.github.io/) artwork (its
+title screen on the Get Freedoom tile, and the glyphs the icon and wordmark
+are drawn from; BSD-style), [SDL3](https://libsdl.org) (zlib),
 [OpenAL Soft](https://openal-soft.org) (LGPL-2.0, conveyed under the GPL),
 SONiVOX EAS (Apache-2.0),
 [libsndfile](https://libsndfile.github.io/libsndfile/) (LGPL-2.1, conveyed
@@ -95,8 +97,10 @@ notes in
 The engine's provenance and the iOS patch set carried on top of upstream
 are documented in [`Engine/WOOF_UPSTREAM.md`](Engine/WOOF_UPSTREAM.md).
 
-No commercial game content is included or downloaded — only the freely
-licensed Freedoom WADs are bundled. This project is not affiliated with or
+No game data is included, and no commercial game content is ever
+downloaded: the one game the app offers to download is the freely licensed
+Freedoom, from the Freedoom project's own release, when you tap Get. This
+project is not affiliated with or
 endorsed by id Software or Bethesda. The app collects no data of any kind
 (see [PRIVACY.md](PRIVACY.md)).
 
@@ -120,7 +124,7 @@ Or run the steps individually:
 ```sh
 Scripts/build-deps.sh          # SDL3 + OpenAL Soft static libs (device + simulator)
 Scripts/build-engine.sh        # Woof! static lib + WoofEngine.xcframework; stages woof.pk3
-Scripts/fetch-freedoom.sh      # Freedoom WADs into App/Resources/GameData
+Scripts/fetch-freedoom.sh      # Freedoom WADs into App/Resources/GameData (tests and scripts only)
 Scripts/generate-build-info.sh # seeds App/Sources/Generated/ (gitignored) so xcodegen's
                                 # static file scan picks it up; regenerated every build after
 cd App && xcodegen generate    # generate Waddle.xcodeproj
@@ -187,14 +191,18 @@ images move together with the slot names in
 - **`woof.pk3` is staged at the app bundle root**
   (`App/Resources/woof.pk3`), *not* under `GameData/` — Woof! locates it via
   `SDL_GetBasePath()`, which resolves to the bundle root on iOS, and there
-  is no command-line override for that search. The bundled IWADs
-  (`freedoom1.wad`, `freedoom2.wad`, fetched by `Scripts/fetch-freedoom.sh`)
-  live under `App/Resources/GameData/` instead and are passed to the engine
-  via an explicit `-iwad` path, so their location is unconstrained.
-  `App/project.yml`'s folder reference is deliberately named `GameData`
-  rather than `Resources`: a literal `Resources` folder reference makes
-  Xcode emit macOS-style codesign rules that break `simctl install` on an
-  iOS target.
+  is no command-line override for that search. IWADs are passed to the
+  engine via an explicit `-iwad` path into `Documents/WADs/`, so their
+  location is unconstrained.
+- **The app bundle carries no game data.** `Scripts/fetch-freedoom.sh`
+  stages `freedoom1.wad` and `freedoom2.wad` under `App/Resources/GameData/`
+  for the UI-test runner, a few unit tests and scripts; the app target does
+  not reference that folder (`BundleInfoTests` checks the built app), and
+  players get Freedoom from the shelf's Get Freedoom tile. No folder
+  reference in `App/project.yml` may be named `Resources`: a literal
+  `Resources` folder reference makes Xcode emit macOS-style codesign rules
+  that break `simctl install` on an iOS target, which is why `Licenses` is
+  referenced as its own subdirectory.
 - Engine sessions are launched with `-save <dir>` (not `-savedir`), pointing
   at a per-game directory (`Documents/Saves/<game-id>/`) so each
   game keeps its own save games, even games that share an IWAD.
@@ -277,7 +285,9 @@ becomes a game on the shelf as soon as it is imported, paired to a base
 game of its family; patches and map-less WADs import as add-ons you attach
 from a game's page. Any game can be duplicated and given map sets and
 add-ons on its page; each game keeps its own save games.
-Freedoom Phase 1+2 are bundled as base games.
+No game is bundled: a new install's shelf offers Freedoom Phase 1+2 as one
+free download (the Get Freedoom tile, 24.1 MB), and once downloaded they are
+ordinary base games, deletable in Files and offered again by the tile.
 
 ## Controls
 

@@ -394,6 +394,11 @@ struct ShelfView: View {
             #endif
         }
         .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange)) { _ in refresh() }
+        #if DEBUG || WADDLE_PROFILE_HARNESS
+        .onReceive(NotificationCenter.default.publisher(for: ProfileHarness.adoptionDidFinish)) { _ in
+            startProfileSessionIfRequested()
+        }
+        #endif
     }
 
     // Split out of `body`: a toolbar this size inline was enough for the Swift
@@ -626,7 +631,7 @@ struct ShelfView: View {
         // Beside the button the tagline has half the card, less the gap.
         if compactHeight { inner = (inner - ShelfHeroLayout.welcomeCardRowSpacing) / 2 }
         guard inner > 0 else { return font.lineHeight }
-        let box = (Self.welcomeDescription as NSString).boundingRect(
+        let box = (welcomeDescription as NSString).boundingRect(
             with: CGSize(width: inner, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: font],
@@ -634,9 +639,11 @@ struct ShelfView: View {
         return ceil(box.height)
     }
 
-    /// One copy, because it is both rendered and measured.
-    private static let welcomeDescription =
-        "Bring your own WADs, or start with the Freedoom games below."
+    /// One copy, because it is both rendered and measured: what the card
+    /// says depends on what is under it (`Shelf.welcomeDescription`).
+    private var welcomeDescription: String {
+        Shelf.welcomeDescription(offersFreedoom: offersFreedoom, shelfHasGames: !items.isEmpty)
+    }
 
     /// Gap between the hero's art, title and Continue line.
     private var heroCaptionSpacing: CGFloat { ShelfHeroLayout.captionSpacing }
@@ -656,9 +663,10 @@ struct ShelfView: View {
     /// The first-launch welcome card (spec §4): app name, one line, and the
     /// primary **Add Your Games** button. It sits in the hero zone because on a
     /// factory-state library there is no Continue hero to occupy it, and the
-    /// Freedoom tiles stay on the shelf immediately below — the app is playable
-    /// in one tap with nothing added, which is the property the card must not
-    /// get in the way of.
+    /// first tile row stays on the shelf immediately below: the Get Freedoom
+    /// tile on a new install (#505), the Freedoom games once they are here.
+    /// One tap on that row gets or plays Freedoom with nothing else added,
+    /// which is the property the card must not get in the way of.
     ///
     /// Deliberately not a `Button` wrapping the whole card: only the labelled
     /// control acts, so a reader dragging the shelf past it cannot start a file
@@ -701,7 +709,7 @@ struct ShelfView: View {
     @ViewBuilder
     private var welcomeDescriptionText: some View {
         if showsWelcomeDescription {
-            Text(Self.welcomeDescription)
+            Text(welcomeDescription)
                 .font(Theme.Typography.secondary)
                 .foregroundStyle(Color.appSecondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1140,13 +1148,18 @@ struct ShelfView: View {
     /// launcher after it. A session that failed leaves the app, and its
     /// error alert, on screen instead.
     ///
+    /// Waits for the launch's loose-file scan (`ProfileHarness.adoptionFinished`),
+    /// which is what imports the IWAD `Scripts/profile-session.sh` put in
+    /// `Documents/`: called when the shelf appears and again when the scan
+    /// ends, whichever comes second starts the session.
+    ///
     /// Matches the title exactly across the full library, including hidden
     /// games, preferring a base game. An invalid request, missing game, or
     /// library read error returns without starting a session. A match is
     /// scheduled on the main run loop and consumes this launch's one attempt,
     /// even if starting or running the session fails.
     private func startProfileSessionIfRequested() {
-        guard !ProfileHarness.started,
+        guard !ProfileHarness.started, ProfileHarness.adoptionFinished,
               let request = ProfileHarness.request(
                   environment: ProcessInfo.processInfo.environment)
         else { return }

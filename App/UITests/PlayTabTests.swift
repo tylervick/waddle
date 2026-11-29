@@ -79,6 +79,29 @@ final class PlayTabTests: XCTestCase {
     /// The link sheet refuses a plain `http` link in place, with the reason,
     /// and fetches nothing; Cancel closes it. No step here touches the
     /// network.
+    /// A new install (#505): the app bundles no game, so the shelf holds the
+    /// welcome card over the Get Freedoom tile, which shows the download's
+    /// size before any tap (App Review guideline 4.2.3(ii)), and no Freedoom
+    /// game. Nothing here taps Get, so no step touches the network.
+    @MainActor
+    func testANewInstallOffersFreedoomUnderTheWelcomeCard() {
+        let app = XCUIApplication()
+        app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+        app.launch()
+
+        let get = app.buttons["getFreedoomButton"]
+        XCTAssertTrue(get.waitForExistence(timeout: 10), "a new install's shelf has no Get Freedoom tile")
+        XCTAssertTrue(get.isHittable, "Get is not reachable under the welcome card")
+        XCTAssertTrue(get.label.contains("24.1 MB"), "Get does not say how big the download is; label = '\(get.label)'")
+        let card = app.descendants(matching: .any).matching(identifier: "welcomeCard").firstMatch
+        XCTAssertTrue(card.exists, "a new install's shelf has no welcome card")
+        XCTAssertTrue(app.staticTexts["Bring your own WADs, or get Freedoom below. It's free."].exists,
+                      "the welcome card does not point at the Get Freedoom tile")
+        XCTAssertFalse(app.buttons["playFreedoom1"].exists, "a Freedoom game is on a new install's shelf")
+        XCTAssertFalse(app.buttons["game-Freedoom Phase 2"].exists, "a Freedoom game is on a new install's shelf")
+        XCTAssertTrue(app.buttons["importButton"].exists, "Add missing from the shelf")
+    }
+
     @MainActor
     func testAddFromALinkRefusesAPlainHTTPLink() {
         let app = XCUIApplication()

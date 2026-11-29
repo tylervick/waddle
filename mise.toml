@@ -13,14 +13,15 @@ run = "Scripts/build-engine.sh"
 depends = ["build-deps"]
 
 [tasks.fetch-freedoom]
-description = "Freedoom WADs into App/Resources/GameData"
+description = "Freedoom WADs into App/Resources/GameData, for tests and scripts (the app bundles none)"
 run = "Scripts/fetch-freedoom.sh"
 
 [tasks.generate]
 description = "Generate Waddle.xcodeproj"
 run = "xcodegen generate"
 dir = "App"
-# project.yml references GameData/ and woof.pk3, which these tasks produce;
+# project.yml references woof.pk3 and, for the UI-test runner, the WADs in
+# GameData/, which these tasks produce;
 # wait for them when run together (e.g. bootstrap) without dragging a full
 # engine build into a standalone `mise run generate`.
 wait_for = ["build-engine", "fetch-freedoom"]

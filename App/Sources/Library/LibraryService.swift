@@ -51,14 +51,17 @@ final class LibraryService {
     /// as `ImportService.maxZipEntryBytes`.
     var recognizedTitle: (String) -> String? = IWADCatalog.title(forSHA1:)
 
-    /// The directory the bundled base games ship in: the app bundle's
-    /// `GameData/`.
+    /// The directory the bundled base games shipped in: the app bundle's
+    /// `GameData/`. No build carries it since issue #505, so in production
+    /// this names a folder that is not there: the seeder registers nothing,
+    /// releases any row an older build left bundled, and
+    /// `copyBundledFreedoomIntoLibrary()` has nothing to copy.
     ///
-    /// Injectable seam for tests only: production always reads the signed app
-    /// bundle. Pointing it at an empty directory is how a test simulates a
-    /// build that no longer ships Freedoom (issue #503) without changing the
-    /// bundle the test host runs from. Same pattern as `recognizedTitle` and
-    /// `ImportService.maxZipEntryBytes`.
+    /// Injectable seam for tests only. Pointing it at a directory that holds
+    /// the files is how a test stands in for a build that still shipped
+    /// Freedoom (every build up to #562's release), which is where an
+    /// updating player's rows come from. Same pattern as `recognizedTitle`
+    /// and `ImportService.maxZipEntryBytes`.
     var bundledContentDirectory: URL = Bundle.main.resourceURL!
         .appendingPathComponent("GameData", isDirectory: true)
 
@@ -76,6 +79,13 @@ final class LibraryService {
         ("freedoom2.wad", "Freedoom Phase 2", .doom2),
     ]
 
+    /// **Since issue #505 no build bundles Freedoom, so in a shipped app this
+    /// registers nothing: all it does is release, every launch, any row an
+    /// older build left bundled (`releaseFromBundle`), for a player who
+    /// skipped the release that copied the files out (#562).** The rest is
+    /// what it does when `bundledContentDirectory` holds the files, which
+    /// only a test's stand-in for those older builds does now.
+    ///
     /// Registers the bundled Freedoom IWADs (read-only, live in the bundle's
     /// GameData/) and their base games. Safe to call every launch: each row
     /// stores its real content SHA-1 (so imports of byte-identical files dedupe
@@ -279,6 +289,29 @@ final class LibraryService {
         return entry
     }
 
+    /// Which of the two Freedoom files (`freedoomIWADs`' `file`) a row is,
+    /// or nil for anything else: a row that came with the app
+    /// (`bundledEntry`), or one holding the Freedoom 0.13.0 bytes the Get
+    /// Freedoom tile downloads, whatever its store name and however it got
+    /// here (copied out of an older build's bundle, downloaded, or imported
+    /// by hand). The content says so, not a flag, so it holds in a build
+    /// that bundles nothing (#505).
+    ///
+    /// This is "the Freedoom the app offers", as opposed to a game the
+    /// player brought. It decides only what should not change when Freedoom
+    /// left the bundle: the welcome card (`isFactoryState`), which base a new
+    /// map set pairs with (`pairBase`), and the usage buckets. It does not
+    /// make the file the app's to keep: that is `cameWithTheApp`, and
+    /// without a bundle a Freedoom is deletable and reads Imported like any
+    /// other file (owner's decision, 2026-11-28).
+    func freedoomEntry(of wad: WADFile) -> String? {
+        if let entry = bundledEntry(of: wad) { return entry }
+        let sha1 = wad.sha1.lowercased()
+        return Self.shippedFreedoomSHA1.first { $0.value == sha1 }?.key
+    }
+
+    func isFreedoom(_ wad: WADFile) -> Bool { freedoomEntry(of: wad) != nil }
+
     /// Whether a row copied from `entry` is still in the library. Keyed on
     /// rows, not on the record alone: the record outlives a store it no
     /// longer describes (a unit test's in-memory store beside the test host's
@@ -290,6 +323,12 @@ final class LibraryService {
         return false
     }
 
+    /// **Since issue #505 the bundle carries no file, so in a shipped app
+    /// this only removes a partial file left by a copy that was killed on
+    /// the last launch of a build that did, and copies nothing.** It is kept,
+    /// with its tests, as the record of how the rows of a player updating
+    /// from #562's release came to be what they are.
+    ///
     /// Copies each bundled Freedoom file the bundle carries into the WAD
     /// store, and makes its row an ordinary imported row naming the copy,
     /// under the same id, so its base game, saves, hidden state, name and hash
@@ -489,11 +528,15 @@ final class LibraryService {
             .map { $0 }
     }
 
-    /// True while the library is still exactly what the app shipped with:
-    /// nothing imported, no game but the base games that came with the app
-    /// (`cameWithTheApp`: bundled, or copied from the bundle), and nothing saved
-    /// anywhere (launcher spec §4). Once any of the three stops holding, it
-    /// never holds again, so the welcome card does not come back.
+    /// True while nothing in the library is the player's own: no file but
+    /// the Freedoom the app offers (`isFreedoom`: none yet, downloaded from
+    /// the Get Freedoom tile, or copied out of an older build's bundle), no
+    /// game but those files' base games, and nothing saved anywhere (launcher
+    /// spec §4, amended for #505). The welcome card shows for exactly as long.
+    /// A new install is in it with an empty library, and stays in it after
+    /// Get Freedoom until the player saves or brings something of their own;
+    /// a player who never touched the bundled Freedoom is still in it after
+    /// the update that removed the bundle.
     ///
     /// It asks the *whole* library, not `shelfGames()`: a mod arriving by
     /// share sheet is not (yet) a game and a hidden game is not on the shelf,
@@ -503,34 +546,46 @@ final class LibraryService {
     /// (`GameLauncher.continuableSlot`).
     func isFactoryState() throws -> Bool {
         let wads = try allWADs()
-        guard wads.allSatisfy(cameWithTheApp) else { return false }
+        guard wads.allSatisfy(isFreedoom) else { return false }
         let games = try games()
         guard !games.contains(where: { !$0.isBaseGame }) else { return false }
         return !games.contains { !saveSlots(forKey: $0.id).isEmpty }
     }
 
-    /// Puts Freedoom's own games back on the shelf once its files are there
-    /// (#552). Run after a download the Get Freedoom tile started: a player
-    /// who tapped Get asked for Freedoom, so games they had hidden before
-    /// their rows were released come back with the files rather than arrive
-    /// hidden, which would take the tile away and add nothing. Only the two
-    /// base games; a game of the player's built on Freedoom keeps its state.
+    /// Puts on the shelf the Freedoom games a download from the Get Freedoom
+    /// tile brought (#552): the base game of every Freedoom 0.13.0 row whose
+    /// file is there now and was not when the player tapped Get
+    /// (`presentBefore`, from `presentFreedoomIDs()` at the tap). A player
+    /// who tapped Get asked for Freedoom, so a game they had hidden before
+    /// its file went comes back with the file rather than arrive hidden,
+    /// which would add nothing they can see.
     ///
-    /// `restoring` names the rows whose files were missing when the player
-    /// tapped Get (`missingFreedoomIDs`). When some were, only their games
-    /// come back: a Freedoom game that was there all along and that the
-    /// player hid stays hidden (#562's half-copied install, where one file
-    /// is missing and the other is not). When none were, the download
-    /// brought rows of its own, and every Freedoom base game is shown.
-    func showFreedoomOnShelf(restoring: Set<UUID> = []) throws {
+    /// A Freedoom game whose file was there all along is left as it is: one
+    /// the player hid stays hidden when the tap was for the other phase
+    /// (#562's half-copied install, or one phase deleted in Files). Only the
+    /// two base games; a game of the player's built on Freedoom keeps its
+    /// state. Returns the games whose files arrived, shown or not before.
+    @discardableResult
+    func showFreedoomOnShelf(arrivedSince presentBefore: Set<UUID>) throws -> [Game] {
+        var arrived: [Game] = []
         for wad in try allWADs()
         where FreedoomRelease.wadSHA1s.contains(wad.sha1.lowercased()) && fileStatus(for: wad) != .missing
-            && (restoring.isEmpty || restoring.contains(wad.id)) {
-            if let game = try game(id: wad.id), game.isBaseGame, game.isHidden {
-                game.isHidden = false
-            }
+            && !presentBefore.contains(wad.id) {
+            guard let game = try game(id: wad.id), game.isBaseGame else { continue }
+            game.isHidden = false
+            arrived.append(game)
         }
         try context.save()
+        return arrived
+    }
+
+    /// The Freedoom 0.13.0 rows whose files are there: taken when the player
+    /// taps Get, so that what the download brought can be told from what was
+    /// already here (`showFreedoomOnShelf(arrivedSince:)`).
+    func presentFreedoomIDs() throws -> Set<UUID> {
+        Set(try allWADs().filter {
+            FreedoomRelease.wadSHA1s.contains($0.sha1.lowercased()) && fileStatus(for: $0) != .missing
+        }.map(\.id))
     }
 
     /// The Freedoom 0.13.0 rows whose files are missing: what a download
@@ -539,6 +594,12 @@ final class LibraryService {
         Set(try allWADs().filter {
             FreedoomRelease.wadSHA1s.contains($0.sha1.lowercased()) && fileStatus(for: $0) == .missing
         }.map(\.id))
+    }
+
+    /// Whether Freedoom is incomplete here, whatever the tile's hidden
+    /// state: `Shelf.freedoomIsMissing` is the rule.
+    func freedoomIsMissing() throws -> Bool {
+        Shelf.freedoomIsMissing(files: try allWADs()) { fileStatus(for: $0) != .missing }
     }
 
     /// Whether the shelf shows the Get Freedoom tile (#552);
@@ -577,7 +638,7 @@ final class LibraryService {
     /// here, so that Restore brings it back where the player can see it.
     func hiddenGamesListsGetFreedoom() throws -> Bool {
         guard isGetFreedoomHidden else { return false }
-        return Shelf.freedoomIsMissing(files: try allWADs()) { fileStatus(for: $0) != .missing }
+        return try freedoomIsMissing()
     }
 
     func allWADs() throws -> [WADFile] {
@@ -636,6 +697,8 @@ final class LibraryService {
     /// `.bundled` for a file that came with the app (`cameWithTheApp`),
     /// whether it is read from the bundle or from the copy issue #562 made of
     /// it: to the player it is the same file, and still not theirs to delete.
+    /// No shipped build has such a file since #505, where every file that is
+    /// there, Freedoom included, is `.imported`.
     func fileStatus(for wad: WADFile) -> LibraryFileStatus {
         guard FileManager.default.fileExists(atPath: fileURL(for: wad).path) else { return .missing }
         return cameWithTheApp(wad) ? .bundled : .imported
@@ -714,7 +777,7 @@ final class LibraryService {
         let candidates = try baseGames().map { iwad in
             Pairing.Candidate(file: iwad, lastPlayed: try game(id: iwad.id)?.lastPlayed,
                               fileIsPresent: fileStatus(for: iwad) != .missing,
-                              cameWithTheApp: cameWithTheApp(iwad))
+                              isFreedoom: isFreedoom(iwad))
         }
         return Pairing.chooseBase(forFamily: family, among: candidates)
     }
@@ -921,12 +984,12 @@ final class LibraryService {
     /// holds `freedoom1.wad` and `freedoom2.wad`) into the WAD store exactly
     /// as an import would. Driven by `WADDLE_TEST_FREEDOOM_DIR` (see
     /// `WaddleApp`), which runs it in place of `seedBundledContentIfNeeded()`,
-    /// so a UI test that plays Freedoom never reads the app bundle's copy
-    /// (issue #504; #505 stops bundling Freedoom).
+    /// so a UI test plays Freedoom without downloading it
+    /// (issue #504; since #505 the app bundle has no copy).
     ///
     /// The title is Freedoom's own, not the file name an ordinary import
-    /// would give it, so the tiles keep the `playFreedoom1`/`playFreedoom2`
-    /// identifiers every UI test taps.
+    /// would give it, so the tiles keep the identifiers every UI test
+    /// taps: `playFreedoom1` and `game-Freedoom Phase 2`.
     ///
     /// Safe to run every launch, with or without `WADDLE_RESET_STORE`. Rows
     /// already holding the content are reused, and collapsed to one. An

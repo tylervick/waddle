@@ -1,0 +1,309 @@
+import Foundation
+import SwiftData
+import XCTest
+@testable import Waddle
+
+/// What a build that bundles no Freedoom (issue #505) does with a Freedoom
+/// that is in the library as an ordinary imported file: downloaded from the
+/// Get Freedoom tile, or copied out of an older build's bundle (#562). The
+/// owner decided on 2026-11-28 that it is "an ordinary deletable game"; these
+/// pin each consequence of that as it was decided in #505's pull request,
+/// rather than as it fell out.
+///
+/// Nothing here reads a bundle: the service's `bundledContentDirectory` is
+/// its default, a folder no build carries, as in production. A Freedoom row
+/// carries the release's SHA-1 over a stand-in file, which is all the library
+/// goes by (`LibraryService.isFreedoom`).
+@MainActor
+final class UnbundledFreedoomTests: XCTestCase {
+    var library: LibraryService!
+    var store: WADStore!
+    var tmp: URL!
+    var defaults: UserDefaults!
+    var suiteName: String!
+
+    override func setUpWithError() throws {
+        let config = ModelConfiguration(isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: WADFile.self, Game.self, configurations: config)
+        tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("UnbundledFreedoomTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        store = WADStore(directory: tmp.appendingPathComponent("WADs", isDirectory: true))
+        try FileManager.default.createDirectory(at: store.url(forFilename: "x").deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        library = LibraryService(context: ModelContext(container), store: store)
+        suiteName = "UnbundledFreedoomTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        library.defaults = defaults
+    }
+
+    override func tearDownWithError() throws {
+        defaults.removePersistentDomain(forName: suiteName)
+        try? FileManager.default.removeItem(at: tmp)
+    }
+
+    // MARK: Helpers
+
+    /// An IWAD row over a stand-in file, registered as an import is.
+    @discardableResult
+    private func addIWAD(_ filename: String, sha1: String, family: GameFamily) throws -> WADFile {
+        try makeWAD(magic: "IWAD", lumps: [family == .doom1 ? "E1M1" : "MAP01", filename.uppercased().prefix(8).description])
+            .write(to: store.url(forFilename: filename))
+        return try library.registerImported(filename: filename, sha1: sha1, kind: WADKind.iwad.rawValue,
+                                            family: family.rawValue, hasMaps: true)
+    }
+
+    /// Freedoom as the Get Freedoom tile leaves it: `file`'s release hash,
+    /// titled by `IWADCatalog`.
+    @discardableResult
+    private func addFreedoom(_ file: String, storedAs filename: String? = nil) throws -> WADFile {
+        try addIWAD(filename ?? file, sha1: try XCTUnwrap(LibraryService.shippedFreedoomSHA1[file]),
+                    family: file == "freedoom1.wad" ? .doom1 : .doom2)
+    }
+
+    private func game(of wad: WADFile) throws -> Game {
+        try XCTUnwrap(try library.game(id: wad.id), "\(wad.filename) has no base game")
+    }
+
+    @discardableResult
+    private func writeSaves(_ count: Int, for game: Game) throws -> URL {
+        let dir = LibraryService.savesDirectory(forGameID: game.id)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        for n in 0..<count { try Data("save".utf8).write(to: dir.appendingPathComponent("woofsav\(n).dsg")) }
+        return dir
+    }
+
+    // MARK: An ordinary file
+
+    /// Titled Freedoom, labelled Imported, not the app's, and deletable with
+    /// its game: exactly what any imported IWAD is.
+    func testADownloadedFreedoomIsAnOrdinaryImportedFile() throws {
+        let phase1 = try addFreedoom("freedoom1.wad")
+        try addFreedoom("freedoom2.wad")
+
+        XCTAssertEqual(phase1.displayName, "Freedoom Phase 1")
+        XCTAssertFalse(phase1.isBundled)
+        XCTAssertFalse(library.cameWithTheApp(phase1), "nothing comes with an app that bundles nothing")
+        XCTAssertEqual(library.fileStatus(for: phase1), .imported)
+        XCTAssertTrue(library.isFreedoom(phase1))
+        XCTAssertEqual(library.freedoomEntry(of: phase1), "freedoom1.wad")
+
+        try library.deleteWAD(phase1)
+
+        XCTAssertEqual(try library.allWADs().map(\.displayName), ["Freedoom Phase 2"])
+        XCTAssertEqual(try library.games().map(\.name), ["Freedoom Phase 2"])
+        XCTAssertTrue(try library.offersFreedoom(), "the tile is how a deleted phase comes back")
+    }
+
+    /// What is Freedoom goes by content, not by the name it is stored under,
+    /// and a file that merely has Freedoom's name is not it.
+    func testFreedoomIsKnownByItsContentNotItsFilename() throws {
+        let renamed = try addFreedoom("freedoom2.wad", storedAs: "freedoom2 (2).wad")
+        let impostor = try addIWAD("freedoom1.wad", sha1: "0000000000000000000000000000000000000000", family: .doom1)
+
+        XCTAssertEqual(library.freedoomEntry(of: renamed), "freedoom2.wad")
+        XCTAssertFalse(library.isFreedoom(impostor), "another Freedoom release, or anything named like it, is the player's own")
+        XCTAssertNil(library.freedoomEntry(of: impostor))
+    }
+
+    // MARK: The welcome card (factory state)
+
+    /// A new install: nothing in the library, and the card is up over the
+    /// Get Freedoom tile.
+    func testAnEmptyLibraryIsFactoryState() throws {
+        XCTAssertTrue(try library.isFactoryState())
+        XCTAssertTrue(try library.offersFreedoom())
+    }
+
+    /// Getting Freedoom does not take the card away: nothing in the library
+    /// is the player's own yet. So the card also survives, for a player who
+    /// never played, the update that removed the bundle.
+    func testFreedoomAloneUnplayedIsStillFactoryState() throws {
+        try addFreedoom("freedoom1.wad")
+        XCTAssertTrue(try library.isFactoryState(), "one phase alone (the other deleted) is still only Freedoom")
+        try addFreedoom("freedoom2.wad")
+        XCTAssertTrue(try library.isFactoryState())
+    }
+
+    func testASaveEndsFactoryState() throws {
+        let phase1 = try addFreedoom("freedoom1.wad")
+        try writeSaves(1, for: try game(of: phase1))
+        XCTAssertFalse(try library.isFactoryState())
+    }
+
+    func testAFileOfThePlayersOwnEndsFactoryState() throws {
+        try addFreedoom("freedoom1.wad")
+        try addIWAD("DOOM.WAD", sha1: "1111111111111111111111111111111111111111", family: .doom1)
+        XCTAssertFalse(try library.isFactoryState())
+    }
+
+    func testAGameOfThePlayersOwnOnFreedoomEndsFactoryState() throws {
+        let phase1 = try addFreedoom("freedoom1.wad")
+        try library.duplicate(try game(of: phase1))
+        XCTAssertFalse(try library.isFactoryState())
+    }
+
+    /// The card's line points at what is under it.
+    func testTheWelcomeCardPointsAtWhatIsUnderIt() {
+        XCTAssertEqual(Shelf.welcomeDescription(offersFreedoom: true, shelfHasGames: false),
+                       "Bring your own WADs, or get Freedoom below. It's free.")
+        XCTAssertEqual(Shelf.welcomeDescription(offersFreedoom: true, shelfHasGames: true),
+                       "Bring your own WADs, or get Freedoom below. It's free.",
+                       "one phase here and the tile beside it: the tile is what there is to get")
+        XCTAssertEqual(Shelf.welcomeDescription(offersFreedoom: false, shelfHasGames: true),
+                       "Bring your own WADs, or start with the Freedoom games below.")
+        XCTAssertEqual(Shelf.welcomeDescription(offersFreedoom: false, shelfHasGames: false),
+                       "Bring your own WADs to start playing.",
+                       "the tile hidden, or the games: nothing below to point at")
+    }
+
+    /// The card was laid out around its original line; no other may be longer.
+    func testNoWelcomeLineIsLongerThanTheOneTheCardWasSizedFor() {
+        let sized = Shelf.welcomeDescription(offersFreedoom: false, shelfHasGames: true)
+        for line in [Shelf.welcomeDescription(offersFreedoom: true, shelfHasGames: false),
+                     Shelf.welcomeDescription(offersFreedoom: false, shelfHasGames: false)] {
+            XCTAssertLessThanOrEqual(line.count, sized.count, line)
+        }
+    }
+
+    // MARK: Pairing a map set
+
+    /// The player's own IWAD beats Freedoom however recently Freedoom was
+    /// played, as it did while Freedoom was bundled. Left to `isBundled`, a
+    /// downloaded Freedoom would have competed by last played and won here.
+    func testAPlayersOwnIWADStillBeatsAPlayedFreedoom() throws {
+        let freedoom = try addFreedoom("freedoom2.wad")
+        let doom2 = try addIWAD("DOOM2.WAD", sha1: "2222222222222222222222222222222222222222", family: .doom2)
+        try library.markPlayed(try game(of: freedoom))
+
+        XCTAssertEqual(try library.pairBase(forFamily: .doom2)?.id, doom2.id)
+    }
+
+    func testFreedoomPairsWhenItIsTheFamilysOnlyBase() throws {
+        let freedoom = try addFreedoom("freedoom2.wad")
+        try addIWAD("DOOM.WAD", sha1: "1111111111111111111111111111111111111111", family: .doom1)
+        XCTAssertEqual(try library.pairBase(forFamily: .doom2)?.id, freedoom.id)
+    }
+
+    /// With no base of its family at all (a new install before Get
+    /// Freedoom), a map set arrives unpaired, as it does for any missing
+    /// family; nothing is invented for it.
+    func testWithNoBaseAMapSetHasNothingToPairWith() throws {
+        XCTAssertNil(try library.pairBase(forFamily: .doom2))
+    }
+
+    func testThePureRuleReadsTheFreedoomFlag() {
+        func iwad(_ name: String) -> WADFile {
+            WADFile(filename: name, displayName: name, kindRaw: WADKind.iwad.rawValue, sha1: name,
+                    gameFamilyRaw: GameFamily.doom2.rawValue, isBundled: false, hasMaps: true)
+        }
+        let freedoom = iwad("freedoom2.wad"), doom2 = iwad("doom2.wad")
+        let chosen = Pairing.chooseBase(forFamily: .doom2, among: [
+            .init(file: freedoom, lastPlayed: Date(), isFreedoom: true), .init(file: doom2, lastPlayed: nil),
+        ])
+        XCTAssertEqual(chosen?.id, doom2.id)
+        let unflagged = Pairing.chooseBase(forFamily: .doom2, among: [
+            .init(file: freedoom, lastPlayed: Date()), .init(file: doom2, lastPlayed: nil),
+        ])
+        XCTAssertEqual(unflagged?.id, freedoom.id, "without the flag two imported IWADs compete by last played")
+    }
+
+    // MARK: Usage buckets
+
+    /// A downloaded Freedoom's sessions count as Freedoom's, under whatever
+    /// name the file is stored, so the About screen's counts do not move to
+    /// "Imported games" at the update. A game built on it, or another IWAD,
+    /// is the player's.
+    func testADownloadedFreedoomCountsInItsOwnBucket() throws {
+        let phase1 = try addFreedoom("freedoom1.wad")
+        let phase2 = try addFreedoom("freedoom2.wad", storedAs: "freedoom2 (2).wad")
+        let doom = try addIWAD("DOOM.WAD", sha1: "1111111111111111111111111111111111111111", family: .doom1)
+
+        XCTAssertEqual(UsageGameBucket.of(try game(of: phase1), in: library), .freedoomPhase1)
+        XCTAssertEqual(UsageGameBucket.of(try game(of: phase2), in: library), .freedoomPhase2)
+        XCTAssertEqual(UsageGameBucket.of(try game(of: doom), in: library), .imported)
+        let mapSet = try library.createGame(name: "Mine", baseID: phase2.id, fileIDs: [UUID()])
+        XCTAssertEqual(UsageGameBucket.of(mapSet, in: library), .imported)
+    }
+
+    // MARK: Order
+
+    /// Freedoom is listed with the player's files, by name, in the base
+    /// picker and in Files: it no longer leads either (it led as "what came
+    /// with the app", and nothing does now).
+    func testFreedoomIsOrderedByNameWithEverythingElse() throws {
+        try addFreedoom("freedoom2.wad")
+        try addFreedoom("freedoom1.wad")
+        try addIWAD("DOOM2.WAD", sha1: "2222222222222222222222222222222222222222", family: .doom2)
+        try addIWAD("zeta.wad", sha1: "3333333333333333333333333333333333333333", family: .doom2)
+
+        XCTAssertEqual(try library.baseGames().map(\.displayName),
+                       ["DOOM2", "Freedoom Phase 1", "Freedoom Phase 2", "zeta"])
+        XCTAssertEqual(try library.fileGroups().first?.wads.map(\.filename),
+                       ["DOOM2.WAD", "freedoom1.wad", "freedoom2.wad", "zeta.wad"])
+    }
+
+    // MARK: Files asks before a delete that takes saves
+
+    /// Files deletes on one swipe. A base game's file takes its game and
+    /// that game's saves with it, so the swipe asks first when there are
+    /// saves to lose. That is every base game's rule, and Freedoom, the game
+    /// most players have saves in, is under it since it became deletable.
+    func testDeletingABaseGameWithSavesIsWhatFilesAsksAbout() throws {
+        let phase1 = try addFreedoom("freedoom1.wad")
+        let phase2 = try addFreedoom("freedoom2.wad")
+        let doom = try addIWAD("DOOM.WAD", sha1: "1111111111111111111111111111111111111111", family: .doom1)
+        try writeSaves(3, for: try game(of: phase1))
+        try writeSaves(1, for: try game(of: doom))
+
+        XCTAssertEqual(FilesView.savesLost(deleting: [phase1], from: library),
+                       [.init(game: "Freedoom Phase 1", saves: 3)])
+        XCTAssertEqual(FilesView.savesLost(deleting: [phase2], from: library), [],
+                       "nothing saved, nothing to ask: the delete goes ahead as it always has")
+        XCTAssertEqual(FilesView.savesLost(deleting: [phase1, phase2, doom], from: library),
+                       [.init(game: "Freedoom Phase 1", saves: 3), .init(game: "DOOM", saves: 1)])
+    }
+
+    /// A file another game loads is refused by the delete itself ("File in
+    /// use"), saves untouched, so there is nothing to confirm.
+    func testAFileInUseIsNotAskedAbout() throws {
+        let phase2 = try addFreedoom("freedoom2.wad")
+        try writeSaves(2, for: try game(of: phase2))
+        try library.createGame(name: "Mine", baseID: phase2.id, fileIDs: [])
+
+        XCTAssertEqual(FilesView.savesLost(deleting: [phase2], from: library), [])
+        XCTAssertThrowsError(try library.deleteWAD(phase2))
+        XCTAssertEqual(library.saveSlots(forKey: phase2.id).count, 2)
+    }
+
+    /// Until the player answers, nothing is deleted: `savesLost` only reads.
+    func testAskingDeletesNothing() throws {
+        let phase1 = try addFreedoom("freedoom1.wad")
+        let saves = try writeSaves(2, for: try game(of: phase1))
+
+        _ = FilesView.savesLost(deleting: [phase1], from: library)
+
+        XCTAssertNotNil(try library.wad(id: phase1.id))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: saves.path).count, 2)
+
+        XCTAssertEqual(FilesView.deleting([phase1], from: library, blocked: []), [], "confirmed: it deletes")
+        XCTAssertNil(try library.wad(id: phase1.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saves.path), "the saves go with the game")
+    }
+
+    func testTheConfirmationNamesTheGameAndCountsItsSaves() {
+        let one = FilesView.confirmation(for: [.init(game: "Freedoom Phase 1", saves: 1)])
+        XCTAssertEqual(one.title, "Delete Freedoom Phase 1?")
+        XCTAssertEqual(one.message, "Its 1 save will be deleted too. This can't be undone.")
+
+        let three = FilesView.confirmation(for: [.init(game: "Freedoom Phase 1", saves: 3)])
+        XCTAssertEqual(three.message, "Its 3 saves will be deleted too. This can't be undone.")
+
+        let both = FilesView.confirmation(for: [.init(game: "Freedoom Phase 1", saves: 3),
+                                                .init(game: "DOOM", saves: 1)])
+        XCTAssertEqual(both.title, "Delete 2 games?")
+        XCTAssertEqual(both.message,
+                       "Freedoom Phase 1 — 3 saves\nDOOM — 1 save\nTheir saves will be deleted too. This can't be undone.")
+    }
+}

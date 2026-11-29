@@ -314,11 +314,11 @@ existing version. The dry run only says what it would create; with
 
       **Answer: `USES_THIRD_PARTY_CONTENT`** (set 2026-08-13). Three
       counts, all with rights in hand — declaring otherwise would be false
-      for an app that ships Freedoom and is a GPL source port:
+      for an app that offers Freedoom and is a GPL source port:
 
       | Content | Rights basis |
       |---|---|
-      | Freedoom Phase 1 + 2 (bundled) | BSD, redistribution permitted; `FREEDOOM-COPYING.txt` ships in the bundle |
+      | Freedoom Phase 1 + 2 (downloaded by the Get Freedoom tile from the project's release, not bundled since #505), and its title art and glyphs, which are in the app | BSD, redistribution permitted; the licence text is in the About screen (`Licenses/FREEDOOM-BSD.txt`) |
       | Woof! engine (Boom/MBF lineage) | GPL-2.0, redistribution permitted; `COPYING` at repo root, source public |
       | User-imported WADs | Accessed, never distributed — user-supplied, stays on device |
 
@@ -356,16 +356,19 @@ existing version. The dry run only says what it would create; with
 ## 5. Review notes + submit
 
 - [ ] App Review notes: written with the listing in §3, from
-      `listing/review-notes.txt` (GPL source port, only Freedoom bundled, no
-      network, demo path: tap "Freedoom Phase 1"). Reasoning: metadata.md §11.
+      `listing/review-notes.txt` (no game data bundled; demo path: tap Get
+      on the Freedoom tile, about 24 MB, then "Freedoom Phase 1"; the
+      network is used only for a download the user asks for). Reasoning:
+      metadata.md §11.
 - [ ] **GPL posture check (must all be true before tapping Submit):**
   - Repo is public and the complete corresponding source for the
     submitted build is on `main` (the About screen links to it).
   - `COPYING` (GPL-2.0) at the repo root; Freedoom's BSD license ships in
-    the app bundle (`GameData/FREEDOOM-COPYING.txt`) and the About screen
+    the app bundle (`Licenses/FREEDOOM-BSD.txt`) and the About screen
     surfaces all licenses.
-  - No copyrighted commercial game content in the repo or the bundle —
-    Freedoom only.
+  - No game data in the bundle at all (#505;
+    `BundleInfoTests.testTheAppBundleCarriesNoGameData`), and no
+    copyrighted commercial game content in the repo.
   - **Licence agreement is Apple's standard EULA, by decision** — both
     `betaLicenseAgreement.agreementText` and the `endUserLicenseAgreement`
     relationship are deliberately empty. Confirm they are still empty with

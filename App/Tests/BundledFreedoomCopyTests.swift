@@ -446,23 +446,35 @@ final class BundledFreedoomCopyTests: XCTestCase {
     /// The owner's decision of 2026-11-28: once the bundle no longer carries
     /// the file (#505), the copy is an ordinary import for everyone, the same
     /// as a Freedoom the tile restored for a player who skipped the copy. It
-    /// reads "Imported", counts as the player's, and can be deleted, with its
-    /// game and saves, as any imported IWAD can. While the bundle carries the
-    /// file, the same row is the app's and cannot be deleted.
+    /// reads "Imported" and can be deleted, with its game and saves, as any
+    /// imported IWAD can. While the bundle carries the file, the same row is
+    /// the app's and cannot be deleted.
+    ///
+    /// On Freedoom's own bytes, because what #505 keeps for it goes by
+    /// content (`LibraryService.isFreedoom`): unplayed, it is still factory
+    /// state, so the welcome card does not vanish at the update, and its
+    /// sessions still count as Freedoom's. (Until #505 this test ran on the
+    /// stand-in and pinned the opposite of both: "not factory state" and
+    /// the `imported` bucket.)
     func testOnceTheBundleIsGoneTheCopyIsAnOrdinaryDeletableImport() async throws {
+        service = makeService(bundle: FreedoomFixture.shippedRelease)
         try await launch()
-        let phase1 = try row("freedoom1.wad")
+        let phase1 = try XCTUnwrap(try service.allWADs().first {
+            $0.sha1 == LibraryService.shippedFreedoomSHA1["freedoom1.wad"]
+        }, "the real Freedoom is not staged, so this test checks nothing")
         XCTAssertThrowsError(try service.deleteWAD(phase1), "with the bundle, the copy is the app's") {
             XCTAssertEqual($0 as? LibraryError, .wadIsBundled)
         }
-        let saves = try writeSave(forGameID: phase1.id)
 
         try launchWithoutTheBundle()
 
         XCTAssertFalse(service.cameWithTheApp(phase1))
         XCTAssertEqual(service.fileStatus(for: phase1), .imported)
-        XCTAssertFalse(try service.isFactoryState(), "Freedoom is the player's now, as a restored one is")
-        XCTAssertEqual(UsageGameBucket.of(try XCTUnwrap(try service.game(id: phase1.id)), in: service), .imported)
+        XCTAssertTrue(try service.isFactoryState(), "a player who never played keeps the welcome card at the update")
+        XCTAssertEqual(UsageGameBucket.of(try XCTUnwrap(try service.game(id: phase1.id)), in: service),
+                       .freedoomPhase1, "a player's Freedoom sessions stay in Freedoom's bucket")
+        let saves = try writeSave(forGameID: phase1.id)
+        XCTAssertFalse(try service.isFactoryState(), "a save ends factory state, as it always did")
         let file = service.fileURL(for: phase1)
 
         try service.deleteWAD(phase1)
@@ -473,6 +485,7 @@ final class BundledFreedoomCopyTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: saves.path))
         try service.seedBundledContentIfNeeded()
         XCTAssertEqual(try service.allWADs().map(\.displayName), ["Freedoom Phase 2"], "nothing comes back on its own")
+        XCTAssertTrue(try service.offersFreedoom(), "the tile is the way back for the phase that was deleted")
     }
 
     /// The same on Freedoom 0.13.0's own bytes, the only ones the Get
@@ -482,7 +495,7 @@ final class BundledFreedoomCopyTests: XCTestCase {
         for file in ["freedoom1.wad", "freedoom2.wad"] {
             let url = FreedoomFixture.shippedRelease.appendingPathComponent(file)
             XCTAssertTrue(FileManager.default.fileExists(atPath: url.path),
-                          "\(file) is not in the host app's GameData/, so this test checks nothing")
+                          "\(file) is not staged in App/Resources/GameData/, so this test checks nothing")
         }
         service = makeService(bundle: FreedoomFixture.shippedRelease)
         try await launch()

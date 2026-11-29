@@ -19,19 +19,28 @@ same pattern for any large fixture. The launch environment is the wrong place
 for one, and `Scripts/provision-test-wads.sh`'s `simctl get_app_container`
 route needs the host, so a test cannot do it for itself.
 
-Two things about the Freedoom seam that are easy to trip on:
+Since issue #505 the app bundles no Freedoom, so the seam is the only way a
+UI test gets it. Three things about it that are easy to trip on:
 
-- **It applies to one launch only.** A launch without `provideFreedoom()` runs
-  the bundled seeder. Set it on every `XCUIApplication` in a test that plays
-  Freedoom, including relaunches and cleanup launches.
-- **Imported Freedoom is not factory state.** `LibraryService.isFactoryState()`
-  is false as soon as a non-bundled file exists, so a seam launch never shows
-  the welcome card. Every reset test that taps a first-row tile used to check,
-  incidentally, that the row stays tappable under the card (the defect
-  `EngineSmokeTests` caught in a30d17d8); with the seam none of them does.
-  `EngineSmokeTests.testFirstRowTileStartsASessionUnderTheWelcomeCard` keeps
-  that check on purpose, on the bundle.
-- **Some suites stay on the bundle until #505.** Anything that tests the
-  welcome card, bundled status (the "Bundled" label in `FilesScreenTests`), or
-  what the App Store sees (`ScreenshotCaptureTests`, whose shots must show the
-  shipping build's bundled Freedoom) does not call `provideFreedoom()`.
+- **A launch without it has no Freedoom of its own.** With
+  `WADDLE_RESET_STORE` that is a new install: the welcome card over the Get
+  Freedoom tile, and no `playFreedoom1`
+  (`PlayTabTests.testANewInstallOffersFreedoomUnderTheWelcomeCard`). Without
+  the reset, whatever an earlier launch imported is still there. Set the seam
+  on every `XCUIApplication` in a test that plays Freedoom after a reset,
+  including relaunches and cleanup launches. No UI test taps Get: that would
+  download 24 MB from GitHub.
+- **Freedoom alone is factory state.** `LibraryService.isFactoryState()`
+  holds while the library has nothing but the Freedoom the app offers (by
+  content, however it arrived), no other game and no save. So a reset launch
+  with the seam draws the welcome card over the Freedoom tiles, as a player
+  who has just tapped Get sees it, and every reset test that taps a first-row
+  tile does so under the card. (Between #504 and #505 imported Freedoom ended
+  factory state and none of them did.)
+  `EngineSmokeTests.testFirstRowTileStartsASessionUnderTheWelcomeCard` is the
+  test that requires the card to be there.
+- **The files are in the UI-test runner only.** The unit-test bundle is
+  embedded in `Waddle.app`, so a WAD among its resources would be in the app:
+  `BundleInfoTests.testTheAppBundleCarriesNoGameData` fails on it. A unit test
+  that needs the real bytes reads them from the checkout by path
+  (`FreedoomFixture.shippedRelease`).

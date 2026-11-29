@@ -39,6 +39,9 @@ final class SettingsPresentation {
     var showLayoutEditor = false
     /// Files' "File in use" alert.
     var filesDeleteBlocked: [FilesView.BlockedFile] = []
+    /// Files' "Delete … and its saves?" confirmation: the batch waiting on
+    /// the player's answer, empty when nothing is.
+    var filesDeleteConfirming: [WADFile] = []
     /// About's share sheet and its failure alert.
     var exportedZip: URL?
     var exportError: String?
@@ -53,7 +56,7 @@ final class SettingsPresentation {
     /// Whether one of Settings' alerts or confirmation dialogs is up: what
     /// UIKit shows as a `UIAlertController`. Not the sheets.
     var hasDialogUp: Bool {
-        !filesDeleteBlocked.isEmpty || exportError != nil || confirmBugReport
+        !filesDeleteBlocked.isEmpty || !filesDeleteConfirming.isEmpty || exportError != nil || confirmBugReport
             || mailUnavailable || confirmUsageReset
     }
 }

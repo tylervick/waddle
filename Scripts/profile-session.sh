@@ -22,12 +22,22 @@
 # the signature is not part of a frame time, but it is recorded in
 # conditions.json as "signing" so a trace never has to be guessed at.
 #
-# The workload is a demo lump out of a bundled Freedoom IWAD, played back
+# The workload is a demo lump out of a Freedoom IWAD, played back
 # through App/Sources/ProfileHarness.swift: recorded input driving a
 # deterministic simulation, so every run renders the same tics from the same
 # positions and nobody touches the phone. --mode playdemo (default) runs it in
 # real time, the 35 Hz tic and the uncapped renderer exactly as a player gets
 # them; --mode timedemo runs one tic per frame as fast as the device goes.
+#
+# The app bundles no game (issue #505), so the IWAD is put there: after the
+# install and before the first run, the staged file
+# (App/Resources/GameData/, from `mise run fetch-freedoom`) is copied into the
+# app's Documents folder, where the app imports it at launch as it would a
+# file dropped in through the Files app. The harness starts the demo only
+# once that launch's import scan has finished, so the scan is never under the
+# demo's frames; run 1 imports the file (or finds it already there) before
+# its session, and later runs find nothing to import. It is the same Freedoom
+# 0.13.0 the app's Get Freedoom tile downloads, and its SHA-256 is recorded.
 #
 # Processor Trace is the default template because it is the issue's first
 # choice, but it needs iPhone 16-class hardware; --template picks another and
@@ -78,13 +88,13 @@ if [ "$RUNS" -lt 2 ]; then
       "not accept a single-run figure as a measurement. Ask for at least 2."
 fi
 case "$MODE" in playdemo|timedemo) ;; *) die "--mode must be playdemo or timedemo, got '$MODE'." ;; esac
-# The shelf titles LibraryService gives the two bundled IWADs; the app finds
-# the game to start by this name.
+# The shelf titles the app gives the two Freedoom 0.13.0 IWADs (IWADCatalog,
+# by content); the app finds the game to start by this name.
 case "$WAD" in
   freedoom1.wad) GAME="Freedoom Phase 1" ;;
   freedoom2.wad) GAME="Freedoom Phase 2" ;;
-  *) die "--wad must be freedoom1.wad or freedoom2.wad: only the bundled" \
-         "IWADs are the same bytes on every install, got '$WAD'." ;;
+  *) die "--wad must be freedoom1.wad or freedoom2.wad: only the pinned" \
+         "Freedoom IWADs are the same bytes on every machine, got '$WAD'." ;;
 esac
 if [ -z "$TEMPLATE" ]; then
   if [ "$PLUMBING" = 1 ]; then TEMPLATE="Time Profiler"; else TEMPLATE="Processor Trace"; fi
@@ -348,6 +358,23 @@ if [ "$PLUMBING" = 1 ]; then
 else
   xcrun devicectl device install app --device "$UDID" "$APP" > "$OUT/install.log" 2>&1 \
     || die "install failed (is the phone unlocked and trusted?); see $OUT/install.log"
+fi
+
+# The app carries no game: hand it the IWAD, in Documents/, where the next
+# launch imports it (or reports it as already in the library and removes the
+# copy). A copy that fails would leave the app with nothing to play and the
+# trace with nothing in it, so it refuses instead.
+if [ "$PLUMBING" = 1 ]; then
+  CONTAINER="$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>> "$OUT/install.log")" \
+    || die "could not find the app's data container on the simulator; see $OUT/install.log"
+  [ -n "$CONTAINER" ] || die "simctl gave no data container for $BUNDLE_ID."
+  mkdir -p "$CONTAINER/Documents"
+  cp "$WAD_PATH" "$CONTAINER/Documents/$WAD" || die "could not copy $WAD into the simulator's app container."
+else
+  xcrun devicectl device copy to --device "$UDID" --domain-type appDataContainer \
+    --domain-identifier "$BUNDLE_ID" --source "$WAD_PATH" --destination "Documents/$WAD" \
+    >> "$OUT/install.log" 2>&1 \
+    || die "could not copy $WAD into the app on the phone; see $OUT/install.log"
 fi
 
 n=1

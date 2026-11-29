@@ -249,9 +249,11 @@ enum UsageGameBucket: CaseIterable {
     case freedoomPhase2
     case imported
 
-    /// A game is one of the bundled Freedoom games only when it plays that
-    /// bundled IWAD and nothing else; anything with a file the user brought
-    /// (a map set, an add-on) or a base the user imported is "imported".
+    /// A game is one of the two Freedoom games only when it plays that
+    /// Freedoom IWAD (`baseIsBundled`: the Freedoom the app offers, bundled
+    /// once and downloaded since #505) and nothing else; anything with a file
+    /// the user brought (a map set, an add-on) or a base the user imported is
+    /// "imported".
     static func of(baseFilename: String?, baseIsBundled: Bool, hasFiles: Bool) -> UsageGameBucket {
         guard baseIsBundled, !hasFiles else { return .imported }
         switch baseFilename?.lowercased() {
@@ -264,12 +266,15 @@ enum UsageGameBucket: CaseIterable {
 
 extension UsageGameBucket {
     /// The bucket `game` counts under, read from its base's row: whether it
-    /// came with the app (bundled, or copied from the bundle, issue #562) and
-    /// the fixed file it came as, never anything the user named.
+    /// is the Freedoom the app offers (`LibraryService.freedoomEntry`:
+    /// bundled, copied from the bundle, or the downloaded 0.13.0 release, so
+    /// a player's counts stay in one bucket across the build that stopped
+    /// bundling it, #505) and which of its two fixed files, never anything
+    /// the user named.
     @MainActor
     static func of(_ game: Game, in library: LibraryService) -> UsageGameBucket {
         let base = game.baseID.flatMap { try? library.wad(id: $0) }
-        let entry = base.flatMap(library.bundledEntry(of:))
+        let entry = base.flatMap(library.freedoomEntry(of:))
         return of(baseFilename: entry, baseIsBundled: entry != nil,
                   hasFiles: !game.fileIDs.isEmpty)
     }

@@ -179,11 +179,23 @@ final class GetFreedoomTests: XCTestCase {
         XCTAssertFalse(Shelf.offersFreedoom(files: [row("freedoom1.wad"), row("freedoom2.wad")]) { _ in true })
     }
 
-    /// Deleting one of the two in Files was deliberate, and took its row
-    /// with it: nothing is offered.
-    func testNotOfferedWhenOneIsPresent() {
-        let one = row("freedoom1.wad")
-        XCTAssertFalse(Shelf.offersFreedoom(files: [one]) { _ in true })
+    /// One of the two deleted in Files, which takes its row with it. Since
+    /// #505 Freedoom is deletable like any file, and the tile is its way
+    /// back (owner's decision, 2026-11-28), so it is offered for either one.
+    /// Until #505 this was "deliberate, nothing is offered"
+    /// (`testNotOfferedWhenOneIsPresent`), when only a downloaded Freedoom
+    /// could be deleted at all.
+    func testOfferedWhenOneOfTheTwoIsNotInTheLibrary() {
+        XCTAssertTrue(Shelf.offersFreedoom(files: [row("freedoom1.wad")]) { _ in true })
+        XCTAssertTrue(Shelf.offersFreedoom(files: [row("freedoom2.wad")]) { _ in true })
+        XCTAssertFalse(Shelf.offersFreedoom(files: [row("freedoom1.wad")], isPresent: { _ in true }, tileHidden: true),
+                       "a player who wants only one phase hides the tile")
+    }
+
+    /// Two rows of one phase (an install from before rows carried hashes,
+    /// which also imported its own copy) are not both phases.
+    func testTwoRowsOfOnePhaseAreNotBothPhases() {
+        XCTAssertTrue(Shelf.offersFreedoom(files: [row("freedoom1.wad"), row("freedoom1.wad")]) { _ in true })
     }
 
     /// One row present, the other still in the library without its file
@@ -725,6 +737,63 @@ final class GetFreedoomTests: XCTestCase {
         serve(zip)
         await get(getFreedoom(sha256: Self.sha256(zip)))
         XCTAssertEqual(Set(try library.shelfGames().map(\.name)), ["Freedoom Phase 1", "Freedoom Phase 2"])
+    }
+
+    /// Both released, one hidden, and a download that brings one file and
+    /// not the other (here the zip holds only Phase 1; a disk that fills
+    /// after the first file ends the same way). The game that did arrive is
+    /// put on the shelf although the tap as a whole failed: before #505 a
+    /// failure skipped that step, and the restored game stayed in Hidden
+    /// Games behind a tile that said only "Couldn't add it".
+    func testADownloadThatBringsOneFileOfTwoStillShowsItsHiddenGame() async throws {
+        try hideThenRelease(["Freedoom Phase 1"])
+        let zip = try zip([("freedoom-0.13.0/freedoom1.wad", try shippedFreedoom("freedoom1.wad"))])
+        serve(zip)
+        let model = getFreedoom(sha256: Self.sha256(zip))
+        let heard = Heard()
+        model.announce = { heard.lines.append($0) }
+        await get(model)
+
+        XCTAssertEqual(try library.shelfGames().map(\.name).sorted(), ["Freedoom Phase 1", "Freedoom Phase 2"],
+                       "the game whose file arrived was left hidden")
+        XCTAssertEqual(try library.hiddenGames().map(\.name), [])
+        XCTAssertEqual(model.state, .offered(failure: "Couldn't add it"), "Phase 2 is still missing")
+        XCTAssertEqual(heard.lines.last, "Freedoom could not be added.")
+        XCTAssertTrue(try library.offersFreedoom())
+    }
+
+    /// One phase deleted in Files (#505: Freedoom is deletable now, and a
+    /// delete takes the row, the game and its saves). The tile offers it
+    /// back; the download adds it as a new game, reports the other as
+    /// already there, and leaves that one exactly as it was: same row, and
+    /// still hidden if the player hid it.
+    func testOnePhaseDeletedInFilesIsOfferedAndTheDownloadAddsOnlyThatOne() async throws {
+        let zip = try freedoomLikeZip()
+        serve(zip)
+        await get(getFreedoom(sha256: Self.sha256(zip)))
+        XCTAssertFalse(try library.offersFreedoom(), "precondition: both downloaded")
+        let phase1 = try wad("freedoom1.wad"), phase2 = try wad("freedoom2.wad")
+        let deletedID = phase2.id
+        try library.hide(try XCTUnwrap(try library.game(id: phase1.id)))
+
+        try library.deleteWAD(phase2)
+        XCTAssertNil(try library.game(id: deletedID))
+        XCTAssertTrue(try library.offersFreedoom(), "a deleted phase has no way back")
+
+        let model = getFreedoom(sha256: Self.sha256(zip))
+        let heard = Heard()
+        model.announce = { heard.lines.append($0) }
+        await get(model)
+
+        XCTAssertEqual(heard.lines.last, "Freedoom added: Freedoom Phase 2.")
+        XCTAssertEqual(model.state, .offered(failure: nil))
+        XCTAssertEqual(try library.allWADs().count, 2)
+        XCTAssertEqual(try wad("freedoom1.wad").id, phase1.id, "the phase that was there was replaced")
+        XCTAssertTrue(try XCTUnwrap(try library.game(id: phase1.id)).isHidden,
+                      "a game the player hid, whose file never went, stays hidden")
+        XCTAssertEqual(try library.shelfGames().map(\.name), ["Freedoom Phase 2"])
+        XCTAssertEqual(library.fileStatus(for: try wad("freedoom2.wad")), .imported)
+        XCTAssertFalse(try library.offersFreedoom())
     }
 
     /// Only the tile's Get asks for Freedoom. The same zip from **From a
