@@ -616,4 +616,90 @@ final class ShelfPanelTests: XCTestCase {
         XCTAssertFalse(model.isPresented)
         XCTAssertNil(model.panel)
     }
+
+    // MARK: A deleted game (issue #570)
+
+    /// Deleted from its tile on the shelf while its page is the column: the
+    /// page closes, and what it had pushed and presented goes with it.
+    @MainActor
+    func testDeletingTheGameWhosePageIsOpenClosesThePanel() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Sunlust", baseID: nil)
+        model.panel = .game(game)
+        let page = model.gamePagePresentation(for: game)
+        page.pendingEdit = .base(UUID())
+
+        model.gameDeleted(game.id)
+
+        XCTAssertNil(model.panel, "the deleted game's page is still open")
+        XCTAssertNil(model.content, "the deleted game is still held, for the system to bring back")
+        XCTAssertFalse(model.isPresented)
+        XCTAssertNil(model.shownGameID, "a tile is still marked as shown")
+        XCTAssertFalse(model.gamePagePresentation(for: game) === page, "the deleted page's state was kept")
+    }
+
+    /// Deleting some other game is no business of the open page's.
+    @MainActor
+    func testDeletingAnotherGameLeavesTheOpenPageAlone() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let open = Game(name: "Sunlust", baseID: nil)
+        let other = Game(name: "Eviternity", baseID: nil)
+        model.panel = .game(open)
+        let page = model.gamePagePresentation(for: open)
+        page.pendingEdit = .base(UUID())
+
+        model.gameDeleted(other.id)
+
+        XCTAssertEqual(model.panel, .game(open))
+        XCTAssertTrue(model.isPresented)
+        XCTAssertNotNil(model.gamePagePresentation(for: open).pendingEdit, "the open page lost its question")
+
+        model.panel = .settings
+        model.gameDeleted(other.id)
+        XCTAssertEqual(model.panel, .settings)
+    }
+
+    /// A panel the system has taken down is kept, to come back with the
+    /// next `true`. Not a deleted game's: nothing is left to come back.
+    @MainActor
+    func testADeletedGamesPageDoesNotComeBackWithTheSystemsNextWrite() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Sunlust", baseID: nil)
+        model.panel = .game(game)
+        model.systemSetPresented(false)
+        XCTAssertEqual(model.content, .game(game))
+
+        model.gameDeleted(game.id)
+        model.systemSetPresented(true)
+
+        XCTAssertNil(model.content)
+        XCTAssertFalse(model.isPresented, "an empty column went up for the deleted game")
+    }
+
+    /// In two halves: the deleted game's page leaves the lower half whether
+    /// it was opened there or resting there. The shelf names the next
+    /// resting game when it reloads, which it does straight after.
+    @MainActor
+    func testDeletingAGameTakesItsPageOutOfTheLowerHalf() {
+        let model = ShelfPanelModel()
+        model.foldChanged(isSplit: true)
+        let game = Game(name: "Sunlust", baseID: nil)
+        let other = Game(name: "Eviternity", baseID: nil)
+
+        model.restingGame = other
+        model.panel = .game(game)
+        model.gameDeleted(game.id)
+        XCTAssertNil(model.panel)
+        XCTAssertEqual(model.lowerHalf, .game(other), "the resting page should be back")
+
+        model.restingGame = game
+        model.gameDeleted(other.id)
+        XCTAssertEqual(model.lowerHalf, .game(game), "another game's delete took the resting page")
+        model.gameDeleted(game.id)
+        XCTAssertNil(model.lowerHalf, "the deleted game's page is still resting in the lower half")
+        XCTAssertNil(model.shownGameID)
+    }
 }

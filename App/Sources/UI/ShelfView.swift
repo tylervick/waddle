@@ -521,7 +521,12 @@ struct ShelfView: View {
                 Button("Details") { openDetails(item) }
                     .accessibilityIdentifier("detailsAction")
             }
-            .deleteGamePrompt(game: deletePromptGame, library: library, onDeleted: refresh)
+            .deleteGamePrompt(game: deletePromptGame, library: library) { deleted in
+                // Its page may be open beside the shelf, where the page's own
+                // close cannot reach it (issue #570).
+                panelModel.gameDeleted(deleted)
+                refresh()
+            }
             .position(x: rect.midX, y: rect.midY)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
