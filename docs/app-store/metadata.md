@@ -525,10 +525,14 @@ Captured by `Scripts/capture-screenshots.sh` into
 `docs/app-store/screenshots/<device>/` (see the script header for how).
 
 **Owed for the release that stops bundling Freedoom (#505): slot 2
-(`02-library.png`), in all four sets.** It photographs Files, where the two
+(`02-library.png`), in three of the four sets** (`iphone-6.9`, `ipad-13`,
+`iphone-duo-inner`). It photographs Files, where the two
 Freedoom rows read "28.8 MB · Bundled". From that release they read
 "Imported", so the committed shot shows a label the shipping app no longer
-has. `ScreenshotCaptureTests` now installs Freedoom through
+has. The closed Duo's (`iphone-duo/02-library.png`) was replaced on
+2026-11-28 from #505's own capture run (workflow run 46218801091), which is
+the one set a CI runner can take; it must not be uploaded before that
+release, like the rest of this section's #505 text. `ScreenshotCaptureTests` now installs Freedoom through
 `provideFreedoom()`, as a player who tapped Get has it, so a re-capture
 produces the right label. The other slots show nothing that changes: a
 downloaded Freedoom's tiles, title art and game pages are the same as the
