@@ -1221,11 +1221,20 @@ const char *WoofIOS_DebugMenuState(void)
         item_width = (int)(right - left);
     }
 
-    static char buf[256];
-    size_t len = snprintf(buf, sizeof(buf), "cm=%s msg=%d mp=%d mt=%d md=%d iw=%d tgt=",
+    // ep=: what each row of the episode menu starts, "-" on any other menu.
+    // map=: the level being played, "-" outside one (title and demos too),
+    // so a test that chose a row can say which map that started.
+    extern const char *MN_DebugEpisodeRows(void);
+    const char *episode_rows = MN_DebugEpisodeRows();
+    const boolean in_level = gamestate == GS_LEVEL && !demoplayback;
+
+    static char buf[384];
+    size_t len = snprintf(buf, sizeof(buf), "cm=%s msg=%d mp=%d mt=%d md=%d iw=%d ep=%s map=%s tgt=",
                           MN_DebugCurrentMenuName(), MN_MenuMessageShowing() ? 1 : 0,
                           touch_menu_pointer_writes, touch_menu_tap_writes,
-                          touch_menu_tap_dropped, item_width);
+                          touch_menu_tap_dropped, item_width,
+                          episode_rows[0] ? episode_rows : "-",
+                          in_level ? MapName(gameepisode, gamemap) : "-");
     for (int i = 0; i < 12 && len < sizeof(buf) - 16; i++)
     {
         float mx, my, wx, wy;
