@@ -162,6 +162,28 @@ final class ShelfPanelModel {
     /// this one must not. The id is passed, taken before the delete, so the
     /// caller reads nothing from the game afterwards.
     func gameDeleted(_ id: UUID) {
+        gameLeftTheShelf(id)
+    }
+
+    /// A base game has been hidden from the shelf: its page closes, as the
+    /// page's own Hide from Shelf closes it (issue #574).
+    ///
+    /// Hidden from its tile's long-press menu with the page open beside the
+    /// shelf, the tile went and the page stayed, with no tile behind it and
+    /// still offering Hide from Shelf for a game already hidden. Nothing
+    /// could trap, since a hidden game still exists; but one action should
+    /// end one way whichever menu it is chosen from, and the way back is
+    /// Settings' Hidden Games, not the page.
+    ///
+    /// As for a deleted game, a panel the system has taken down and is
+    /// keeping goes too: it must not come back for a game with no tile.
+    func gameHidden(_ id: UUID) {
+        gameLeftTheShelf(id)
+    }
+
+    /// Nothing goes on showing `id`'s page: not the open panel, not one the
+    /// system is keeping to bring back, not the lower half's resting page.
+    private func gameLeftTheShelf(_ id: UUID) {
         if content?.gameID == id { panel = nil }
         if restingGame?.id == id { restingGame = nil }
         gamePagePresentations[id] = nil

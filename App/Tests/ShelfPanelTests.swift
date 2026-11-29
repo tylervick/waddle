@@ -702,4 +702,94 @@ final class ShelfPanelTests: XCTestCase {
         XCTAssertNil(model.lowerHalf, "the deleted game's page is still resting in the lower half")
         XCTAssertNil(model.shownGameID)
     }
+
+    // MARK: A game hidden from the shelf (issue #574)
+
+    /// Hidden from its tile on the shelf while its page is the column: the
+    /// page closes, as it does for the page's own Hide from Shelf, and what
+    /// it had pushed and presented goes with it.
+    @MainActor
+    func testHidingTheGameWhosePageIsOpenClosesThePanel() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Freedoom Phase 1", baseID: nil)
+        model.panel = .game(game)
+        let page = model.gamePagePresentation(for: game)
+        page.pendingEdit = .base(UUID())
+
+        model.gameHidden(game.id)
+
+        XCTAssertNil(model.panel, "the hidden game's page is still open")
+        XCTAssertNil(model.content, "the hidden game is still held, for the system to bring back")
+        XCTAssertFalse(model.isPresented)
+        XCTAssertNil(model.shownGameID, "a tile is still marked as shown")
+        XCTAssertFalse(model.gamePagePresentation(for: game) === page, "the hidden page's state was kept")
+    }
+
+    /// Hiding some other game is no business of the open page's, nor of
+    /// Settings'.
+    @MainActor
+    func testHidingAnotherGameLeavesTheOpenPageAlone() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let open = Game(name: "Freedoom Phase 1", baseID: nil)
+        let other = Game(name: "Freedoom Phase 2", baseID: nil)
+        model.panel = .game(open)
+        let page = model.gamePagePresentation(for: open)
+        page.pendingEdit = .base(UUID())
+
+        model.gameHidden(other.id)
+
+        XCTAssertEqual(model.panel, .game(open))
+        XCTAssertTrue(model.isPresented)
+        XCTAssertTrue(model.gamePagePresentation(for: open) === page, "the open page's state was replaced")
+        XCTAssertNotNil(page.pendingEdit, "the open page lost its question")
+
+        model.panel = .settings
+        model.gameHidden(other.id)
+        XCTAssertEqual(model.panel, .settings)
+        XCTAssertTrue(model.isPresented)
+    }
+
+    /// A panel the system has taken down is kept, to come back with the
+    /// next `true`. Not a hidden game's: its tile is gone from the shelf.
+    @MainActor
+    func testAHiddenGamesPageDoesNotComeBackWithTheSystemsNextWrite() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Freedoom Phase 1", baseID: nil)
+        model.panel = .game(game)
+        model.systemSetPresented(false)
+        XCTAssertEqual(model.content, .game(game))
+
+        model.gameHidden(game.id)
+        model.systemSetPresented(true)
+
+        XCTAssertNil(model.content)
+        XCTAssertFalse(model.isPresented, "the hidden game's page came back")
+    }
+
+    /// In two halves: the hidden game's page leaves the lower half whether
+    /// it was opened there or resting there. The shelf names the next
+    /// resting game when it reloads, which it does straight after.
+    @MainActor
+    func testHidingAGameTakesItsPageOutOfTheLowerHalf() {
+        let model = ShelfPanelModel()
+        model.foldChanged(isSplit: true)
+        let game = Game(name: "Freedoom Phase 1", baseID: nil)
+        let other = Game(name: "Freedoom Phase 2", baseID: nil)
+
+        model.restingGame = other
+        model.panel = .game(game)
+        model.gameHidden(game.id)
+        XCTAssertNil(model.panel)
+        XCTAssertEqual(model.lowerHalf, .game(other), "the resting page should be back")
+
+        model.restingGame = game
+        model.gameHidden(other.id)
+        XCTAssertEqual(model.lowerHalf, .game(game), "another game's hide took the resting page")
+        model.gameHidden(game.id)
+        XCTAssertNil(model.lowerHalf, "the hidden game's page is still resting in the lower half")
+        XCTAssertNil(model.shownGameID)
+    }
 }

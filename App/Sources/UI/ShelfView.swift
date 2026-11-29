@@ -1098,7 +1098,11 @@ struct ShelfView: View {
         Button("Details") { openDetails(game) }
         if game.isBaseGame {
             Button("Hide from Shelf", role: .destructive) {
-                try? library.hide(game)
+                // Its page may be open beside the shelf; the page's own
+                // Hide from Shelf closes it, and so does this (issue #574).
+                // The id is read first, as for a delete.
+                let id = game.id
+                if (try? library.hide(game)) != nil { panelModel.gameHidden(id) }
                 refresh()
             }
         } else {
