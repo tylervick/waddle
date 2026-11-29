@@ -37,7 +37,10 @@ final class LegacySaveLoadTests: XCTestCase {
 
         let hud = app.staticTexts["sessionDebugHUD"]
         XCTAssertTrue(hud.waitForExistence(timeout: 30), "debug HUD never appeared for Continue")
-        let resumed = waitForHUD(hud, timeout: 30) { $0["gs"] == "level" }
+        // The first sample that settles the load, not the first `gs=level`: a
+        // good load also passes through `gs=level lt=0`, between `G_InitNew`
+        // and the saved leveltime being read back, and the HUD can sample it.
+        let resumed = waitForHUD(hud, timeout: 30) { self.loadVerdict(of: $0) != nil }
         XCTAssertEqual(resumed["load"], "254", "Continue should launch with -loadgame 254: \(lastSeenStrip)")
         XCTAssertEqual(resumed["gs"], "level",
                        "the 1.3 save should load into its level, not stall on the title: \(lastSeenStrip)")
@@ -106,8 +109,11 @@ final class LegacySaveLoadTests: XCTestCase {
     private enum LoadVerdict { case refused, parsed }
 
     /// What one HUD sample settles about the fixture's `-loadgame`, or nil
-    /// when it settles nothing yet (start-up, or the demo loop's level
-    /// being set up).
+    /// when it settles nothing yet (start-up, or a level being set up: the
+    /// demo loop's, or the save's own before its leveltime is restored).
+    /// Only the first sample that settles it counts. A demo that has run to
+    /// its end also reads `gs=level` past this leveltime for a moment, with
+    /// no save loaded; both waits end at the title or demo long before that.
     private func loadVerdict(of fields: [String: String]) -> LoadVerdict? {
         switch fields["gs"] {
         case "title", "demo":
