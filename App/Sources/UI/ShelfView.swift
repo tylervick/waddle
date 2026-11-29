@@ -1098,7 +1098,11 @@ struct ShelfView: View {
         Button("Details") { openDetails(game) }
         if game.isBaseGame {
             Button("Hide from Shelf", role: .destructive) {
-                try? library.hide(game)
+                // Its page may be open beside the shelf; the page's own
+                // Hide from Shelf closes it, and so does this (issue #574).
+                // The id is read first, as for a delete.
+                let id = game.id
+                if (try? library.hide(game)) != nil { panelModel.gameHidden(id) }
                 refresh()
             }
         } else {
@@ -1241,7 +1245,12 @@ struct ShelfView: View {
     }
 
     private func refresh() {
-        let all = (try? library.shelfGames()) ?? []
+        let read = try? library.shelfGames()
+        let all = read ?? []
+        // Whatever took a game off the shelf, the panel does not go on
+        // holding its page (issue #574). Not after a failed read: an
+        // unreadable library says nothing about what has gone.
+        if let read { panelModel.shelfReloaded(gameIDs: Set(read.map(\.id))) }
         items = Shelf.ordered(all)
         // A library that cannot be read offers nothing rather than a second
         // copy of what may well be there.

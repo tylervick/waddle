@@ -104,7 +104,7 @@ extension PlayTabTests {
     /// SpringBoard's resize grabber for this app's window, or nil where
     /// windows cannot be resized.
     @MainActor
-    private static func resizeGrabber(in springboard: XCUIApplication) -> XCUIElement? {
+    static func resizeGrabber(in springboard: XCUIApplication) -> XCUIElement? {
         let grabber = springboard.descendants(matching: .any).matching(identifier: "resize-grabber").firstMatch
         return grabber.waitForExistence(timeout: 3) ? grabber : nil
     }
@@ -112,7 +112,7 @@ extension PlayTabTests {
     /// Drags the grabber (the window's bottom-right corner) so that the
     /// window is about `width` points wide.
     @MainActor
-    private func drag(_ grabber: XCUIElement, toWidth width: CGFloat, of app: XCUIApplication) {
+    func drag(_ grabber: XCUIElement, toWidth width: CGFloat, of app: XCUIApplication) {
         let window = app.windows.firstMatch.frame
         let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = start.withOffset(CGVector(dx: width - window.width, dy: 0))
@@ -123,7 +123,7 @@ extension PlayTabTests {
     /// right edge, then, if the system kept its left edge in place, moved
     /// to the left edge and dragged out again.
     @MainActor
-    private func restoreFullWidth(_ app: XCUIApplication, grabber: XCUIElement, springboard: XCUIApplication) {
+    func restoreFullWidth(_ app: XCUIApplication, grabber: XCUIElement, springboard: XCUIApplication) {
         let screen = springboard.windows.firstMatch.frame
         for _ in 0..<3 {
             let window = app.windows.firstMatch.frame
@@ -148,7 +148,7 @@ extension PlayTabTests {
                       "could not give the window the whole screen back: \(window) on \(screen)")
     }
 
-    private func waitUntilTrue(timeout: TimeInterval = 8, _ condition: () -> Bool) -> Bool {
+    func waitUntilTrue(timeout: TimeInterval = 8, _ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if condition() { return true }

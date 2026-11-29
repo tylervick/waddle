@@ -170,6 +170,58 @@ launch, more than once. Three fresh launches each unfolded twice is what
 `ShelfPanelModel` was checked against; the captures were compared by
 measuring the region where the column appears, not by eye.
 
+## A kept panel outlives the page that closed, and an iPad window shows it without a Duo
+
+Issue #574, measured 2026-11-29 on an iPad Pro 13-inch (M4) simulator, iOS
+27.0, Xcode 27.1.
+
+The model keeps `content` through every `false` the inspector writes, and a
+player's swipe on the compact sheet is one of them: it is not Done, so it is
+not `panel = nil`. After it the panel is down and still held. Opening the same
+game again on the compact window pushes a page, and that page's `onClose`
+closes the pushed page only. So anything that removes the game from there
+(its own Hide from Shelf or Delete Game) left the panel's copy behind, and
+the system's next `true` put it back up: for a deleted game, a page of
+controls on a row the store no longer had.
+
+**What removes a game has to tell the model, not close what it can see.**
+`ShelfPanelModel.gameDeleted` and `gameHidden` are called from the shelf's
+menu and from the page's own buttons, whichever page that is.
+
+**And a remover nobody thought of must not be able to skip that.** Deleting
+an imported IWAD in Settings' Files deletes its base game and told nobody
+(review of pull request 577). With that game's panel kept, widening brought
+the page back and the app crashed: the page's `onAppear` read `Game.fileIDs`
+on the deleted row, which traps inside SwiftData (`name` and `id` had read
+fine on the way there, so the page got as far as being drawn). Two things
+hold now. The shelf's reload tells the model which games are left
+(`shelfReloaded`), since every change to the library reloads the shelf
+whatever made it. And a page asks `Game.isGone` before it reads its game,
+and closes if so. Either alone passes the test; with neither the app
+crashes.
+
+**The sequence needs no fold.** An iPad window narrowed by SpringBoard's
+resize grabber and widened again makes the same writes: page open as the
+column, narrow to 375 pt (the page is the sheet), swipe the sheet away by its
+bar, do the thing on the pushed page, widen. On widening SwiftUI writes
+`true`, and whatever is still held comes up at once. `KeptPanelTests` is the
+check, and its helpers are `WindowWidthPanelTests`'. A swipe begun in the
+sheet's content scrolls the form instead; begin it on the bar, level with
+Done.
+
+With nothing removed, the swiped-away sheet comes back as the column too when
+the window widens. That is the keeping doing what it was built for across a
+fold, applied to a dismissal the player made; nothing pins it either way.
+The model cannot tell the swipe from the system's `false` by the write
+alone, only by what does or does not follow it. Issue #579 has the two ways
+to tell them apart and what each has to be checked against.
+
+Not established: the same on an iPhone Duo closed and opened. Device Hub had
+no window that day and the hook pressed nothing. The seam
+`WADDLE_TEST_HALF_OPEN` is no substitute: through half open the model forgets
+a panel that is not open (`foldChanged`), so only closed straight to open
+could show it.
+
 ## What to check when touching this
 
 Look at the shelf **with nothing open** on a regular-width window, at launch

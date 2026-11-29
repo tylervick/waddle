@@ -162,6 +162,55 @@ final class ShelfPanelModel {
     /// this one must not. The id is passed, taken before the delete, so the
     /// caller reads nothing from the game afterwards.
     func gameDeleted(_ id: UUID) {
+        gameLeftTheShelf(id)
+    }
+
+    /// A base game has been hidden from the shelf: its page closes, as the
+    /// page's own Hide from Shelf closes it (issue #574).
+    ///
+    /// Hidden from its tile's long-press menu with the page open beside the
+    /// shelf, the tile went and the page stayed, with no tile behind it and
+    /// still offering Hide from Shelf for a game already hidden. Nothing
+    /// could trap, since a hidden game still exists; but one action should
+    /// end one way whichever menu it is chosen from, and the way back is
+    /// Settings' Hidden Games, not the page.
+    ///
+    /// As for a deleted game, a panel the system has taken down and is
+    /// keeping goes too: it must not come back for a game with no tile.
+    ///
+    /// The page's own Hide from Shelf and Delete Game say so here as well,
+    /// though each closes the page it is on. That page can be a pushed one
+    /// while the panel holds the same game out of sight, and then closing
+    /// the page left the panel's copy to come back. Seen on an iPad,
+    /// 2026-11-29: the page open as the column, the window narrowed (the
+    /// page becomes a sheet), the sheet swiped away, the game hidden or
+    /// deleted from its pushed page, the window widened: the column came
+    /// back with the page, for the deleted game with Rename, Play and
+    /// Delete Game on a row the store no longer had.
+    /// `KeptPanelTests` drives it.
+    func gameHidden(_ id: UUID) {
+        gameLeftTheShelf(id)
+    }
+
+    /// The shelf has reloaded, and these are the games on it.
+    ///
+    /// The net under `gameDeleted` and `gameHidden`. A game leaves the shelf
+    /// by more routes than the two menus: deleting an imported IWAD in
+    /// Settings' Files deletes its base game, and told nobody. With that
+    /// game's panel taken down and kept, the page came back for it at the
+    /// next widening of the window and the app crashed reading the deleted
+    /// row (issue #574, review of pull request 577). Every route that
+    /// changes the library reloads the shelf, or its tiles would be stale,
+    /// so the reload is where the model learns of it, whatever the route.
+    ///
+    /// Only the panel's game is looked at. A pushed page is the shelf's own.
+    func shelfReloaded(gameIDs: Set<UUID>) {
+        if let id = content?.gameID, !gameIDs.contains(id) { gameLeftTheShelf(id) }
+    }
+
+    /// Nothing goes on showing `id`'s page: not the open panel, not one the
+    /// system is keeping to bring back, not the lower half's resting page.
+    private func gameLeftTheShelf(_ id: UUID) {
         if content?.gameID == id { panel = nil }
         if restingGame?.id == id { restingGame = nil }
         gamePagePresentations[id] = nil
