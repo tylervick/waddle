@@ -96,6 +96,30 @@ final class BundledFreedoomCopyTests: XCTestCase {
         XCTAssertTrue(service.cameWithTheApp(wad), file: file, line: line)
     }
 
+    // MARK: A real IWAD arriving (issue #575)
+
+    /// Every other switch test gets Freedoom from the seeder, as a bundled
+    /// row. This is the row every updated install has: copied into the
+    /// store, not bundled, and the app's Freedoom all the same. If "the
+    /// player's own IWAD" were ever read from `isBundled` alone, a copied
+    /// Freedoom would count as theirs and nothing would move.
+    func testAMapSetOnTheCopiedFreedoomMovesToAnImportedBase() async throws {
+        try await launch()
+        let freedoom = try row("freedoom2.wad")
+        XCTAssertFalse(freedoom.isBundled, "precondition: the copied row")
+        let map = try service.registerImported(filename: "sunlust.wad", sha1: "s", kind: WADKind.pwad.rawValue,
+                                               family: GameFamily.doom2.rawValue, hasMaps: true)
+        let game = try XCTUnwrap(try service.gamesUsing(fileID: map.id).first)
+        XCTAssertEqual(game.baseID, freedoom.id)
+
+        try Data(repeating: 0xAB, count: 16).write(to: tmp.appendingPathComponent("doom2.wad"))
+        var bases = BaseSwitches()
+        let doom2 = try service.registerImported(filename: "doom2.wad", sha1: "d", kind: WADKind.iwad.rawValue,
+                                                 family: GameFamily.doom2.rawValue, hasMaps: true, bases: &bases)
+        XCTAssertEqual(game.baseID, doom2.id)
+        XCTAssertEqual(bases.switched, [BaseSwitch(game: "sunlust", from: "Freedoom Phase 2", to: "doom2")])
+    }
+
     // MARK: Which installs
 
     func testAFreshInstallCopiesBothFilesUnderTheSameRows() async throws {

@@ -188,17 +188,28 @@ Pairing is revisited in one case only (owner's decision, 2026-11-29, issue
 player's own arrives, each map set of its family that **the app** had put on
 the app's Freedoom moves to the base import would choose for it now, and the
 import notice says so, naming the game and both bases: "SIGIL now uses The
-Ultimate DOOM instead of Freedoom Phase 1. Change its base on its page."
-Without this, which game the player got depended on the order they imported
-two files. The move is never silent, and it keeps the game's id, so its
-saves stay with it.
+Ultimate DOOM instead of Freedoom Phase 1. You can change it on its page."
+Without this, which game the player got depended on whether they imported
+the map set or the IWAD first. The move is never silent.
 
-A base the player chose on the game's page is never changed. Each game
-records who chose its base (`Game.basePairing`). A game from before that was
-recorded moves only if the player had no IWAD of their own in the family
-until this one: Freedoom was then the family's only base, so it cannot have
-been chosen over a real one. Nothing else re-pairs: a game on an imported
-base, a game of the other family and a base game stay as they are.
+What does not move:
+
+- **A game with saves.** A save holds the numbers of its IWAD's flats and
+  textures, and the engine checks only the map's own lumps when it loads one,
+  so under another IWAD it loads without a question and with the wrong
+  surfaces. The game's page asks before a base change on a game with saves
+  (§3.2); an import does not go round that. The game stays on Freedoom and
+  the notice says so: "SIGIL has saves, so it still uses Freedoom Phase 1.
+  You can change its base on its page."
+- **A base the player chose** on the game's page. Each game records who
+  chose its base (`Game.basePairing`). A game from before that was recorded
+  moves only if the library held no IWAD of the player's own in the family
+  until this one, counting an IWAD whose file has gone missing: Freedoom was
+  then the family's only base, so it cannot have been chosen over a real one.
+- **Anything onto the shareware episode.** The engine ends a session that
+  loads another file with it, so it is never the base a game is moved to.
+- A game on an imported base, a game of the other family, and a base game.
+  A second IWAD of the player's own does not take games from the first.
 
 ### 4.2 Naming
 

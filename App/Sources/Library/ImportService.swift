@@ -8,6 +8,22 @@ struct BaseSwitch: Equatable {
     let to: String
 }
 
+/// What an arriving IWAD did to the games on the app's Freedoom
+/// (`LibraryService.switchMapSetsOffFreedoom`).
+struct BaseSwitches: Equatable {
+    /// Games that moved to the new base.
+    var switched: [BaseSwitch] = []
+    /// Games that would have moved but have saves, so they stay on `from`
+    /// until the player changes the base on the game's page, which asks
+    /// first. `to` is the base they would have moved to.
+    var keptForSaves: [BaseSwitch] = []
+
+    static func += (lhs: inout BaseSwitches, rhs: BaseSwitches) {
+        lhs.switched += rhs.switched
+        lhs.keptForSaves += rhs.keptForSaves
+    }
+}
+
 struct ImportOutcome: Equatable {
     var imported: [String] = []
     var duplicates: [String] = []
@@ -24,6 +40,9 @@ struct ImportOutcome: Equatable {
     /// (`LibraryService.switchMapSetsOffFreedoom`, issue #575). Not a subset
     /// of `imported`: these games were in the library already.
     var switched: [BaseSwitch] = []
+    /// Games an imported IWAD would have taken off the app's Freedoom, left
+    /// where they are because they have saves (`BaseSwitches.keptForSaves`).
+    var keptForSaves: [BaseSwitch] = []
     /// Lines for rejections the player can act on, each naming its file and
     /// saying why: "Import failed for big.zip: This zip unpacks to more than
     /// 1 GB, the import limit." Every one also has its entry in `rejected`.
@@ -53,6 +72,7 @@ struct ImportOutcome: Equatable {
         addOns += other.addOns
         unpaired += other.unpaired
         switched += other.switched
+        keptForSaves += other.keptForSaves
         explained += other.explained
         for (name, reason) in other.rejected {
             var candidate = name
@@ -576,7 +596,9 @@ final class ImportService {
             do {
                 let stored = try await copyIntoStore(url: url, name: name, sha1: sha1,
                                                      reserved: library.claimedStoreFilenames(excluding: existing))
-                outcome.switched += try library.repairFilename(of: existing, to: stored.filename, hasMaps: hasMaps)
+                let bases = try library.repairFilename(of: existing, to: stored.filename, hasMaps: hasMaps)
+                outcome.switched += bases.switched
+                outcome.keptForSaves += bases.keptForSaves
                 let displayName = (stored.filename as NSString).deletingPathExtension
                 outcome.imported.append(displayName)
                 // A restored map set never got a tile if it arrived with no
@@ -593,9 +615,12 @@ final class ImportService {
         do {
             let stored = try await copyIntoStore(url: url, name: name, sha1: sha1,
                                                  reserved: library.claimedStoreFilenames())
+            var bases = BaseSwitches()
             let wad = try library.registerImported(filename: stored.filename, sha1: stored.sha1,
                                                     kind: kind, family: family, hasMaps: hasMaps,
-                                                    switched: &outcome.switched)
+                                                    bases: &bases)
+            outcome.switched += bases.switched
+            outcome.keptForSaves += bases.keptForSaves
             let displayName = (stored.filename as NSString).deletingPathExtension
             outcome.imported.append(displayName)
             categorize(wad, as: displayName, into: &outcome)

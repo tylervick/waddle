@@ -2,8 +2,9 @@ import SwiftUI
 
 /// The notice an import ends with, floating over the shelf.
 ///
-/// Its text has no line limit, on purpose: the longest notice (an adoption of
-/// two add-ons with one failure) is 113 characters, and what it ends with,
+/// Its text has no line limit, on purpose: a notice runs to 113 characters
+/// for an adoption of two add-ons with one failure, and to 200 and more when
+/// an import changes games' bases (issue #575), and what it ends with,
 /// "1 failed (moved to Import Failed)", is the part a reader most needs. So
 /// it wraps, to three lines on a closed iPhone Duo at the default text size
 /// and to many more at an accessibility size, and the background has to be a

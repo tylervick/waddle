@@ -46,7 +46,7 @@ final class ImportNoticesTests: XCTestCase {
         outcome.games = ["DOOM"]
         outcome.switched = [BaseSwitch(game: "SIGIL", from: "Freedoom Phase 1", to: "The Ultimate DOOM")]
         XCTAssertEqual(ImportNotices.summary(of: outcome),
-            "Added DOOM · SIGIL now uses The Ultimate DOOM instead of Freedoom Phase 1. Change its base on its page.")
+            "Added DOOM · SIGIL now uses The Ultimate DOOM instead of Freedoom Phase 1. You can change it on its page.")
     }
 
     func testSeveralMovedGamesShareASentence() {
@@ -57,7 +57,7 @@ final class ImportNoticesTests: XCTestCase {
                             BaseSwitch(game: "SIGIL II", from: "Freedoom Phase 1", to: "The Ultimate DOOM")]
         XCTAssertEqual(ImportNotices.summary(of: outcome),
             "Added DOOM · SIGIL, SIGIL II now use The Ultimate DOOM instead of Freedoom Phase 1. "
-            + "Change their bases on their pages.")
+            + "You can change them on their pages.")
     }
 
     /// Two IWADs in one batch, each taking its own family's games.
@@ -69,8 +69,39 @@ final class ImportNoticesTests: XCTestCase {
                             BaseSwitch(game: "Sunlust", from: "Freedoom Phase 2", to: "DOOM II")]
         XCTAssertEqual(ImportNotices.summary(of: outcome),
             "Added DOOM, DOOM2 · SIGIL now uses The Ultimate DOOM instead of Freedoom Phase 1. "
-            + "Change its base on its page. · Sunlust now uses DOOM II instead of Freedoom Phase 2. "
-            + "Change its base on its page.")
+            + "You can change it on its page. · Sunlust now uses DOOM II instead of Freedoom Phase 2. "
+            + "You can change it on its page.")
+    }
+
+    func testAGameKeptOnFreedoomForItsSavesIsNamedWithWhereToChangeIt() {
+        var outcome = ImportOutcome()
+        outcome.imported = ["DOOM"]
+        outcome.games = ["DOOM"]
+        outcome.keptForSaves = [BaseSwitch(game: "SIGIL", from: "Freedoom Phase 1", to: "The Ultimate DOOM")]
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added DOOM · SIGIL has saves, so it still uses Freedoom Phase 1. You can change its base on its page.")
+    }
+
+    func testMovedAndKeptGamesAreSaidApart() {
+        var outcome = ImportOutcome()
+        outcome.imported = ["DOOM"]
+        outcome.games = ["DOOM"]
+        outcome.switched = [BaseSwitch(game: "SIGIL II", from: "Freedoom Phase 1", to: "The Ultimate DOOM")]
+        outcome.keptForSaves = [BaseSwitch(game: "SIGIL", from: "Freedoom Phase 1", to: "The Ultimate DOOM"),
+                                BaseSwitch(game: "NEIS", from: "Freedoom Phase 1", to: "The Ultimate DOOM")]
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added DOOM · SIGIL II now uses The Ultimate DOOM instead of Freedoom Phase 1. "
+            + "You can change it on its page. · SIGIL, NEIS have saves, so they still use Freedoom Phase 1. "
+            + "You can change their bases on their pages.")
+    }
+
+    /// A notice stays up 6 s, and longer when it takes longer to read: the
+    /// notice of a changed base is the only place the change is announced.
+    func testALongNoticeStaysUpLonger() {
+        XCTAssertEqual(ImportNotices.displayTime(for: "Added Sunlust"), .seconds(6))
+        XCTAssertEqual(ImportNotices.displayTime(for: String(repeating: "x", count: 102)), .seconds(6))
+        XCTAssertEqual(ImportNotices.displayTime(for: String(repeating: "x", count: 170)), .seconds(10))
+        XCTAssertEqual(ImportNotices.displayTime(for: String(repeating: "x", count: 900)), .seconds(20))
     }
 
     // MARK: rejections that say why (#516)

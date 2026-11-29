@@ -652,17 +652,17 @@ final class LibraryService {
     @discardableResult
     func registerImported(filename: String, sha1: String, kind: String,
                           family: String, hasMaps: Bool = false) throws -> WADFile {
-        var switched: [BaseSwitch] = []
+        var bases = BaseSwitches()
         return try registerImported(filename: filename, sha1: sha1, kind: kind, family: family,
-                                    hasMaps: hasMaps, switched: &switched)
+                                    hasMaps: hasMaps, bases: &bases)
     }
 
-    /// As above, and adds to `switched` each game the new file took off the
-    /// app's Freedoom (`switchMapSetsOffFreedoom`), for the import notice.
+    /// As above, and adds to `bases` what the new file did to the games on
+    /// the app's Freedoom (`switchMapSetsOffFreedoom`), for the import notice.
     @discardableResult
     func registerImported(filename: String, sha1: String, kind: String,
                           family: String, hasMaps: Bool = false,
-                          switched: inout [BaseSwitch]) throws -> WADFile {
+                          bases: inout BaseSwitches) throws -> WADFile {
         // Content-derived title first, filename only as a fallback: a
         // recognized commercial IWAD is titled by what it *is*, so renaming
         // doom2.wad before importing it cannot change what the shelf calls it.
@@ -680,7 +680,9 @@ final class LibraryService {
         case .base:
             context.insert(Game.baseGame(for: wad))
             try context.save()
-            switched += try switchMapSetsOffFreedoom(nowThatThereIs: wad)
+            // The file is registered whatever becomes of this: a failure here
+            // must not be reported as a failed import.
+            bases += (try? switchMapSetsOffFreedoom(nowThatThereIs: wad)) ?? BaseSwitches()
         case .mapSet:
             try adoptMapSet(wad)
         case .addOn:
@@ -696,11 +698,11 @@ final class LibraryService {
     /// records what the re-parsed file carries, since the row may predate
     /// `hasMaps` or have been migrated while the file was missing.
     ///
-    /// Returns the games the restored file took off the app's Freedoom
+    /// Returns what the restored file did to the games on the app's Freedoom
     /// (`switchMapSetsOffFreedoom`): a base that has its file again is a
     /// base that has arrived.
     @discardableResult
-    func repairFilename(of wad: WADFile, to filename: String, hasMaps: Bool) throws -> [BaseSwitch] {
+    func repairFilename(of wad: WADFile, to filename: String, hasMaps: Bool) throws -> BaseSwitches {
         wad.filename = filename
         // The restored bytes now live in the store, so the row is imported
         // even if it was bundled (issue #503); left bundled, `fileURL` would
@@ -708,7 +710,7 @@ final class LibraryService {
         wad.isBundled = false
         wad.hasMaps = hasMaps
         try context.save()
-        return try switchMapSetsOffFreedoom(nowThatThereIs: wad)
+        return (try? switchMapSetsOffFreedoom(nowThatThereIs: wad, restored: true)) ?? BaseSwitches()
     }
 
     /// Persists in-place mutations made directly to fetched/created model
@@ -744,32 +746,50 @@ final class LibraryService {
 
     /// Moves map sets off the app's Freedoom now that `arrived`, an IWAD of
     /// the player's own, is here (spec §4.1; issue #575, the owner's decision
-    /// of 2026-11-29), and returns what moved so the import notice can say so.
+    /// of 2026-11-29), and returns what it did so the import notice can say so.
     ///
     /// A game moves when all of these hold: it is not a base game; its base
     /// is the app's Freedoom, of the family of `arrived`; its map set is of
-    /// that family; and `Pairing.switchesOffFreedoom` allows it, which is
-    /// where a base the player chose by hand is kept. The new base is the one
-    /// import would pick for the map set today (`Pairing.chooseBase`), which
-    /// is `arrived` unless the player has several IWADs of the family.
+    /// that family; `Pairing.switchesOffFreedoom` allows it, which is where a
+    /// base the player chose by hand is kept; and it has no saves. The new
+    /// base is the one import would pick for the map set today
+    /// (`Pairing.chooseBase`) among the IWADs that can load a map set
+    /// (`refusesMapSets`), which is `arrived` unless the player has several
+    /// of the family.
     ///
-    /// The game keeps its id, so its saves stay with it. A save made on a
-    /// map the map set supplies loads under the new base as before: the
-    /// engine's check (`G_Signature`) reads that map's own lumps.
-    func switchMapSetsOffFreedoom(nowThatThereIs arrived: WADFile) throws -> [BaseSwitch] {
+    /// A game with saves stays where it is and is reported as kept. A save
+    /// stores each sector's flats and each wall's textures as numbers in the
+    /// tables of the IWAD it was made on (`kf_file.c`, "floorpic",
+    /// "toptexture"), and the engine's check on load (`G_Signature`) reads
+    /// only the map's own lumps, so under another IWAD the save loads with
+    /// no question and the wrong surfaces. The game's page asks before such
+    /// a change (`GamePage.warnsBeforeApplying`); this must not go round it.
+    ///
+    /// `restored` is true when `arrived` is a row that was already in the
+    /// library and has its file back: the player then had that IWAD before.
+    func switchMapSetsOffFreedoom(nowThatThereIs arrived: WADFile, restored: Bool = false) throws -> BaseSwitches {
         let family = arrived.gameFamily
-        guard arrived.role == .base, family != .unknown else { return [] }
+        guard arrived.role == .base, family != .unknown else { return BaseSwitches() }
         let candidates = try pairingCandidates()
         func candidate(_ id: UUID?) -> Pairing.Candidate? { candidates.first { $0.file.id == id } }
         guard let arrivedCandidate = candidate(arrived.id),
-              arrivedCandidate.isThePlayersOwn, arrivedCandidate.fileIsPresent,
-              let newBase = Pairing.chooseBase(forFamily: family, among: candidates),
-              candidate(newBase.id)?.isThePlayersOwn == true
-        else { return [] }
-        let playerHadOwnBase = candidates.contains {
-            $0.file.id != arrived.id && $0.file.gameFamily == family && $0.isThePlayersOwn && $0.fileIsPresent
+              arrivedCandidate.isThePlayersOwn, arrivedCandidate.fileIsPresent
+        else { return BaseSwitches() }
+        // Rows, not files on disk: an IWAD of theirs whose file has gone
+        // missing was still theirs to choose Freedoom over.
+        let playerHadOwnBase = restored || candidates.contains {
+            $0.file.id != arrived.id && $0.file.gameFamily == family && $0.isThePlayersOwn
         }
-        var switched: [BaseSwitch] = []
+        // Decided once, and only when a game is about to move: it reads a file.
+        var decidedBase: WADFile??
+        func newBase() -> WADFile? {
+            if let decidedBase { return decidedBase }
+            let able = candidates.filter { $0.isThePlayersOwn && $0.fileIsPresent && !refusesMapSets($0.file) }
+            let chosen = Pairing.chooseBase(forFamily: family, among: able)
+            decidedBase = .some(chosen)
+            return chosen
+        }
+        var result = BaseSwitches()
         for game in try games() where !game.isBaseGame {
             guard let oldBase = candidate(game.baseID), !oldBase.isThePlayersOwn,
                   oldBase.file.gameFamily == family,
@@ -777,13 +797,31 @@ final class LibraryService {
                                               playerHadOwnBaseOfFamily: playerHadOwnBase)
             else { continue }
             let mapSet = try game.fileIDs.lazy.compactMap { try self.wad(id: $0) }.first { $0.role == .mapSet }
-            guard let mapSet, mapSet.gameFamily == family else { continue }
+            guard let mapSet, mapSet.gameFamily == family, let newBase = newBase() else { continue }
+            let change = BaseSwitch(game: game.name, from: oldBase.file.displayName, to: newBase.displayName)
+            guard saveSlots(forKey: game.id).isEmpty else {
+                result.keptForSaves.append(change)
+                continue
+            }
             game.baseID = newBase.id
             game.basePairing = .app
-            switched.append(BaseSwitch(game: game.name, from: oldBase.file.displayName, to: newBase.displayName))
+            result.switched.append(change)
         }
         try context.save()
-        return switched
+        return result
+    }
+
+    /// Whether the engine refuses to load any other file with `iwad`: the
+    /// shareware episode, which it knows as a Doom IWAD with neither `E3M1`
+    /// nor `E4M1` (`CheckIWAD` in `d_main.c`) and ends a session on with "You
+    /// cannot -file with the shareware version." A map set must never be
+    /// moved onto one. A file that cannot be read counts as refusing: the
+    /// game then stays on the Freedoom it plays on.
+    func refusesMapSets(_ iwad: WADFile) -> Bool {
+        guard iwad.gameFamily == .doom1 else { return false }
+        guard let data = try? Data(contentsOf: fileURL(for: iwad), options: .mappedIfSafe),
+              let parsed = try? WADParser.parse(data) else { return true }
+        return !parsed.lumpNames.contains { $0.uppercased() == "E3M1" || $0.uppercased() == "E4M1" }
     }
 
     /// Turns a map-set file into its own game, paired on arrival (spec §3.5, §4.1).
