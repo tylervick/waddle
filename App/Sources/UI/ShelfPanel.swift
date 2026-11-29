@@ -177,6 +177,17 @@ final class ShelfPanelModel {
     ///
     /// As for a deleted game, a panel the system has taken down and is
     /// keeping goes too: it must not come back for a game with no tile.
+    ///
+    /// The page's own Hide from Shelf and Delete Game say so here as well,
+    /// though each closes the page it is on. That page can be a pushed one
+    /// while the panel holds the same game out of sight, and then closing
+    /// the page left the panel's copy to come back. Seen on an iPad,
+    /// 2026-11-29: the page open as the column, the window narrowed (the
+    /// page becomes a sheet), the sheet swiped away, the game hidden or
+    /// deleted from its pushed page, the window widened: the column came
+    /// back with the page, for the deleted game with Rename, Play and
+    /// Delete Game on a row the store no longer had.
+    /// `KeptPanelTests` drives it.
     func gameHidden(_ id: UUID) {
         gameLeftTheShelf(id)
     }

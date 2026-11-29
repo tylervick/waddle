@@ -233,7 +233,11 @@ struct GamePageView: View {
         }
         .deleteGamePrompt(game: Binding(get: { host.presents ? shown.deleteCandidate : nil },
                                         set: { if host.presents { shown.deleteCandidate = $0 } }),
-                          library: library) { _ in
+                          library: library) { deleted in
+            // `onClose` closes the page the player is looking at. The panel
+            // may be holding this game too, taken down and kept to come
+            // back, and that one `onClose` does not reach (issue #574).
+            host.model?.gameDeleted(deleted)
             onChanged()
             onClose()
         }
@@ -642,7 +646,11 @@ struct GamePageView: View {
             .accessibilityIdentifier("duplicateButton")
             if game.isBaseGame {
                 Button("Hide from Shelf", role: .destructive) {
+                    let id = game.id
                     try? library.hide(game)
+                    // As for a delete: a panel kept for this game must not
+                    // come back for it (issue #574).
+                    host.model?.gameHidden(id)
                     onChanged()
                     onClose()
                 }
