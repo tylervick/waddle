@@ -102,6 +102,109 @@ final class PlayTabTests: XCTestCase {
         XCTAssertTrue(app.buttons["importButton"].exists, "Add missing from the shelf")
     }
 
+    /// A new install with no network (#505): the tile looks as it does
+    /// online until Get is tapped; the tap fails at once, the tile says
+    /// "You're offline" and the banner says what to do, nothing is added,
+    /// and Get is still there to try again. `WADDLE_TEST_NETWORK=offline`
+    /// fails every request as a device with no connection does, so this is
+    /// the real tap on the real download path, and it touches no network.
+    @MainActor
+    func testGetFreedoomOfflineSaysSoAndCanBeTriedAgain() {
+        let app = XCUIApplication()
+        app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+        app.launchEnvironment["WADDLE_TEST_NETWORK"] = "offline"
+        app.launch()
+
+        let get = app.buttons["getFreedoomButton"]
+        XCTAssertTrue(get.waitForExistence(timeout: 10), "a new install's shelf has no Get Freedoom tile")
+        let failure = app.staticTexts["getFreedoomFailure"]
+        XCTAssertFalse(failure.exists, "the tile reports a failure before any tap")
+        get.tap()
+
+        XCTAssertTrue(failure.waitForExistence(timeout: 15), "an offline Get reported nothing on the tile")
+        XCTAssertEqual(failure.label, "You're offline")
+        let banner = app.staticTexts.containing(NSPredicate(
+            format: "label CONTAINS %@", "you appear to be offline")).firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 5), "no banner says why Freedoom was not downloaded")
+        XCTAssertTrue(get.waitForExistence(timeout: 5), "Get is gone after a failed download")
+        XCTAssertFalse(app.buttons["playFreedoom1"].exists, "a game arrived with no network")
+
+        get.tap()
+        XCTAssertTrue(failure.waitForExistence(timeout: 15), "the second tap did not try again")
+        XCTAssertTrue(get.exists)
+    }
+
+    /// The shelf of a player who updated straight from a build that bundled
+    /// Freedoom (#505): both games are there, with their saves, and their
+    /// files are not. A game in that state says it needs a download, with
+    /// the size, and never starts a session: every launch route offers the
+    /// Get Freedoom download instead. Before this, a tap reached the engine,
+    /// whose alert was a file path ("IWAD file '…' not found!").
+    ///
+    /// Offline (`WADDLE_TEST_NETWORK`), so accepting the offer runs the real
+    /// download path to its failure state and touches no network.
+    @MainActor
+    func testAFreedoomGameWithoutItsFileOffersTheDownloadOnEveryLaunchRoute() {
+        let app = XCUIApplication()
+        app.provideFreedoom()
+        app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+        app.launchEnvironment["WADDLE_TEST_FREEDOOM_FILES_MISSING"] = "1"
+        app.launchEnvironment["WADDLE_TEST_NETWORK"] = "offline"
+        app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "3"
+        app.launch()
+
+        let phase1 = app.buttons["playFreedoom1"]
+        XCTAssertTrue(phase1.waitForExistence(timeout: 10), "the game left the shelf with its file")
+        XCTAssertTrue(phase1.label.contains("needs a download, 24.1 MB"),
+                      "the tile reads as playable; label = '\(phase1.label)'")
+        XCTAssertTrue(app.buttons["getFreedoomButton"].exists, "no Get Freedoom tile beside the games")
+        let offer = app.alerts["Get Freedoom?"]
+        let engineExit = app.staticTexts["engineExitLabel"]
+
+        // Route 1: the tile's tap. The offer names the size before anything
+        // downloads; Cancel starts nothing.
+        phase1.tap()
+        XCTAssertTrue(offer.waitForExistence(timeout: 5), "tapping the game did not offer the download")
+        XCTAssertTrue(offer.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "24.1 MB"))
+            .firstMatch.exists, "the offer does not say how big the download is")
+        offer.buttons["Cancel"].tap()
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["getFreedoomFailure"].exists, "Cancel started a download")
+
+        // Route 2: New Game from the other game's long-press menu.
+        let phase2 = app.buttons["game-Freedoom Phase 2"]
+        XCTAssertTrue(phase2.waitForExistence(timeout: 5))
+        phase2.press(forDuration: 1.0)
+        let newGame = app.buttons["New Game"]
+        XCTAssertTrue(newGame.waitForExistence(timeout: 5), "no New Game in the tile's menu")
+        newGame.tap()
+        XCTAssertTrue(offer.waitForExistence(timeout: 5), "New Game did not offer the download")
+        offer.buttons["Cancel"].tap()
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
+
+        // Route 3: Play on the game's page.
+        openGamePage(app, tile: "playFreedoom1")
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5), "the game's page has no Play button")
+        play.tap()
+        XCTAssertTrue(offer.waitForExistence(timeout: 5), "Play on the game's page did not offer the download")
+
+        // Accepting it is the Get Freedoom tile's own download, with its
+        // own failure state.
+        offer.buttons["freedoomOfferGet"].firstMatch.tap()
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
+        returnToShelf(app)
+        let failure = app.staticTexts["getFreedoomFailure"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 15), "accepting the offer did not run the tile's download")
+        XCTAssertEqual(failure.label, "You're offline")
+
+        // No session ran on any route, and the engine never raised its own
+        // alert about the file.
+        XCTAssertFalse(engineExit.exists, "a session ran for a game with no file")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "an alert is up after the download failed")
+        XCTAssertTrue(phase1.exists && phase2.exists, "a game left the shelf")
+    }
+
     @MainActor
     func testAddFromALinkRefusesAPlainHTTPLink() {
         let app = XCUIApplication()

@@ -144,8 +144,15 @@ workflow.** Two paragraphs change, because both said Freedoom is bundled:
   It states the size, as the tile does, so the listing does not promise
   "out of the box" for something that needs a download first.
 - The closing paragraph's "Only the freely licensed Freedoom data is bundled"
-  becomes "Waddle includes no game content. Freedoom is a free download from
-  the Freedoom project's own release".
+  becomes "Waddle includes no game data. Freedoom is a free download from
+  the Freedoom project's own release". "Data", not "content": the app still
+  carries Freedoom's title-screen art (on the Get tile) and the glyphs its
+  icon and wordmark are drawn from, so "no game content" would be untrue.
+- **"Every map set is a game"** loses one word: "already paired with the
+  right base game" becomes "paired with the right base game". On a new
+  install a megawad can now be imported before there is any base game; it
+  lands unpaired and is paired when its base arrives (Get Freedoom, or an
+  import), so "already" was not true in that order.
 
 The promotional text (§3) changes with it: "Freedoom out of the box" becomes
 "Get Freedoom free in one tap" (170 characters, the limit). It must not go live before
@@ -501,7 +508,11 @@ notes change:
   tile, **Freedoom**, with **Get**; the notes say to tap it first, how much
   it downloads (about 24 MB, and that the tile shows the size before the
   tap, which is Guideline 4.2.3(ii)'s wording turned into an instruction),
-  what appears afterwards, and what the tile does offline. Guideline 2.1
+  what appears afterwards, and what happens with no network: the tile
+  looks the same until Get is tapped, then reads "You're offline" with a
+  notice, and Get retries (the first draft said "the tile says so", which
+  a reviewer would read as a state visible before any tap). The tile's
+  subtitle is quoted as the app draws it, "Free · 24.1 MB". Guideline 2.1
   asks for "full access" and whatever "resources … might be needed to
   review": a reviewer who is not told about the download sees an app with
   nothing to play. No review attachment is added: the path is two taps and
@@ -512,6 +523,12 @@ notes change:
   place of "only the freely licensed Freedoom game data is bundled", and
   says the tile is there "while the library lacks Freedoom" (it is also
   offered when one of the two games has been deleted).
+
+Not in the notes, deliberately: what an updating player sees (their games
+kept with no download, or, for one who skipped a release, their tiles
+marked "Needs download · 24.1 MB" and a tap offering the same download). A
+reviewer installs clean and cannot reach either, and the notes say only what
+they will meet.
 
 Kept as they were, deliberately: the opening product paragraph, and no
 comparison to any other app

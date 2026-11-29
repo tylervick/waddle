@@ -44,6 +44,9 @@ struct ShelfView: View {
     @State private var dropTargeted = false
     /// The item whose tap opened the Continue / New Game / Details sheet.
     @State private var actionItem: Game?
+    /// The game whose launch is offering the Get Freedoom download (#505):
+    /// its Freedoom file is not on this device, so it cannot start.
+    @State private var freedoomOffer: Game?
     /// Where the game a shelf dialog is about (`anchoredGame`) is drawn: its
     /// tile, or the hero when the hero is its game. Both of the shelf's
     /// dialogs about one game, its actions and its Delete, are anchored here
@@ -131,7 +134,7 @@ struct ShelfView: View {
         self.importer = importer
         _lastExitCode = lastExitCode
         self.panelModel = panelModel
-        let links = LinkImport(importer: importer)
+        let links = LinkImport(importer: importer, downloader: .forThisLaunch())
         _linkImport = State(initialValue: links)
         _getFreedoom = State(initialValue: GetFreedoom(link: links, library: library))
     }
@@ -232,6 +235,7 @@ struct ShelfView: View {
                          presentation: panelModel.gamePagePresentation(for: game))
                 .environment(\.panelHost, panelModel.columnHost)
                 .onDisappear { if pageGame == nil { panelModel.pageClosed(game) } }
+                .modifier(freedoomOfferAlert(whilePagePushed: true))
         }
         // .overlay, not .safeAreaInset -- a conditionally-empty safeAreaInset
         // directly above a ScrollView/LazyVGrid crashed SwiftUI's layout engine
@@ -379,6 +383,7 @@ struct ShelfView: View {
         .onChange(of: linkImport.isBusy) { _, busy in
             if !busy { showLinkImport = false }
         }
+        .modifier(freedoomOfferAlert(whilePagePushed: false))
         .alert(errorAlert?.title ?? "", isPresented: Binding(
             get: { errorAlert != nil }, set: { if !$0 { dismissErrorAlert() } }
         ), presenting: errorAlert) { _ in
@@ -1058,6 +1063,9 @@ struct ShelfView: View {
 
     private func tile(for game: Game) -> some View {
         Button {
+            // A game waiting on Freedoom offers the download at once: no
+            // Continue / New Game choice for a session that cannot start.
+            if library.needsFreedoomDownload(game) { return offerFreedoom(for: game) }
             switch Shelf.tapAction(for: game, hasResumableSave: hasResumableSave) {
             case .actionSheet: actionItem = game
             case .launchNewGame: play(game, mode: .newGame)
@@ -1081,7 +1089,8 @@ struct ShelfView: View {
         // `PlayableTileView` on purpose: the label belongs to the button that
         // already owns this tile's identifier and traits, and making the tile
         // its own accessibility element would split the two apart.
-        .accessibilityLabel(TileAccessibility.label(for: game))
+        .accessibilityLabel(TileAccessibility.label(
+            for: game, needsFreedoomDownload: library.needsFreedoomDownload(game)))
         .contextMenu { contextMenuItems(for: game) }
         .background { actionAnchorReporter(for: game) }
     }
@@ -1133,6 +1142,11 @@ struct ShelfView: View {
     /// serial main queue would then hold every other block queued to it (the
     /// UI tests' autoquit, SwiftUI's own async work) until the session ended.
     private func play(_ game: Game, mode: LaunchMode = .newGame) {
+        // Every launch route comes through here (tile, hero, action sheet,
+        // context menu, the game page's buttons, the panel's). A game whose
+        // Freedoom file is not on this device never starts a session: it
+        // offers the download that brings the file back (#505).
+        if library.needsFreedoomDownload(game) { return offerFreedoom(for: game) }
         let main = CFRunLoopGetMain()
         CFRunLoopPerformBlock(main, CFRunLoopMode.commonModes.rawValue) {
             MainActor.assumeIsolated { startSession(game, mode: mode) }
@@ -1178,6 +1192,42 @@ struct ShelfView: View {
         CFRunLoopWakeUp(main)
     }
     #endif
+
+    /// Offers the Get Freedoom download for a game that cannot start without
+    /// it. The offer names the size before anything downloads (App Review
+    /// guideline 4.2.3(ii), as the Get tile does); while the tile's own
+    /// download is already running there is nothing more to offer.
+    private func offerFreedoom(for game: Game) {
+        guard !getFreedoom.ownsDownload else { return }
+        freedoomOffer = game
+    }
+
+    /// Starts the same download the Get Freedoom tile starts, and puts the
+    /// tile on the shelf if the player had hidden it: its progress, Cancel
+    /// and failure states are the download's only face, and the player has
+    /// just asked for Freedoom. The download restores the missing rows under
+    /// their own ids, so the game then plays, with its saves.
+    private func getFreedoomForGame() {
+        library.restoreGetFreedoom()
+        refresh()
+        getFreedoom.get { refresh() }
+    }
+
+    /// The offer's alert. It hangs in two places, each up only in its own
+    /// case: on the shelf, and on a game's page while one is pushed over the
+    /// shelf. An alert on the shelf alone does not come up from under a
+    /// pushed page, so Play on the page did nothing at all (found by
+    /// `PlayTabTests.testAFreedoomGameWithoutItsFileOffersTheDownloadOnEveryLaunchRoute`).
+    private func freedoomOfferAlert(whilePagePushed: Bool) -> FreedoomOfferAlert {
+        FreedoomOfferAlert(offer: Binding(
+            get: { (pageGame != nil) == whilePagePushed ? freedoomOffer : nil },
+            set: { if $0 == nil, (pageGame != nil) == whilePagePushed { freedoomOffer = nil } }
+        ), onGet: getFreedoomForGame)
+    }
+
+    static func freedoomOfferMessage(for game: Game) -> String {
+        "\(game.name) needs Freedoom, which is not on this device. It is a free \(FreedoomRelease.sizeText) download, and your saves are kept."
+    }
 
     private func startSession(_ game: Game, mode: LaunchMode) {
         lastExitCode = nil
@@ -1463,6 +1513,25 @@ enum ShelfActionPopover {
                 container.setNeedsLayout()
                 container.layoutIfNeeded()
             }
+        }
+    }
+}
+
+/// "Get Freedoom?" for a game that cannot start without it (#505): the size
+/// before anything downloads, then Get or Cancel.
+private struct FreedoomOfferAlert: ViewModifier {
+    @Binding var offer: Game?
+    let onGet: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("Get Freedoom?", isPresented: Binding(
+            get: { offer != nil }, set: { if !$0 { offer = nil } }
+        ), presenting: offer) { _ in
+            Button("Get") { onGet() }
+                .accessibilityIdentifier("freedoomOfferGet")
+            Button("Cancel", role: .cancel) {}
+        } message: { game in
+            Text(ShelfView.freedoomOfferMessage(for: game))
         }
     }
 }

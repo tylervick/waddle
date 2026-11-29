@@ -796,6 +796,48 @@ final class GetFreedoomTests: XCTestCase {
         XCTAssertFalse(try library.offersFreedoom())
     }
 
+    /// A new install, in the order the welcome card invites: a megawad
+    /// first (it has no base to pair with), then Get. The download pairs it
+    /// with the Freedoom of its family, as an import after Get would have
+    /// (#505's review: it used to stay "Needs a base game").
+    func testAMapSetImportedBeforeGetIsPairedByTheDownload() async throws {
+        try FileManager.default.createDirectory(at: storeDir, withIntermediateDirectories: true)
+        try makeWAD(magic: "PWAD", lumps: ["MAP01", "THINGS"]).write(to: storeDir.appendingPathComponent("mega.wad"))
+        let mega = try library.registerImported(filename: "mega.wad", sha1: "mega", kind: WADKind.pwad.rawValue,
+                                                family: GameFamily.doom2.rawValue, hasMaps: true)
+        let megaGame = try XCTUnwrap(try library.games().first { $0.fileIDs == [mega.id] })
+        XCTAssertNil(megaGame.baseID, "precondition: imported with no base in the library")
+
+        let zip = try freedoomLikeZip()
+        serve(zip)
+        await get(getFreedoom(sha256: Self.sha256(zip)))
+
+        XCTAssertEqual(megaGame.baseID, try wad("freedoom2.wad").id)
+        XCTAssertNil(try library.launchBlocker(for: megaGame))
+        XCTAssertNoThrow(try GameLauncher.prepare(megaGame, library: library))
+    }
+
+    /// The games of a player who skipped the release that copied Freedoom
+    /// out of the bundle cannot start (their files are gone), wait on the
+    /// download, and after it start again, with their saves, under the same
+    /// ids.
+    func testReleasedGamesNeedTheDownloadAndPlayAfterIt() async throws {
+        try hideThenRelease([])
+        let phase1 = try XCTUnwrap(try library.games().first { $0.name == "Freedoom Phase 1" })
+        XCTAssertEqual(try library.launchBlocker(for: phase1), .needsFreedoom)
+        XCTAssertThrowsError(try GameLauncher.prepare(phase1, library: library))
+        XCTAssertNil(phase1.lastPlayed)
+
+        let zip = try freedoomLikeZip()
+        serve(zip)
+        await get(getFreedoom(sha256: Self.sha256(zip)))
+
+        XCTAssertNil(try library.launchBlocker(for: phase1))
+        let plan = try GameLauncher.prepare(phase1, library: library)
+        XCTAssertTrue(plan.arguments.contains(LibraryService.savesDirectory(forGameID: phase1.id).path),
+                      "the game plays from the saves it had")
+    }
+
     /// Only the tile's Get asks for Freedoom. The same zip from **From a
     /// Link…** restores the rows and leaves the player's hiding alone, as
     /// any import of a file they already had does; Hidden Games brings

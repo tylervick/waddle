@@ -209,6 +209,124 @@ final class UnbundledFreedoomTests: XCTestCase {
         XCTAssertEqual(unflagged?.id, freedoom.id, "without the flag two imported IWADs compete by last played")
     }
 
+    // MARK: A base that arrives after its map sets
+
+    @discardableResult
+    private func addMapSet(_ filename: String, family: GameFamily) throws -> WADFile {
+        try makeWAD(magic: "PWAD", lumps: [family == .doom1 ? "E1M1" : "MAP01"])
+            .write(to: store.url(forFilename: filename))
+        return try library.registerImported(filename: filename, sha1: "pwad-" + filename,
+                                            kind: WADKind.pwad.rawValue, family: family.rawValue, hasMaps: true)
+    }
+
+    private func mapSetGame(_ wad: WADFile) throws -> Game {
+        try XCTUnwrap(try library.games().first { $0.fileIDs == [wad.id] }, "\(wad.filename) has no game")
+    }
+
+    /// The order a new install allows since #505: the welcome card's button
+    /// imports a megawad before there is any base, and Freedoom comes
+    /// second. The megawad pairs when its base arrives, instead of staying
+    /// "Needs a base game" for good.
+    func testAMapSetImportedFirstPairsWhenItsBaseArrives() throws {
+        let scythe = try addMapSet("SCYTHE.WAD", family: .doom2)
+        let episode = try addMapSet("ep1.wad", family: .doom1)
+        XCTAssertNil(try mapSetGame(scythe).baseID, "precondition: nothing to pair with yet")
+
+        let phase2 = try addFreedoom("freedoom2.wad")
+
+        XCTAssertEqual(try mapSetGame(scythe).baseID, phase2.id)
+        XCTAssertNil(try mapSetGame(episode).baseID, "a Doom II base does not fit a Doom map set")
+        XCTAssertNil(try library.launchBlocker(for: try mapSetGame(scythe)))
+
+        let phase1 = try addFreedoom("freedoom1.wad")
+        XCTAssertEqual(try mapSetGame(episode).baseID, phase1.id)
+    }
+
+    /// A pairing that exists is never revisited: not one an import made,
+    /// and not one the player chose, even when a base the rule would prefer
+    /// (the player's own IWAD over Freedoom) arrives later.
+    func testABaseThatArrivesChangesNoExistingPairing() throws {
+        let phase2 = try addFreedoom("freedoom2.wad")
+        let other = try addIWAD("tnt.wad", sha1: "4444444444444444444444444444444444444444", family: .doom2)
+        let scythe = try addMapSet("SCYTHE.WAD", family: .doom2)
+        let chosen = try mapSetGame(scythe)
+        XCTAssertEqual(chosen.baseID, other.id, "precondition: import paired it with the player's IWAD")
+        try library.setBase(chosen, baseID: phase2.id)   // the player's own choice
+
+        try addIWAD("DOOM2.WAD", sha1: "2222222222222222222222222222222222222222", family: .doom2)
+
+        XCTAssertEqual(try mapSetGame(scythe).baseID, phase2.id)
+    }
+
+    /// With several bases of the family there when the wait ends, the
+    /// choice is the one an import made now would get (`pairBase`).
+    func testAWaitingMapSetPairsByTheRuleImportUses() throws {
+        let scythe = try addMapSet("SCYTHE.WAD", family: .doom2)
+        try addIWAD("ep.wad", sha1: "5555555555555555555555555555555555555555", family: .doom1)
+        XCTAssertNil(try mapSetGame(scythe).baseID)
+        let doom2 = try addIWAD("DOOM2.WAD", sha1: "2222222222222222222222222222222222222222", family: .doom2)
+        XCTAssertEqual(try mapSetGame(scythe).baseID, doom2.id)
+    }
+
+    // MARK: A Freedoom game whose file is not on this device
+
+    /// The library of a player who updated straight from a build that
+    /// bundled Freedoom: rows, games and saves, no files. Each game is
+    /// waiting on the Get Freedoom download, and so is a game of the
+    /// player's built on one; nothing about it is "a missing file" the
+    /// player has to find.
+    func testAGameWhoseFreedoomFileIsGoneNeedsTheDownload() throws {
+        let phase1 = try addFreedoom("freedoom1.wad")
+        let phase2 = try addFreedoom("freedoom2.wad")
+        let scythe = try addMapSet("SCYTHE.WAD", family: .doom2)
+        XCTAssertNil(try library.launchBlocker(for: try game(of: phase1)))
+
+        try FileManager.default.removeItem(at: library.fileURL(for: phase1))
+        try FileManager.default.removeItem(at: library.fileURL(for: phase2))
+
+        XCTAssertEqual(try library.launchBlocker(for: try game(of: phase1)), .needsFreedoom)
+        XCTAssertEqual(try library.launchBlocker(for: try mapSetGame(scythe)), .needsFreedoom,
+                       "a map set on Freedoom waits on the same download")
+        XCTAssertTrue(library.needsFreedoomDownload(try game(of: phase2)))
+        XCTAssertTrue(try library.offersFreedoom(), "the tile that brings them back is on the shelf")
+        XCTAssertThrowsError(try GameLauncher.prepare(try game(of: phase1), library: library))
+        XCTAssertNil(try game(of: phase1).lastPlayed, "a game that could not start was stamped as played")
+    }
+
+    /// Any other missing file is the player's to bring back: no download is
+    /// offered for it, also when Freedoom is missing beside it.
+    func testAnyOtherMissingFileIsNotTheDownloads() throws {
+        let phase2 = try addFreedoom("freedoom2.wad")
+        let doom = try addIWAD("DOOM.WAD", sha1: "1111111111111111111111111111111111111111", family: .doom1)
+        let scythe = try addMapSet("SCYTHE.WAD", family: .doom2)
+
+        try FileManager.default.removeItem(at: library.fileURL(for: doom))
+        XCTAssertEqual(try library.launchBlocker(for: try game(of: doom)), .missingFile)
+        XCTAssertFalse(library.needsFreedoomDownload(try game(of: doom)))
+
+        try FileManager.default.removeItem(at: library.fileURL(for: scythe))
+        try FileManager.default.removeItem(at: library.fileURL(for: phase2))
+        XCTAssertEqual(try library.launchBlocker(for: try mapSetGame(scythe)), .missingFile,
+                       "the download would not make this game playable")
+
+        let dangling = try library.createGame(name: "Gone", baseID: UUID(), fileIDs: [])
+        XCTAssertEqual(try library.launchBlocker(for: dangling), .missingFile)
+        let unpaired = try library.createGame(name: "Unpaired", baseID: nil, fileIDs: [])
+        XCTAssertNil(try library.launchBlocker(for: unpaired), "no base is the page's business, not a missing file")
+    }
+
+    /// The tile says what it is waiting for, with the size, before any tap.
+    func testTheWaitingTileSaysItNeedsADownloadAndHowBig() throws {
+        let phase1 = try addFreedoom("freedoom1.wad")
+        let game = try game(of: phase1)
+        XCTAssertEqual(PlayableTileView.needsDownloadBadge, "Needs download · 24.1 MB")
+        XCTAssertEqual(TileAccessibility.label(for: game, needsFreedoomDownload: true),
+                       "Freedoom Phase 1, needs a download, 24.1 MB")
+        XCTAssertEqual(TileAccessibility.label(for: game), "Freedoom Phase 1")
+        XCTAssertEqual(ShelfView.freedoomOfferMessage(for: game),
+                       "Freedoom Phase 1 needs Freedoom, which is not on this device. It is a free 24.1 MB download, and your saves are kept.")
+    }
+
     // MARK: Usage buckets
 
     /// A downloaded Freedoom's sessions count as Freedoom's, under whatever

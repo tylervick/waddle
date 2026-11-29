@@ -588,6 +588,48 @@ final class LibraryService {
         }.map(\.id))
     }
 
+    /// Why `game` cannot start a session, or nil when every file it loads is
+    /// on disk. An unpaired game (no base) is not this function's: it has
+    /// nothing missing, and the shelf opens its page instead.
+    func launchBlocker(for game: Game) throws -> LaunchBlocker? {
+        var needsFreedoom = false
+        for id in [game.baseID].compactMap({ $0 }) + game.fileIDs {
+            guard let wad = try wad(id: id) else { return .missingFile }
+            guard fileStatus(for: wad) == .missing else { continue }
+            guard FreedoomRelease.wadSHA1s.contains(wad.sha1.lowercased()) else { return .missingFile }
+            needsFreedoom = true
+        }
+        return needsFreedoom ? .needsFreedoom : nil
+    }
+
+    /// Whether `game` is waiting on the Get Freedoom download
+    /// (`LaunchBlocker.needsFreedoom`): what its tile says and its tap offers.
+    func needsFreedoomDownload(_ game: Game) -> Bool {
+        (try? launchBlocker(for: game)) == .needsFreedoom
+    }
+
+    /// Pairs the map sets that have been waiting for a base of `base`'s
+    /// family, now that one is here (#505's review). Pairing used to run
+    /// once, at import, which was enough while Freedoom was bundled: there
+    /// was always a Doom and a Doom II base. On a new install a player can
+    /// now import a megawad first and get Freedoom second, and the megawad
+    /// stayed "Needs a base game" for good.
+    ///
+    /// Only a game with no base at all, whose map set is of this family,
+    /// and by the rule import uses (`pairBase`), so with several bases of
+    /// the family the choice is the same one an import made now would get.
+    /// A game that has a base keeps it, whoever chose it.
+    func pairWaitingMapSets(nowThatThereIs base: WADFile) throws {
+        let family = base.gameFamily
+        guard base.role == .base, family != .unknown else { return }
+        for game in try games() where game.baseID == nil && !game.isBaseGame {
+            let mapSet = try game.fileIDs.lazy.compactMap { try self.wad(id: $0) }.first { $0.role == .mapSet }
+            guard let mapSet, mapSet.gameFamily == family else { continue }
+            game.baseID = try pairBase(forFamily: family)?.id
+        }
+        try context.save()
+    }
+
     /// The Freedoom 0.13.0 rows whose files are missing: what a download
     /// from the Get Freedoom tile restores under their own ids.
     func missingFreedoomIDs() throws -> Set<UUID> {
@@ -731,6 +773,8 @@ final class LibraryService {
         switch wad.role {
         case .base:
             context.insert(Game.baseGame(for: wad))
+            try context.save()
+            try pairWaitingMapSets(nowThatThereIs: wad)
         case .mapSet:
             try adoptMapSet(wad)
         case .addOn:
@@ -753,6 +797,7 @@ final class LibraryService {
         wad.isBundled = false
         wad.hasMaps = hasMaps
         try context.save()
+        try pairWaitingMapSets(nowThatThereIs: wad)
     }
 
     /// Persists in-place mutations made directly to fetched/created model
@@ -1036,8 +1081,22 @@ final class LibraryService {
             if try game(id: wad.id) == nil {
                 context.insert(Game.baseGame(for: wad))
             }
+            try context.save()
+            try pairWaitingMapSets(nowThatThereIs: wad)
         }
         try context.save()
+    }
+
+    /// Test-only: removes the stored Freedoom files and keeps their rows,
+    /// games and saves, which is the library of a player who updated
+    /// straight from a build that bundled Freedoom (the seeder releases
+    /// their rows, #503) or whose copies were deleted in the Files app.
+    /// Driven by `WADDLE_TEST_FREEDOOM_FILES_MISSING` (see `WaddleApp`).
+    func removeFreedoomFilesForTest() throws {
+        for wad in try allWADs()
+        where !wad.isBundled && FreedoomRelease.wadSHA1s.contains(wad.sha1.lowercased()) {
+            try? FileManager.default.removeItem(at: fileURL(for: wad))
+        }
     }
     #endif
 

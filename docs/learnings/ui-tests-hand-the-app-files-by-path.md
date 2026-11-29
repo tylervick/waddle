@@ -20,7 +20,7 @@ for one, and `Scripts/provision-test-wads.sh`'s `simctl get_app_container`
 route needs the host, so a test cannot do it for itself.
 
 Since issue #505 the app bundles no Freedoom, so the seam is the only way a
-UI test gets it. Three things about it that are easy to trip on:
+UI test gets it. Four things about it that are easy to trip on:
 
 - **A launch without it has no Freedoom of its own.** With
   `WADDLE_RESET_STORE` that is a new install: the welcome card over the Get
@@ -39,6 +39,15 @@ UI test gets it. Three things about it that are easy to trip on:
   factory state and none of them did.)
   `EngineSmokeTests.testFirstRowTileStartsASessionUnderTheWelcomeCard` is the
   test that requires the card to be there.
+- **Two more seams reach the states a UI test otherwise cannot.**
+  `WADDLE_TEST_NETWORK=offline` fails every download request as a device
+  with no connection does (`OfflineURLProtocol`), so a test can tap Get for
+  real and touch no network
+  (`PlayTabTests.testGetFreedoomOfflineSaysSoAndCanBeTriedAgain`). No test
+  taps Get online. `WADDLE_TEST_FREEDOOM_FILES_MISSING=1`, with the Freedoom
+  seam, removes the stored files and keeps the rows, games and saves: the
+  library of a player who updated from a build that bundled Freedoom
+  (`testAFreedoomGameWithoutItsFileOffersTheDownloadOnEveryLaunchRoute`).
 - **The files are in the UI-test runner only.** The unit-test bundle is
   embedded in `Waddle.app`, so a WAD among its resources would be in the app:
   `BundleInfoTests.testTheAppBundleCarriesNoGameData` fails on it. A unit test

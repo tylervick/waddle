@@ -105,6 +105,14 @@ struct WaddleApp: App {
                 } catch {
                     fatalError("WADDLE_TEST_FREEDOOM_DIR=\(testFreedoom): \(error)")
                 }
+                // Test-only seam (#505's review), with the one above: the
+                // Freedoom just installed loses its files and keeps its
+                // rows, games and saves, which is what a player who updated
+                // straight from a build that bundled Freedoom has. For one
+                // launch; a later launch with the seam above restores them.
+                if ProcessInfo.processInfo.environment["WADDLE_TEST_FREEDOOM_FILES_MISSING"] == "1" {
+                    try? library.removeFreedoomFilesForTest()
+                }
             } else {
                 try library.seedBundledContentIfNeeded()
             }

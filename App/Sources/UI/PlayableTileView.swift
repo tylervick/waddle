@@ -12,6 +12,10 @@ import UIKit
 /// and modded games in one grid with no kind labels (spec §2), so identity
 /// comes from the art and the recognized title alone.
 struct PlayableTileView: View {
+    /// What a game waiting on the Get Freedoom download wears: that it needs
+    /// one, and its size, before any tap (the same size the Get tile shows).
+    static var needsDownloadBadge: String { "Needs download · \(FreedoomRelease.sizeText)" }
+
     let game: Game
     var subtitle: String?
     let library: LibraryService
@@ -41,6 +45,13 @@ struct PlayableTileView: View {
                     StatusBadge("Needs a base game", tone: .warning)
                         .padding(Theme.Spacing.sm)
                         .accessibilityIdentifier("unpairedBadge")
+                } else if library.needsFreedoomDownload(game) {
+                    // Its Freedoom file is not on this device (#505): the
+                    // tile must not look playable, and a tap offers the Get
+                    // Freedoom download rather than starting a session.
+                    StatusBadge(Self.needsDownloadBadge, tone: .warning)
+                        .padding(Theme.Spacing.sm)
+                        .accessibilityIdentifier("needsDownloadBadge")
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))

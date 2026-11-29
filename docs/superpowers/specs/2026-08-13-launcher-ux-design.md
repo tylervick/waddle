@@ -153,8 +153,22 @@ download", which reverses the two "no"s above in substance:
   card, within one tap, as before.
 - **Existing players keep Freedoom with no download.** The release before
   this one copied the bundled files into each player's library (#562). A
-  player who skipped that release has the tile, whose download restores
-  their games and saves under the same ids (#503, #507).
+  player who skipped that release keeps both Freedoom tiles (the owner's
+  choice: "their Freedoom tiles stay, and one tap re-downloads 24 MB and
+  reconnects the saves"). Each tile wears **Needs download · 24.1 MB**, and
+  no launch route starts a session for it: the tile's tap, Continue or New
+  Game on the hero, the long-press menu and Play on the game's page all
+  offer the Get Freedoom download ("Get Freedoom?", with the size, Get or
+  Cancel). The download is the tile's own, with its progress and failure
+  states, and restores the games and saves under the same ids (#503, #507).
+  The same holds for a game of the player's built on a missing Freedoom. A
+  game missing any other file says "A file in this game is missing from the
+  library." Neither reaches the engine or is marked as played.
+- **A map set can arrive before its base.** With nothing bundled, a new
+  player can import a megawad first. It lands "Needs a base game" and is
+  paired when a base of its family arrives, by Get Freedoom or by import,
+  with the rule import uses (§4.1's pairing ran once, at import, and never
+  again). A game that has a base is never re-paired.
 - **The welcome card** shows while nothing in the library is the player's
   own: no file but Freedoom, no game but its two, no save. Its line points
   at the Get tile while that is offered, and at the Freedoom games once
