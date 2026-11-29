@@ -72,3 +72,14 @@ enum BasePairing: String {
     /// The player chose it on the game's page. Never changed for them.
     case player
 }
+
+extension Game {
+    /// Whether the store has let go of this row: deleted and not yet saved,
+    /// or deleted and saved, after which it has no context.
+    ///
+    /// A view can still be holding the object then, and reading most of its
+    /// properties traps inside SwiftData (`fileIDs` did, issue #574). Ask
+    /// this first. A game that was never inserted reads as gone too; every
+    /// game a screen is given comes from the library.
+    var isGone: Bool { modelContext == nil || isDeleted }
+}
