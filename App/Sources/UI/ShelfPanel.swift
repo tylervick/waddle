@@ -149,6 +149,24 @@ final class ShelfPanelModel {
         if content?.gameID != game.id { gamePagePresentations[game.id] = nil }
     }
 
+    /// A game has been deleted: nothing may go on showing it (issue #570).
+    ///
+    /// The page's own Delete Game closes the page it is on. Deleted from
+    /// anywhere else (its tile's long-press menu on the shelf, with the page
+    /// open beside it) the panel still held the game, and showed Rename,
+    /// Play and Delete Game for a row the store no longer has. Every control
+    /// there acts on a deleted SwiftData model, and reading one can trap.
+    ///
+    /// Closed whether or not the panel is up just now: a panel the system
+    /// has taken down (a fold, a narrowed window) is kept to come back, and
+    /// this one must not. The id is passed, taken before the delete, so the
+    /// caller reads nothing from the game afterwards.
+    func gameDeleted(_ id: UUID) {
+        if content?.gameID == id { panel = nil }
+        if restingGame?.id == id { restingGame = nil }
+        gamePagePresentations[id] = nil
+    }
+
     /// The shelf's Settings sheet has been dismissed: the same, for Settings.
     func settingsSheetClosed() {
         if content != .settings { settingsPresentation = SettingsPresentation() }

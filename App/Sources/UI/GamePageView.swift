@@ -233,7 +233,7 @@ struct GamePageView: View {
         }
         .deleteGamePrompt(game: Binding(get: { host.presents ? shown.deleteCandidate : nil },
                                         set: { if host.presents { shown.deleteCandidate = $0 } }),
-                          library: library) {
+                          library: library) { _ in
             onChanged()
             onClose()
         }
@@ -845,7 +845,9 @@ struct AddFilePicker: View {
 private struct DeleteGamePrompt: ViewModifier {
     @Binding var game: Game?
     let library: LibraryService
-    let onDeleted: () -> Void
+    /// Called with the deleted game's id, read before the delete: the game
+    /// itself is a deleted model by then.
+    let onDeleted: (UUID) -> Void
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
@@ -856,16 +858,18 @@ private struct DeleteGamePrompt: ViewModifier {
             titleVisibility: .visible, presenting: game
         ) { game in
             Button("Delete Game and Saves", role: .destructive) {
+                let id = game.id
                 try? library.deleteGame(game)
-                onDeleted()
+                onDeleted(id)
             }
             .accessibilityIdentifier("deleteGameAndSavesAction")
             let files = deletable(for: game)
             if !files.isEmpty {
                 Button("Also Delete \(files.map(\.filename).joined(separator: ", "))", role: .destructive) {
+                    let id = game.id
                     try? library.deleteGame(game)
                     for file in files { try? library.deleteWAD(file) }
-                    onDeleted()
+                    onDeleted(id)
                 }
                 .accessibilityIdentifier("deleteGameAndFilesAction")
             }
@@ -880,7 +884,7 @@ private struct DeleteGamePrompt: ViewModifier {
 
 extension View {
     func deleteGamePrompt(game: Binding<Game?>, library: LibraryService,
-                          onDeleted: @escaping () -> Void) -> some View {
+                          onDeleted: @escaping (UUID) -> Void) -> some View {
         modifier(DeleteGamePrompt(game: game, library: library, onDeleted: onDeleted))
     }
 }
