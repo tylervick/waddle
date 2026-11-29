@@ -2504,6 +2504,33 @@ void M_Init(void)
         EpiDef.numitems--;
     }
 
+#ifdef WOOF_IOS
+    // Issue #576. The player opened a map set (SIGIL), and upstream's episode
+    // menu opens on the base game's first episode, with the map set's own
+    // entry appended last by its UMAPINFO: choosing the entry under the cursor
+    // starts the IWAD's E1M1 and nothing of what they opened. Open the menu on
+    // the first entry whose first map does not come from the IWAD instead.
+    // Only the cursor's resting place moves; the entries and what each starts
+    // are upstream's. With no such entry (a base game alone) lastOn stays ep1,
+    // and MN_ResetMenuTables() puts ep1 back before the next session, so this
+    // is decided again for every session. A commercial game without custom
+    // episodes never shows this menu.
+    if (gamemode != commercial || EpiCustom)
+    {
+        for (int i = 0; i < EpiDef.numitems; i++)
+        {
+            const int lump = W_CheckNumForName(
+                EpiCustom ? MapName(EpiMenuEpi[i], EpiMenuMap[i])
+                          : MapName(i + 1, 1));
+            if (lump >= 0 && !W_IsIWADLump(lump))
+            {
+                EpiDef.lastOn = i;
+                break;
+            }
+        }
+    }
+#endif
+
     MN_SetupResetMenu();
     M_InitExtendedHelp(); // init extended help screens // phares 3/30/98
 

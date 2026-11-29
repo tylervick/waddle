@@ -22,8 +22,10 @@ final class MenuStateAcrossSessionsTests: XCTestCase {
     /// and has no tile: `LegacySaveLoadTests` runs immediately before this
     /// class and installs exactly such a save for Freedoom Phase 1, which
     /// made `playFreedoom1` vanish for the two cases that tap it.
-    private func launchOnACleanShelf(_ environment: [String: String] = [:]) -> XCUIApplication {
+    private func launchOnACleanShelf(_ environment: [String: String] = [:],
+                                     arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchArguments += arguments
         app.provideFreedoom()
         app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
         app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "\(Int(autoquitSeconds))"
@@ -195,6 +197,170 @@ final class MenuStateAcrossSessionsTests: XCTestCase {
         // the pristine tables back.
         XCTAssertEqual(afterPhase1Again, afterPhase1Fresh,
                        "Phase 1 after two Phase 2 sessions inherited their menu edits")
+    }
+
+    // MARK: - Issue #576: where the episode menu opens
+
+    /// A map set that adds an episode through `UMAPINFO` (SIGIL is the one
+    /// players meet) gets its entry appended after the base game's four, and
+    /// upstream opens "Which Episode?" on the first of those: the entry under
+    /// the cursor starts the base game's E1M1, with nothing of the game the
+    /// player opened. `M_Init` (`Engine/woof/src/mn_menu.c`, `WOOF_IOS`) now
+    /// rests the cursor on the first entry whose first map does not come
+    /// from the IWAD.
+    ///
+    /// Session 1 plays a stand-in built here over Freedoom Phase 1 and must
+    /// open the menu on entry 5 of 5. Session 2, in the same launch, plays
+    /// Freedoom Phase 1 alone and must open it on entry 1 of 4: the choice is
+    /// made per session and must not carry over (`MN_ResetMenuTables`).
+    ///
+    /// The cursor is the `menu=` field of the debug HUD's input segment
+    /// (`WoofIOS_DebugInputState`: `itemOn` while a menu is up); `cm=` and
+    /// the item centres in `tgt=` come from `WoofIOS_DebugMenuState`.
+    @MainActor
+    func testEpisodeMenuOpensOnTheMapSetsOwnEpisode() throws {
+        // The stand-in is imported as a game of its own; do not leave it on
+        // the shelf for the classes that run after this one.
+        addTeardownBlock {
+            let cleanup = XCUIApplication()
+            cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+            cleanup.launch()
+            cleanup.terminate()
+        }
+        let app = launchOnACleanShelf([
+            "WADDLE_FORCE_TOUCH_OVERLAY": "1",
+            "WADDLE_TEST_LOOSE_FILE_NAME": "\(Self.episodeFiveName).wad",
+            "WADDLE_TEST_LOOSE_FILE": Self.episodeFivePWAD().base64EncodedString(),
+        ], arguments: ["-debugHUD", "YES"])
+        XCTAssertTrue(app.navigationBars["Waddle"].waitForExistence(timeout: 90),
+                      "launcher UI never appeared")
+        let ok = app.alerts.buttons["OK"]
+        if ok.waitForExistence(timeout: 3) { ok.tap() }
+
+        // The loose file is adopted after the first frame, so the tile takes
+        // a moment; it is paired with Freedoom Phase 1, the only doom1 base.
+        let mapSet = app.buttons["game-\(Self.episodeFiveName)"]
+        XCTAssertTrue(mapSet.waitForExistence(timeout: 60),
+                      "the stand-in map set never became a game on the shelf")
+
+        let added = try episodeMenu(app, tile: mapSet, name: "e1-map-set")
+        XCTAssertEqual(added.entries, 5,
+                       "the map set's episode should be a fifth entry after Freedoom's four: \(added.strip)")
+        XCTAssertEqual(added.cursor, 4,
+                       "the episode menu should open on the map set's own episode, the fifth entry: \(added.strip)")
+
+        let base = try episodeMenu(app, tile: app.buttons["playFreedoom1"], name: "e2-base-game-after")
+        XCTAssertEqual(base.entries, 4,
+                       "Freedoom Phase 1 alone has four episodes: \(base.strip)")
+        XCTAssertEqual(base.cursor, 0,
+                       "a base game played after the map set must open on its own first episode: \(base.strip)")
+    }
+
+    private static let episodeFiveName = "episode5"
+
+    /// A PWAD that adds a fifth episode the way SIGIL does: an `E5M1` map
+    /// marker and a `UMAPINFO` whose `E5M1` entry carries one `episode` line.
+    /// The map is the marker alone. Nothing here enters it: the test stops at
+    /// the episode menu, and the menu asks only which file the marker lump
+    /// comes from. Freedoom has no `M_EPI5` patch, so the entry is drawn from
+    /// its text.
+    static func episodeFivePWAD() -> Data {
+        let umapinfo = Data("""
+            MAP E5M1
+            {
+                levelname = "Stand-in"
+                episode = "M_EPI5", "Stand-in Episode", "s"
+            }
+
+            """.utf8)
+        let lumps: [(name: String, data: Data)] = [("E5M1", Data()), ("UMAPINFO", umapinfo)]
+
+        func le32(_ value: Int) -> Data {
+            withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) }
+        }
+        var body = Data()
+        var directory = Data()
+        for lump in lumps {
+            directory += le32(12 + body.count) + le32(lump.data.count)
+            directory += Data(lump.name.utf8) + Data(count: 8 - lump.name.utf8.count)
+            body += lump.data
+        }
+        return Data("PWAD".utf8) + le32(lumps.count) + le32(12 + body.count) + body + directory
+    }
+
+    /// Plays `tile`, opens New Game, and reads how many entries the episode
+    /// menu has and which one the cursor is on, then lets the session end and
+    /// requires a clean exit.
+    @MainActor
+    private func episodeMenu(_ app: XCUIApplication, tile: XCUIElement, name: String,
+                             file: StaticString = #filePath, line: UInt = #line) throws
+        -> (entries: Int, cursor: Int?, strip: String) {
+        XCTAssertTrue(tile.waitForExistence(timeout: 30), "\(name): tile missing", file: file, line: line)
+        let exitLabel = app.staticTexts["engineExitLabel"]
+        tile.tap()
+        XCTAssertTrue(exitLabel.waitForNonExistence(timeout: 15),
+                      "\(name): previous exit label never cleared", file: file, line: line)
+
+        let hud = app.staticTexts["sessionDebugHUD"]
+        XCTAssertTrue(hud.waitForExistence(timeout: 30), "\(name): debug HUD never appeared", file: file, line: line)
+        // The engine holds the overlay's pad once it is up; the menu button
+        // does nothing before that.
+        var strip = waitForStrip(hud, timeout: 30) { $0.contains(" virtual ") && Self.field("cm", in: $0) == "off" }
+        XCTAssertEqual(Self.field("cm", in: strip), "off", "\(name): the session never reached its title: \(strip)",
+                       file: file, line: line)
+
+        app.buttons["menuButton"].tap()
+        strip = waitForStrip(hud, timeout: 10) { Self.field("cm", in: $0) == "main" }
+        XCTAssertEqual(Self.field("cm", in: strip), "main", "\(name): the main menu never opened: \(strip)",
+                       file: file, line: line)
+        // The cursor rests on New Game; USE is the menu confirm button.
+        app.buttons["useButton"].tap()
+        // Item centres are set as the menu draws, so wait for them too.
+        strip = waitForStrip(hud, timeout: 10) {
+            Self.field("cm", in: $0) == "epi" && !(Self.field("tgt", in: $0) ?? "").isEmpty
+        }
+        attach(name: "\(name)-episodes")
+        let stripAttachment = XCTAttachment(string: strip)
+        stripAttachment.name = "\(name)-hud"
+        stripAttachment.lifetime = .keepAlways
+        add(stripAttachment)
+        // Stop here rather than report a cursor from some other menu.
+        guard Self.field("cm", in: strip) == "epi" else {
+            releaseAutoquit()
+            throw EpisodeMenuNeverOpened(strip: "\(name): \(strip)")
+        }
+        let entries = (Self.field("tgt", in: strip) ?? "").split(separator: "|").count
+        let cursor = Self.field("menu", in: strip).flatMap { Int($0) }
+
+        releaseAutoquit()
+        XCTAssertTrue(exitLabel.waitForExistence(timeout: 90),
+                      "\(name): engine never returned to the launcher", file: file, line: line)
+        XCTAssertEqual(exitLabel.label, "Engine exited: 0",
+                       "\(name): engine exit code was not 0", file: file, line: line)
+        return (entries, cursor, strip)
+    }
+
+    private struct EpisodeMenuNeverOpened: Error { let strip: String }
+
+    /// One `key=value` field of the debug HUD, whichever segment it is in.
+    /// Good for values without spaces, which is all this test reads.
+    static func field(_ key: String, in strip: String) -> String? {
+        for token in strip.split(whereSeparator: { $0 == " " || $0 == "\n" }) where token.hasPrefix("\(key)=") {
+            return String(token.dropFirst(key.count + 1))
+        }
+        return nil
+    }
+
+    @MainActor
+    private func waitForStrip(_ hud: XCUIElement, timeout: TimeInterval,
+                              until condition: (String) -> Bool) -> String {
+        let deadline = Date().addingTimeInterval(timeout)
+        var strip = labelIfPresent(hud) ?? ""
+        while !condition(strip) && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.25)
+            if let now = labelIfPresent(hud) { strip = now }
+        }
+        return strip
     }
 
     private func attach(name: String) {

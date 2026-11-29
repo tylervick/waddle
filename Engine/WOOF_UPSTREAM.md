@@ -883,6 +883,28 @@ only ever runs once):
   selections are counted as ` ws:<n>` in `WoofIOS_DebugTouchWrites()`; the
   latch and the counter reset at session start with the other touch state.
 
+- `src/mn_menu.c` (issue #576) -- where the episode menu opens. A map set
+  that adds an episode through `UMAPINFO` (SIGIL: `Episode = "M_EPI5",
+  "SIGIL", "S"`) has its entry appended after the IWAD's four by
+  `MN_AddEpisode`, and upstream opens "Which Episode?" on `ep1`, so the entry
+  under the cursor starts the base game's E1M1 and nothing of the game the
+  player opened. A `WOOF_IOS` block in `M_Init()`, after the
+  `gameversion < exe_ultimate` edit so it sees the final entry count, sets
+  `EpiDef.lastOn` to the first entry whose first map lump
+  (`W_CheckNumForName` of `MapName(EpiMenuEpi[i], EpiMenuMap[i])` under
+  `EpiCustom`, of `MapName(i + 1, 1)` otherwise) is not an IWAD lump
+  (`W_IsIWADLump`). Nothing else moves: the entries, their order and what
+  each starts are upstream's, and with no such entry `lastOn` stays `ep1`.
+  It also applies without `UMAPINFO`: a PWAD that replaces E3 in place opens
+  the menu on the third entry, one that replaces E1 opens it on the first as
+  before. It is the resting place for the session's first visit only;
+  after that upstream's own `lastOn` bookkeeping remembers where the player
+  left the cursor. `MN_ResetMenuTables()` puts the pristine `EpiDef` back
+  before the next session, so the choice is made again every session.
+  `MenuStateAcrossSessionsTests.testEpisodeMenuOpensOnTheMapSetsOwnEpisode`
+  is the check; it reads the cursor from the `menu=` field
+  `WoofIOS_DebugInputState` already had.
+
 Related (not upstream files): `Scripts/build-engine.sh` passes
 `-DCMAKE_FIND_ROOT_PATH="$OUT/$platform"` in addition to
 `-DCMAKE_PREFIX_PATH`. When `CMAKE_SYSTEM_NAME=iOS`, CMake restricts
