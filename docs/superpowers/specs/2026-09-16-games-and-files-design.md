@@ -181,10 +181,24 @@ bottom banner alongside today's duplicate/rejection lines:
 A new map set pairs with an installed IWAD of its family
 (`WADParser.gameFamily`: MAPxx → doom2, ExMy → doom1), preferring an
 imported IWAD over bundled Freedoom, and among several imported ones the
-most recently played. No match → unpaired. Pairing happens **once at import
-and is never revisited automatically**: importing doom2.wad later leaves
-Sunlust on Freedoom until the player changes its base. Silent re-pairing
-would move a game out from under its saves.
+most recently played. No match → unpaired.
+
+Pairing is revisited in one case only (owner's decision, 2026-11-29, issue
+#575; it replaces "once at import and never revisited"): when an IWAD of the
+player's own arrives, each map set of its family that **the app** had put on
+the app's Freedoom moves to the base import would choose for it now, and the
+import notice says so, naming the game and both bases: "SIGIL now uses The
+Ultimate DOOM instead of Freedoom Phase 1. Change its base on its page."
+Without this, which game the player got depended on the order they imported
+two files. The move is never silent, and it keeps the game's id, so its
+saves stay with it.
+
+A base the player chose on the game's page is never changed. Each game
+records who chose its base (`Game.basePairing`). A game from before that was
+recorded moves only if the player had no IWAD of their own in the family
+until this one: Freedoom was then the family's only base, so it cannot have
+been chosen over a real one. Nothing else re-pairs: a game on an imported
+base, a game of the other family and a base game stay as they are.
 
 ### 4.2 Naming
 
@@ -264,8 +278,8 @@ Hermetic unit tests, all under `WaddleTests`:
 
 - **Roles**: IWAD → base; PWAD+maps → map set; PWAD−maps and DEH → add-on.
 - **Pairing**: family match; imported-over-bundled; most-recent among
-  several; unknown family and no installed base → unpaired; never revisited
-  on later import.
+  several; unknown family and no installed base → unpaired; revisited on a
+  later import only for a game the app put on Freedoom (§4.1).
 - **Migration**: one Game per IWAD row with the old id; `hasMaps` filled
   from present files; missing files tolerated; flag makes it run once;
   no-op on fresh store.
@@ -288,7 +302,8 @@ see `docs/learnings/ui-tests-pin-user-facing-strings.md`.
 
 ## 7. Out of scope
 
-- Automatic re-pairing when a better base is imported.
+- Automatic re-pairing when a better base is imported, other than off the
+  app's Freedoom (§4.1).
 - Guessing which family a map-less add-on belongs to.
 - Any change inside the engine session.
 - Per-game control *feel* (still deferred from the 2026-07-23 spec).

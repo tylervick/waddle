@@ -41,6 +41,22 @@ final class ImportNotices {
         if !outcome.games.isEmpty {
             parts.append("Added \(outcome.games.joined(separator: ", "))")
         }
+        // Straight after the game that caused it, one sentence per pair of
+        // bases, in the order the games moved.
+        var movedPairs: [[BaseSwitch]] = []
+        for moved in outcome.switched {
+            if let index = movedPairs.firstIndex(where: { $0[0].from == moved.from && $0[0].to == moved.to }) {
+                movedPairs[index].append(moved)
+            } else {
+                movedPairs.append([moved])
+            }
+        }
+        for group in movedPairs {
+            let names = group.map(\.game).joined(separator: ", ")
+            parts.append(group.count == 1
+                ? "\(names) now uses \(group[0].to) instead of \(group[0].from). Change its base on its page."
+                : "\(names) now use \(group[0].to) instead of \(group[0].from). Change their bases on their pages.")
+        }
         if !outcome.addOns.isEmpty {
             let names = outcome.addOns.joined(separator: ", ")
             parts.append(outcome.addOns.count == 1

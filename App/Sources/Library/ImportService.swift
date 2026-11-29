@@ -1,5 +1,13 @@
 import Foundation
 
+/// A game whose base an import changed: `game` went from the base named
+/// `from` to the one named `to`.
+struct BaseSwitch: Equatable {
+    let game: String
+    let from: String
+    let to: String
+}
+
 struct ImportOutcome: Equatable {
     var imported: [String] = []
     var duplicates: [String] = []
@@ -12,6 +20,10 @@ struct ImportOutcome: Equatable {
     /// Names registered as a map set with no base of its family yet. Subset
     /// of `imported`.
     var unpaired: [String] = []
+    /// Games an imported IWAD took off the app's Freedoom
+    /// (`LibraryService.switchMapSetsOffFreedoom`, issue #575). Not a subset
+    /// of `imported`: these games were in the library already.
+    var switched: [BaseSwitch] = []
     /// Lines for rejections the player can act on, each naming its file and
     /// saying why: "Import failed for big.zip: This zip unpacks to more than
     /// 1 GB, the import limit." Every one also has its entry in `rejected`.
@@ -40,6 +52,7 @@ struct ImportOutcome: Equatable {
         games += other.games
         addOns += other.addOns
         unpaired += other.unpaired
+        switched += other.switched
         explained += other.explained
         for (name, reason) in other.rejected {
             var candidate = name
@@ -563,7 +576,7 @@ final class ImportService {
             do {
                 let stored = try await copyIntoStore(url: url, name: name, sha1: sha1,
                                                      reserved: library.claimedStoreFilenames(excluding: existing))
-                try library.repairFilename(of: existing, to: stored.filename, hasMaps: hasMaps)
+                outcome.switched += try library.repairFilename(of: existing, to: stored.filename, hasMaps: hasMaps)
                 let displayName = (stored.filename as NSString).deletingPathExtension
                 outcome.imported.append(displayName)
                 // A restored map set never got a tile if it arrived with no
@@ -581,7 +594,8 @@ final class ImportService {
             let stored = try await copyIntoStore(url: url, name: name, sha1: sha1,
                                                  reserved: library.claimedStoreFilenames())
             let wad = try library.registerImported(filename: stored.filename, sha1: stored.sha1,
-                                                    kind: kind, family: family, hasMaps: hasMaps)
+                                                    kind: kind, family: family, hasMaps: hasMaps,
+                                                    switched: &outcome.switched)
             let displayName = (stored.filename as NSString).deletingPathExtension
             outcome.imported.append(displayName)
             categorize(wad, as: displayName, into: &outcome)

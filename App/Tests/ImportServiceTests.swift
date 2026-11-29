@@ -77,6 +77,38 @@ final class ImportServiceTests: XCTestCase {
         XCTAssertEqual(try library.allWADs().count, 1)
     }
 
+    // MARK: a real IWAD imported after a map set (#575)
+
+    /// The report's order: a doom1 map set with only the app's Freedoom on
+    /// the shelf, then the player's own doom1 IWAD. Stand-in files.
+    func testAnIWADImportedAfterAMapSetTakesItOffFreedoomAndTheNoticeSaysSo() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(at: [try write("sigil.wad", makeWAD(magic: "PWAD", lumps: ["E5M1"]))],
+                                       from: .picker)
+        let game = try XCTUnwrap(try library.games().first { $0.name == "sigil" })
+        let freedoom1 = try XCTUnwrap(try library.allWADs().first { $0.filename == "freedoom1.wad" })
+        XCTAssertEqual(game.baseID, freedoom1.id)
+
+        let outcome = await importer.importFiles(
+            at: [try write("mydoom.wad", makeWAD(magic: "IWAD", lumps: ["E1M1"]))], from: .picker)
+        let doom = try XCTUnwrap(try library.allWADs().first { $0.filename == "mydoom.wad" })
+        XCTAssertEqual(game.baseID, doom.id)
+        XCTAssertEqual(outcome.switched, [BaseSwitch(game: "sigil", from: "Freedoom Phase 1", to: "mydoom")])
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added mydoom · sigil now uses mydoom instead of Freedoom Phase 1. Change its base on its page.")
+    }
+
+    /// The other order gives the same game, and has nothing to announce.
+    func testAMapSetImportedAfterItsIWADMovesNothing() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(at: [try write("mydoom.wad", makeWAD(magic: "IWAD", lumps: ["E1M1"]))],
+                                       from: .picker)
+        let outcome = await importer.importFiles(
+            at: [try write("sigil.wad", makeWAD(magic: "PWAD", lumps: ["E5M1"]))], from: .picker)
+        XCTAssertEqual(outcome.switched, [])
+        XCTAssertEqual(ImportNotices.summary(of: outcome), "Added sigil")
+    }
+
     func testImportCategorizesGamesAddOnsAndUnpaired() async throws {
         try library.seedBundledContentIfNeeded()
         let mapSet = try write("sunlust.wad", makeWAD(magic: "PWAD", lumps: ["MAP01", "THINGS"]))   // doom2 family

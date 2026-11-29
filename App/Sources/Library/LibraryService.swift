@@ -652,6 +652,17 @@ final class LibraryService {
     @discardableResult
     func registerImported(filename: String, sha1: String, kind: String,
                           family: String, hasMaps: Bool = false) throws -> WADFile {
+        var switched: [BaseSwitch] = []
+        return try registerImported(filename: filename, sha1: sha1, kind: kind, family: family,
+                                    hasMaps: hasMaps, switched: &switched)
+    }
+
+    /// As above, and adds to `switched` each game the new file took off the
+    /// app's Freedoom (`switchMapSetsOffFreedoom`), for the import notice.
+    @discardableResult
+    func registerImported(filename: String, sha1: String, kind: String,
+                          family: String, hasMaps: Bool = false,
+                          switched: inout [BaseSwitch]) throws -> WADFile {
         // Content-derived title first, filename only as a fallback: a
         // recognized commercial IWAD is titled by what it *is*, so renaming
         // doom2.wad before importing it cannot change what the shelf calls it.
@@ -663,11 +674,13 @@ final class LibraryService {
                           kindRaw: kind, sha1: sha1, gameFamilyRaw: family, hasMaps: hasMaps)
         context.insert(wad)
         // An IWAD is a game the moment it arrives (spec §2.1). A map set is a
-        // game the moment it arrives too (spec §3.5, §4.1), paired once; an
+        // game the moment it arrives too (spec §3.5, §4.1), paired on arrival; an
         // add-on never is.
         switch wad.role {
         case .base:
             context.insert(Game.baseGame(for: wad))
+            try context.save()
+            switched += try switchMapSetsOffFreedoom(nowThatThereIs: wad)
         case .mapSet:
             try adoptMapSet(wad)
         case .addOn:
@@ -682,7 +695,12 @@ final class LibraryService {
     /// re-import restored the content under a new store filename — and
     /// records what the re-parsed file carries, since the row may predate
     /// `hasMaps` or have been migrated while the file was missing.
-    func repairFilename(of wad: WADFile, to filename: String, hasMaps: Bool) throws {
+    ///
+    /// Returns the games the restored file took off the app's Freedoom
+    /// (`switchMapSetsOffFreedoom`): a base that has its file again is a
+    /// base that has arrived.
+    @discardableResult
+    func repairFilename(of wad: WADFile, to filename: String, hasMaps: Bool) throws -> [BaseSwitch] {
         wad.filename = filename
         // The restored bytes now live in the store, so the row is imported
         // even if it was bundled (issue #503); left bundled, `fileURL` would
@@ -690,6 +708,7 @@ final class LibraryService {
         wad.isBundled = false
         wad.hasMaps = hasMaps
         try context.save()
+        return try switchMapSetsOffFreedoom(nowThatThereIs: wad)
     }
 
     /// Persists in-place mutations made directly to fetched/created model
@@ -711,22 +730,71 @@ final class LibraryService {
 
     /// The IWAD a new map set of `family` pairs with — see `Pairing.chooseBase`.
     func pairBase(forFamily family: GameFamily) throws -> WADFile? {
-        let candidates = try baseGames().map { iwad in
+        Pairing.chooseBase(forFamily: family, among: try pairingCandidates())
+    }
+
+    /// Every installed IWAD as `Pairing` sees it.
+    private func pairingCandidates() throws -> [Pairing.Candidate] {
+        try baseGames().map { iwad in
             Pairing.Candidate(file: iwad, lastPlayed: try game(id: iwad.id)?.lastPlayed,
                               fileIsPresent: fileStatus(for: iwad) != .missing,
                               cameWithTheApp: cameWithTheApp(iwad))
         }
-        return Pairing.chooseBase(forFamily: family, among: candidates)
     }
 
-    /// Turns a map-set file into its own game, paired once (spec §3.5, §4.1).
+    /// Moves map sets off the app's Freedoom now that `arrived`, an IWAD of
+    /// the player's own, is here (spec §4.1; issue #575, the owner's decision
+    /// of 2026-11-29), and returns what moved so the import notice can say so.
+    ///
+    /// A game moves when all of these hold: it is not a base game; its base
+    /// is the app's Freedoom, of the family of `arrived`; its map set is of
+    /// that family; and `Pairing.switchesOffFreedoom` allows it, which is
+    /// where a base the player chose by hand is kept. The new base is the one
+    /// import would pick for the map set today (`Pairing.chooseBase`), which
+    /// is `arrived` unless the player has several IWADs of the family.
+    ///
+    /// The game keeps its id, so its saves stay with it. A save made on a
+    /// map the map set supplies loads under the new base as before: the
+    /// engine's check (`G_Signature`) reads that map's own lumps.
+    func switchMapSetsOffFreedoom(nowThatThereIs arrived: WADFile) throws -> [BaseSwitch] {
+        let family = arrived.gameFamily
+        guard arrived.role == .base, family != .unknown else { return [] }
+        let candidates = try pairingCandidates()
+        func candidate(_ id: UUID?) -> Pairing.Candidate? { candidates.first { $0.file.id == id } }
+        guard let arrivedCandidate = candidate(arrived.id),
+              arrivedCandidate.isThePlayersOwn, arrivedCandidate.fileIsPresent,
+              let newBase = Pairing.chooseBase(forFamily: family, among: candidates),
+              candidate(newBase.id)?.isThePlayersOwn == true
+        else { return [] }
+        let playerHadOwnBase = candidates.contains {
+            $0.file.id != arrived.id && $0.file.gameFamily == family && $0.isThePlayersOwn && $0.fileIsPresent
+        }
+        var switched: [BaseSwitch] = []
+        for game in try games() where !game.isBaseGame {
+            guard let oldBase = candidate(game.baseID), !oldBase.isThePlayersOwn,
+                  oldBase.file.gameFamily == family,
+                  Pairing.switchesOffFreedoom(pairing: game.basePairing,
+                                              playerHadOwnBaseOfFamily: playerHadOwnBase)
+            else { continue }
+            let mapSet = try game.fileIDs.lazy.compactMap { try self.wad(id: $0) }.first { $0.role == .mapSet }
+            guard let mapSet, mapSet.gameFamily == family else { continue }
+            game.baseID = newBase.id
+            game.basePairing = .app
+            switched.append(BaseSwitch(game: game.name, from: oldBase.file.displayName, to: newBase.displayName))
+        }
+        try context.save()
+        return switched
+    }
+
+    /// Turns a map-set file into its own game, paired on arrival (spec §3.5, §4.1).
     /// The one construction shared by every site that adopts a map set: fresh
     /// import (`registerImported`), the one-time sweep (`adoptOrphanMapSets`),
     /// and `ImportService` restoring a row whose backing file had vanished.
     @discardableResult
     func adoptMapSet(_ wad: WADFile) throws -> Game {
         let base = try pairBase(forFamily: wad.gameFamily)
-        let game = Game(name: wad.displayName, baseID: base?.id, fileIDs: [wad.id])
+        let game = Game(name: wad.displayName, baseID: base?.id, fileIDs: [wad.id],
+                        basePairing: base == nil ? nil : .app)
         context.insert(game)
         try context.save()
         return game
@@ -792,6 +860,8 @@ final class LibraryService {
     func setBase(_ game: Game, baseID: UUID?) throws {
         guard !game.isBaseGame else { throw LibraryError.baseGameIsLocked }
         game.baseID = baseID
+        // The player's choice from here on, so no later import changes it.
+        game.basePairing = .player
         try context.save()
     }
 
@@ -815,14 +885,19 @@ final class LibraryService {
     func duplicate(_ game: Game, applying edit: GameEdit? = nil) throws -> Game {
         var baseID = game.baseID
         var fileIDs = game.fileIDs
+        // The copy's base is as much the app's or the player's choice as the
+        // original's, unless this copy is how the player chose another.
+        var pairing = game.basePairing
         switch edit {
-        case .base(let id)?: baseID = id
+        case .base(let id)?:
+            baseID = id
+            pairing = .player
         case .files(let ids)?: fileIDs = ids
         case nil: break
         }
         let copy = Game(name: GamePage.duplicateName(for: game.name), baseID: baseID,
                         fileIDs: fileIDs, complevel: game.complevel,
-                        schemeOverrideRaw: game.schemeOverrideRaw)
+                        schemeOverrideRaw: game.schemeOverrideRaw, basePairing: pairing)
         context.insert(copy)
         try context.save()
         return copy

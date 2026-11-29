@@ -38,6 +38,41 @@ final class ImportNoticesTests: XCTestCase {
         XCTAssertEqual(ImportNotices.summary(of: outcome), "2 failed")
     }
 
+    // MARK: games an import took off Freedoom (#575)
+
+    func testAGameMovedToTheImportedBaseIsNamedWithBothBases() {
+        var outcome = ImportOutcome()
+        outcome.imported = ["DOOM"]
+        outcome.games = ["DOOM"]
+        outcome.switched = [BaseSwitch(game: "SIGIL", from: "Freedoom Phase 1", to: "The Ultimate DOOM")]
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added DOOM · SIGIL now uses The Ultimate DOOM instead of Freedoom Phase 1. Change its base on its page.")
+    }
+
+    func testSeveralMovedGamesShareASentence() {
+        var outcome = ImportOutcome()
+        outcome.imported = ["DOOM"]
+        outcome.games = ["DOOM"]
+        outcome.switched = [BaseSwitch(game: "SIGIL", from: "Freedoom Phase 1", to: "The Ultimate DOOM"),
+                            BaseSwitch(game: "SIGIL II", from: "Freedoom Phase 1", to: "The Ultimate DOOM")]
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added DOOM · SIGIL, SIGIL II now use The Ultimate DOOM instead of Freedoom Phase 1. "
+            + "Change their bases on their pages.")
+    }
+
+    /// Two IWADs in one batch, each taking its own family's games.
+    func testGamesMovedToDifferentBasesGetASentenceEach() {
+        var outcome = ImportOutcome()
+        outcome.imported = ["DOOM", "DOOM2"]
+        outcome.games = ["DOOM", "DOOM2"]
+        outcome.switched = [BaseSwitch(game: "SIGIL", from: "Freedoom Phase 1", to: "The Ultimate DOOM"),
+                            BaseSwitch(game: "Sunlust", from: "Freedoom Phase 2", to: "DOOM II")]
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added DOOM, DOOM2 · SIGIL now uses The Ultimate DOOM instead of Freedoom Phase 1. "
+            + "Change its base on its page. · Sunlust now uses DOOM II instead of Freedoom Phase 2. "
+            + "Change its base on its page.")
+    }
+
     // MARK: rejections that say why (#516)
 
     /// A zip refused by an import limit says why, as a failed link download
