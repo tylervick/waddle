@@ -838,6 +838,28 @@ final class GetFreedoomTests: XCTestCase {
                       "the game plays from the saves it had")
     }
 
+    /// What the shelf draws for a released game (its "Needs download"
+    /// badge, its art) is read from the files, and has to be read again
+    /// when the tile's download lands: the library's `filesRevision` moves,
+    /// and `.libraryDidChange` is posted, which is what the shelf and the
+    /// game's page reload on. Before #505's second review the shelf reloaded
+    /// and its tiles did not, and a tile kept its badge through a session.
+    func testTheDownloadLandingTellsTheShelfToReadTheFilesAgain() async throws {
+        try hideThenRelease([])
+        let phase1 = try XCTUnwrap(try library.games().first { $0.name == "Freedoom Phase 1" })
+        XCTAssertTrue(library.needsFreedoomDownload(phase1))
+        let before = library.filesRevision
+        let posted = expectation(forNotification: .libraryDidChange, object: nil)
+
+        let zip = try freedoomLikeZip()
+        serve(zip)
+        await get(getFreedoom(sha256: Self.sha256(zip)))
+
+        await fulfillment(of: [posted], timeout: 5)
+        XCTAssertNotEqual(library.filesRevision, before, "the tile's art would not be read again")
+        XCTAssertFalse(library.needsFreedoomDownload(phase1))
+    }
+
     /// Only the tile's Get asks for Freedoom. The same zip from **From a
     /// Link…** restores the rows and leaves the player's hiding alone, as
     /// any import of a file they already had does; Hidden Games brings

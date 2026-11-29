@@ -74,6 +74,8 @@ struct WaddleApp: App {
             #endif
 
             let library = LibraryService(context: context, store: store)
+            // After the reset above, which removes the folder it watches.
+            library.startWatchingStore()
             let importer = ImportService(library: library, store: store)
             // Before the migration and the seeder, which fill the library on
             // every launch: asked after them, a new install would look like
@@ -112,6 +114,18 @@ struct WaddleApp: App {
                 // launch; a later launch with the seam above restores them.
                 if ProcessInfo.processInfo.environment["WADDLE_TEST_FREEDOOM_FILES_MISSING"] == "1" {
                     try? library.removeFreedoomFilesForTest()
+                    // ...and gets them back this many seconds later, while
+                    // the shelf is up, as a download that lands does.
+                    if let seconds = ProcessInfo.processInfo
+                        .environment["WADDLE_TEST_FREEDOOM_FILES_RETURN_AFTER"].flatMap(TimeInterval.init) {
+                        library.returnFreedoomFilesForTest(from: URL(fileURLWithPath: testFreedoom),
+                                                           after: seconds)
+                    }
+                }
+                // Test-only seam: a game that loads a file the library does
+                // not have, to reach the "a file is missing" alert.
+                if ProcessInfo.processInfo.environment["WADDLE_TEST_BROKEN_GAME"] == "1" {
+                    try? library.addBrokenGameForTest()
                 }
             } else {
                 try library.seedBundledContentIfNeeded()
@@ -226,6 +240,9 @@ struct WaddleApp: App {
                         // Launch is covered by .task above; this catches files dropped
                         // into Documents via the Files app while we were backgrounded.
                         guard oldPhase == .background, newPhase == .active else { return }
+                        // And files removed or put back in the store there,
+                        // which no event reported while the app was suspended.
+                        library.storeMayHaveChangedOnDisk()
                         Task { await runAdoption() }
                     }
                     .onOpenURL { url in

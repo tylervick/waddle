@@ -205,6 +205,75 @@ final class PlayTabTests: XCTestCase {
         XCTAssertTrue(phase1.exists && phase2.exists, "a game left the shelf")
     }
 
+    /// What the shelf draws follows the files when they arrive, with nobody
+    /// touching it: the "Needs download" badges go, the labels stop saying
+    /// it, and the Get Freedoom tile leaves. After a real download the tile
+    /// kept its badge (and blank art) through a whole session, although its
+    /// label was right and the game played (#505's second review); the test
+    /// before this one runs offline, so its files never arrive, and could
+    /// not see that. Here they come back by themselves a few seconds after
+    /// launch (`WADDLE_TEST_FREEDOOM_FILES_RETURN_AFTER`), through the store
+    /// and the rows as a download's import does, with no network.
+    @MainActor
+    func testTheNeedsDownloadBadgeGoesWhenTheFilesArrive() {
+        let app = XCUIApplication()
+        app.provideFreedoom()
+        app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+        app.launchEnvironment["WADDLE_TEST_FREEDOOM_FILES_MISSING"] = "1"
+        app.launchEnvironment["WADDLE_TEST_FREEDOOM_FILES_RETURN_AFTER"] = "12"
+        app.launch()
+
+        let phase1 = app.buttons["playFreedoom1"]
+        XCTAssertTrue(phase1.waitForExistence(timeout: 10))
+        let badges = app.descendants(matching: .any).matching(identifier: "needsDownloadBadge")
+        XCTAssertEqual(badges.count, 2, "precondition: both games are drawn as needing the download")
+        XCTAssertTrue(phase1.label.contains("needs a download"), "precondition; label = '\(phase1.label)'")
+        XCTAssertTrue(app.buttons["getFreedoomButton"].exists, "precondition: the Get Freedoom tile is offered")
+
+        XCTAssertTrue(badges.firstMatch.waitForNonExistence(timeout: 30),
+                      "the files came back and a tile still draws \"Needs download\"")
+        XCTAssertEqual(badges.count, 0)
+        XCTAssertFalse(app.staticTexts["Needs download · 24.1 MB"].exists)
+        XCTAssertFalse(phase1.label.contains("needs a download"), "label = '\(phase1.label)'")
+        XCTAssertTrue(app.buttons["getFreedoomButton"].waitForNonExistence(timeout: 5),
+                      "Freedoom is here and the tile still offers it")
+    }
+
+    /// Play on a game's page, when a file of the game is missing, says so
+    /// on the page. The alert used to hang on the shelf alone, which does
+    /// not show it from under a pushed page: Play did nothing visible, and
+    /// the alert then appeared when the player went back, detached from the
+    /// tap (#505's second review; it predates that pull request).
+    @MainActor
+    func testPlayOnAGamesPageSaysAFileIsMissingOnThePage() {
+        let app = XCUIApplication()
+        app.provideFreedoom()
+        app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+        app.launchEnvironment["WADDLE_TEST_BROKEN_GAME"] = "1"
+        app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "3"
+        app.launch()
+
+        XCTAssertTrue(app.buttons["game-Broken"].waitForExistence(timeout: 10), "the seam's game is not on the shelf")
+        openGamePage(app, tile: "game-Broken")
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5), "the game's page has no Play button")
+        play.tap()
+
+        let missing = app.alerts.staticTexts["A file in this game is missing from the library."]
+        XCTAssertTrue(missing.waitForExistence(timeout: 5), "Play on the page said nothing")
+        XCTAssertTrue(app.buttons["playButton"].exists, "the alert came up somewhere other than the page")
+        XCTAssertFalse(app.alerts["Get Freedoom?"].exists, "a file no download brings back offered the download")
+        app.alerts.buttons["OK"].firstMatch.tap()
+        XCTAssertTrue(missing.waitForNonExistence(timeout: 5))
+
+        returnToShelf(app)
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "the alert came up again on the shelf")
+        // The exit label shows for a launch that could not start, too: what
+        // must not be there is a session's clean exit.
+        XCTAssertNotEqual(labelIfPresent(app.staticTexts["engineExitLabel"]), "Engine exited: 0",
+                          "a session ran for a game with a missing file")
+    }
+
     @MainActor
     func testAddFromALinkRefusesAPlainHTTPLink() {
         let app = XCUIApplication()

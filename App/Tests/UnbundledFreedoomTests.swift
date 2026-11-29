@@ -327,6 +327,83 @@ final class UnbundledFreedoomTests: XCTestCase {
                        "Freedoom Phase 1 needs Freedoom, which is not on this device. It is a free 24.1 MB download, and your saves are kept.")
     }
 
+    // MARK: What is drawn follows the files (#505's second review)
+
+    /// The shelf and a game's page hand their tiles and art what they drew
+    /// from the files, and reload it when `.libraryDidChange` is posted,
+    /// with `filesRevision` as the "read the files again" input. So the
+    /// number has to move whenever a file behind a row arrives or goes:
+    /// when the download's import repairs a row, when a file is imported,
+    /// when one is deleted. (The tile kept "Needs download" after the
+    /// download landed because nothing told it the files had changed.)
+    func testTheFilesRevisionMovesWhenAFileArrivesOrGoes() throws {
+        let phase1 = try addFreedoom("freedoom1.wad")
+        let game = try game(of: phase1)
+        try FileManager.default.removeItem(at: library.fileURL(for: phase1))
+        XCTAssertTrue(library.needsFreedoomDownload(game))
+
+        var seen = library.filesRevision
+        func moved(_ what: String, file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertNotEqual(library.filesRevision, seen, what, file: file, line: line)
+            seen = library.filesRevision
+        }
+
+        // The download's import repairs the row (`ImportService` restores a
+        // row whose file had gone through `repairFilename`).
+        try makeWAD(magic: "IWAD", lumps: ["E1M1"]).write(to: store.url(forFilename: "freedoom1.wad"))
+        try library.repairFilename(of: phase1, to: "freedoom1.wad", hasMaps: true)
+        moved("a file that came back moved nothing: the tile would keep its badge")
+        XCTAssertFalse(library.needsFreedoomDownload(game))
+
+        let phase2 = try addFreedoom("freedoom2.wad")
+        moved("a new file moved nothing")
+
+        try library.deleteWAD(phase2)
+        moved("a deleted file moved nothing")
+
+        _ = library.needsFreedoomDownload(game)
+        _ = library.fileStatus(for: phase1)
+        XCTAssertEqual(library.filesRevision, seen, "asking moves nothing")
+    }
+
+    /// The reverse direction, from outside the app: a file removed in the
+    /// Files app while Waddle runs. The store's folder is watched, so
+    /// `filesRevision` moves and `.libraryDidChange` is posted, with nobody
+    /// in the app having done anything.
+    func testAFileRemovedOutsideTheAppIsNoticedWhileItRuns() async throws {
+        let phase1 = try addFreedoom("freedoom1.wad")
+        let game = try game(of: phase1)
+        library.startWatchingStore()
+        let before = library.filesRevision
+        let posted = expectation(forNotification: .libraryDidChange, object: nil)
+        XCTAssertFalse(library.needsFreedoomDownload(game))
+
+        try FileManager.default.removeItem(at: library.fileURL(for: phase1))   // not through the library
+
+        await fulfillment(of: [posted], timeout: 10)
+        XCTAssertNotEqual(library.filesRevision, before, "the watch saw the change but moved nothing")
+        XCTAssertTrue(library.needsFreedoomDownload(game), "the tile now needs the download")
+
+        // And put back, as the Files app's undo, or a restore, would.
+        let again = library.filesRevision
+        let postedAgain = expectation(forNotification: .libraryDidChange, object: nil)
+        try makeWAD(magic: "IWAD", lumps: ["E1M1"]).write(to: library.fileURL(for: phase1))
+        await fulfillment(of: [postedAgain], timeout: 10)
+        XCTAssertNotEqual(library.filesRevision, again)
+        XCTAssertFalse(library.needsFreedoomDownload(game))
+    }
+
+    /// A change made while the app was suspended raises no event; the app
+    /// says so itself when it returns to the foreground.
+    func testComingBackToTheForegroundRechecksTheFiles() async throws {
+        let before = library.filesRevision
+        let posted = expectation(forNotification: .libraryDidChange, object: nil)
+        library.storeMayHaveChangedOnDisk()
+        library.storeMayHaveChangedOnDisk()   // a burst is one change
+        await fulfillment(of: [posted], timeout: 10)
+        XCTAssertEqual(library.filesRevision, before + 1)
+    }
+
     // MARK: Usage buckets
 
     /// A downloaded Freedoom's sessions count as Freedoom's, under whatever

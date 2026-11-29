@@ -40,6 +40,14 @@ struct ShelfView: View {
     /// Whether the grid leads with the Get Freedoom tile:
     /// `LibraryService.offersFreedoom()`, read on every refresh.
     @State private var offersFreedoom = false
+    /// The games on the shelf that are waiting on the Get Freedoom download
+    /// (`LibraryService.needsFreedoomDownload`), and the library's
+    /// `filesRevision`, both as of the last `refresh()`. What a tile and the
+    /// hero draw from the files comes from these, set together with `items`,
+    /// so it follows a download that lands or a file that goes, and no tile
+    /// is ever redrawn for a game the shelf no longer holds.
+    @State private var needsDownload: Set<UUID> = []
+    @State private var filesRevision = 0
     /// True while a drag is over the shelf, for `ShelfDropHighlight`.
     @State private var dropTargeted = false
     /// The item whose tap opened the Continue / New Game / Details sheet.
@@ -236,6 +244,7 @@ struct ShelfView: View {
                 .environment(\.panelHost, panelModel.columnHost)
                 .onDisappear { if pageGame == nil { panelModel.pageClosed(game) } }
                 .modifier(freedoomOfferAlert(whilePagePushed: true))
+                .modifier(engineErrorAlert(whilePagePushed: true))
         }
         // .overlay, not .safeAreaInset -- a conditionally-empty safeAreaInset
         // directly above a ScrollView/LazyVGrid crashed SwiftUI's layout engine
@@ -384,14 +393,7 @@ struct ShelfView: View {
             if !busy { showLinkImport = false }
         }
         .modifier(freedoomOfferAlert(whilePagePushed: false))
-        .alert(errorAlert?.title ?? "", isPresented: Binding(
-            get: { errorAlert != nil }, set: { if !$0 { dismissErrorAlert() } }
-        ), presenting: errorAlert) { _ in
-            Button("OK") { dismissErrorAlert() }
-        } message: { alert in
-            Text([alert.engineMessage, alert.hint].compactMap { $0 }
-                .joined(separator: "\n\n"))
-        }
+        .modifier(engineErrorAlert(whilePagePushed: false))
         .onAppear {
             refresh()
             #if DEBUG || WADDLE_PROFILE_HARNESS
@@ -958,7 +960,7 @@ struct ShelfView: View {
     private func heroArt(_ game: Game, height: CGFloat) -> some View {
         TitleArtView(game: game, library: library,
                      aspectRatio: Theme.heroAspectRatio,
-                     height: height)
+                     height: height, filesRevision: filesRevision)
             .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
     }
 
@@ -1072,7 +1074,8 @@ struct ShelfView: View {
             case .openPage: openDetails(game)
             }
         } label: {
-            PlayableTileView(game: game, library: library, aspectRatio: tileAspectRatio)
+            PlayableTileView(game: game, library: library, aspectRatio: tileAspectRatio,
+                             needsDownload: needsDownload.contains(game.id), filesRevision: filesRevision)
                 // The tile whose page is open beside the library wears the
                 // accent, so the panel reads as belonging to something.
                 .overlay {
@@ -1090,7 +1093,7 @@ struct ShelfView: View {
         // already owns this tile's identifier and traits, and making the tile
         // its own accessibility element would split the two apart.
         .accessibilityLabel(TileAccessibility.label(
-            for: game, needsFreedoomDownload: library.needsFreedoomDownload(game)))
+            for: game, needsFreedoomDownload: needsDownload.contains(game.id)))
         .contextMenu { contextMenuItems(for: game) }
         .background { actionAnchorReporter(for: game) }
     }
@@ -1225,6 +1228,19 @@ struct ShelfView: View {
         ), onGet: getFreedoomForGame)
     }
 
+    /// The alert for a session that failed or could not start, hung in the
+    /// same two places as the offer above and for the same reason: from
+    /// under a pushed page it did not come up until the player went back to
+    /// the shelf, so Play on the page of a game with a missing file did
+    /// nothing visible, and the alert then appeared detached from the tap
+    /// (#505's second review; it had always hung on the shelf alone).
+    private func engineErrorAlert(whilePagePushed: Bool) -> EngineErrorAlertModifier {
+        EngineErrorAlertModifier(alert: Binding(
+            get: { (pageGame != nil) == whilePagePushed ? errorAlert : nil },
+            set: { if $0 == nil, (pageGame != nil) == whilePagePushed { dismissErrorAlert() } }
+        ), onDismiss: dismissErrorAlert)
+    }
+
     static func freedoomOfferMessage(for game: Game) -> String {
         "\(game.name) needs Freedoom, which is not on this device. It is a free \(FreedoomRelease.sizeText) download, and your saves are kept."
     }
@@ -1301,6 +1317,8 @@ struct ShelfView: View {
     private func refresh() {
         let all = (try? library.shelfGames()) ?? []
         items = Shelf.ordered(all)
+        needsDownload = Set(all.filter(library.needsFreedoomDownload).map(\.id))
+        filesRevision = library.filesRevision
         // A library that cannot be read offers nothing rather than a second
         // copy of what may well be there.
         offersFreedoom = (try? library.offersFreedoom()) ?? false
@@ -1532,6 +1550,24 @@ private struct FreedoomOfferAlert: ViewModifier {
             Button("Cancel", role: .cancel) {}
         } message: { game in
             Text(ShelfView.freedoomOfferMessage(for: game))
+        }
+    }
+}
+
+/// The alert `EngineErrorAlert` describes: its title, the engine's message
+/// and the hint under it, and OK.
+private struct EngineErrorAlertModifier: ViewModifier {
+    @Binding var alert: EngineErrorAlert?
+    let onDismiss: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert(alert?.title ?? "", isPresented: Binding(
+            get: { alert != nil }, set: { if !$0 { alert = nil } }
+        ), presenting: alert) { _ in
+            Button("OK") { onDismiss() }
+        } message: { alert in
+            Text([alert.engineMessage, alert.hint].compactMap { $0 }
+                .joined(separator: "\n\n"))
         }
     }
 }

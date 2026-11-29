@@ -40,6 +40,78 @@ final class LibraryService {
     private let context: ModelContext
     private let store: WADStore
 
+    /// Moves whenever a file behind some row may have arrived or gone.
+    ///
+    /// Whether a row's file is there is not in the model: it is a question
+    /// asked of the file system (`fileStatus`), which SwiftUI cannot see
+    /// change. A view that drew from the answer inside its own body (a
+    /// tile's "Needs download" badge, its title art) kept its first answer:
+    /// after the Get Freedoom download landed, the tile still said it needed
+    /// one (#505's second review). So what is drawn from the files is handed
+    /// to those views as inputs by a parent that reloads on
+    /// `.libraryDidChange`, and this number is the input that says "read the
+    /// files again" (`TitleArtView`). See
+    /// `docs/learnings/swiftui-does-not-see-the-file-system.md` for why it is
+    /// not an Observation dependency inside the views.
+    private(set) var filesRevision = 0
+
+    /// Says that a file behind some row may have arrived or gone. Called by
+    /// everything here that stores, repoints, releases or deletes a file,
+    /// and by the store folder's watch for changes made outside the app.
+    /// Whoever calls it also sees to `.libraryDidChange` being posted.
+    func filesChanged() { filesRevision &+= 1 }
+
+    // MARK: Changes made outside the app
+
+    private var storeWatch: DispatchSourceFileSystemObject?
+    private var storeChangePending = false
+
+    /// Watches the WAD store's folder, so a file removed or put back by
+    /// something other than this app while it runs (the Files app beside it
+    /// on an iPad, or behind it) is seen when it happens: `filesRevision` moves and
+    /// `.libraryDidChange` is posted, as for a change the app made. Started
+    /// once, by `WaddleApp`; a test starts its own. Changes while the app was
+    /// suspended are covered by `storeMayHaveChangedOnDisk()` on its return.
+    func startWatchingStore() {
+        storeWatch?.cancel()
+        storeWatch = nil
+        let directory = store.directory
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let descriptor = open(directory.path, O_EVTONLY)
+        guard descriptor >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: descriptor, eventMask: [.write, .delete, .rename], queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // The folder itself went (a reset, or the player deleted it):
+                // this descriptor is dead, so watch whatever takes its place.
+                let folderGone = !source.data.isDisjoint(with: [.delete, .rename])
+                self.storeMayHaveChangedOnDisk()
+                if folderGone { self.startWatchingStore() }
+            }
+        }
+        source.setCancelHandler { close(descriptor) }
+        source.resume()
+        storeWatch = source
+    }
+
+    /// A change to the store that the app did not make, or may not have
+    /// seen: moves `filesRevision` and posts `.libraryDidChange`, once for a burst
+    /// (an import writes, renames and removes in the folder within a moment).
+    func storeMayHaveChangedOnDisk() {
+        guard !storeChangePending else { return }
+        storeChangePending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.storeChangePending = false
+                self.filesChanged()
+                NotificationCenter.default.post(name: .libraryDidChange, object: nil)
+            }
+        }
+    }
+
     /// Resolves an imported file's content SHA-1 to a published game title, or
     /// nil when the content isn't a recognized commercial IWAD.
     ///
@@ -202,6 +274,7 @@ final class LibraryService {
             counter += 1
         }
         wad.filename = candidate
+        filesChanged()
     }
 
     /// Store filenames that library rows own, whether or not the file is on
@@ -418,6 +491,7 @@ final class LibraryService {
         row.isBundled = false
         row.hasMaps = true
         try context.save()
+        filesChanged()
         return true
     }
 
@@ -767,6 +841,7 @@ final class LibraryService {
                               ?? (filename as NSString).deletingPathExtension,
                           kindRaw: kind, sha1: sha1, gameFamilyRaw: family, hasMaps: hasMaps)
         context.insert(wad)
+        filesChanged()
         // An IWAD is a game the moment it arrives (spec §2.1). A map set is a
         // game the moment it arrives too (spec §3.5, §4.1), paired once; an
         // add-on never is.
@@ -797,6 +872,7 @@ final class LibraryService {
         wad.isBundled = false
         wad.hasMaps = hasMaps
         try context.save()
+        filesChanged()
         try pairWaitingMapSets(nowThatThereIs: wad)
     }
 
@@ -975,6 +1051,7 @@ final class LibraryService {
         }
         context.delete(wad)
         try context.save()
+        filesChanged()
     }
 
     // MARK: Saves
@@ -1085,6 +1162,34 @@ final class LibraryService {
             try pairWaitingMapSets(nowThatThereIs: wad)
         }
         try context.save()
+        filesChanged()
+    }
+
+    /// Test-only: adds a game named "Broken" on Freedoom Phase 2 that
+    /// loads a file the library has no row for, which is what a game looks
+    /// like when a file of the player's own has gone. It cannot start, and
+    /// no download brings the file back (`LaunchBlocker.missingFile`).
+    /// Driven by `WADDLE_TEST_BROKEN_GAME` (see `WaddleApp`); no-op without
+    /// Freedoom Phase 2, or when the game is already there.
+    func addBrokenGameForTest() throws {
+        guard try !games().contains(where: { $0.name == "Broken" }),
+              let base = try allWADs().first(where: { freedoomEntry(of: $0) == "freedoom2.wad" })
+        else { return }
+        try createGame(name: "Broken", baseID: base.id, fileIDs: [UUID()])
+    }
+
+    /// Test-only: puts the Freedoom files back behind their rows after
+    /// `seconds`, from `directory`, as the Get Freedoom download does when
+    /// it lands (through the store, then the rows). A UI test with no
+    /// network uses it to watch what is drawn follow the files arriving
+    /// while the shelf is up. Driven by `WADDLE_TEST_FREEDOOM_FILES_RETURN_AFTER`.
+    func returnFreedoomFilesForTest(from directory: URL, after seconds: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            MainActor.assumeIsolated {
+                try? self?.installFreedoomForTest(from: directory)
+                NotificationCenter.default.post(name: .libraryDidChange, object: nil)
+            }
+        }
     }
 
     /// Test-only: removes the stored Freedoom files and keeps their rows,
@@ -1097,6 +1202,7 @@ final class LibraryService {
         where !wad.isBundled && FreedoomRelease.wadSHA1s.contains(wad.sha1.lowercased()) {
             try? FileManager.default.removeItem(at: fileURL(for: wad))
         }
+        filesChanged()
     }
     #endif
 
