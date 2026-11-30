@@ -23,12 +23,13 @@ name: UI Tests
 # actually needed. Deliberately weaker and much cheaper. Revisit if something
 # breaks that a post-merge signal catches too late.
 #
-# No `concurrency:` block on purpose. ci.yml has one and exempts main from
-# cancellation for a cache reason that does not apply here, but the reason to
-# omit it entirely is attribution: two merges landing close together should
-# produce two runs, so a red one names the merge that broke it. Cancelling the
-# older run would hand you a red result covering an unknown span of commits --
-# the exact ambiguity a nightly cron would have had.
+# One run per merge was the intent here, for attribution: a red run should
+# name the merge that broke it. The `concurrency:` block below does not give
+# that. main's runs share a group, so they run one after another, and a
+# group holds a single pending run: when three merges landed inside 67
+# seconds on 2026-11-30, the runs for 6cefc68 and e6bb3b3 were cancelled
+# while pending and only d6cc364's ran (issue #590). A red run on main can
+# therefore cover more than one merge; check which commits it skipped.
 on:
   push:
     branches: [main]
@@ -76,11 +77,19 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same pull request supersedes the run in flight; main's
-# own runs are never cancelled. The nightly run has a group of its own, so it
-# never stands in a queue where a main push's pending run would replace it.
+# A newer push to the same pull request supersedes the run in flight. main's
+# runs are never cancelled once they start, but they queue in one group, and
+# a group keeps one pending run: a newer merge replaces the one waiting (see
+# the header). The nightly run has a group of its own, so it never stands in
+# a queue where a main push's pending run would replace it.
+#
+# A dispatch's group also names its leg. A dispatch runs one leg, so the
+# whole suite on both devices is two dispatches of one ref; in one group the
+# second waited for the first (run 46369869337, the iPad, sat pending for
+# 129 minutes behind 46369865768, the iPhone), and a third would have
+# cancelled the one waiting. Two dispatches of the same leg still queue.
 concurrency:
-  group: ui-tests-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  group: ui-tests-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', inputs.leg) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -116,7 +125,20 @@ jobs:
     # at 120, used 105 to 114 of it on the same commits. A cancelled job
     # gives no failure to read, so leave real headroom here and raise it
     # again, with a run's numbers, when the suite grows past it.
-    timeout-minutes: 120
+    #
+    # It grew past 120 within the week (issue #590). Thirteen green full
+    # iPad jobs from 2026-11-26 to 11-30 took 92.8 to 117.3 minutes (the
+    # longest, 46355754716, 113 tests: 11.9 settling, 101.5 in "Run UI
+    # tests"), and the phone's twelve 79.9 to 103.5. A dispatch of the
+    # 123-test suite on a branch, 46369865768, passed every test in 6488 s
+    # and was cancelled 17 seconds later, 124 minutes in; 1695 s of that was
+    # one test waiting out XCUITest's idle timeout 28 times, which is that
+    # branch's to explain and not what the limit is sized for. The iPad
+    # spends about 0.87 minutes of "Run UI tests" per test, so 123 tests
+    # with the slowest setup and settle seen (8.5 and 17.8) is about 135.
+    # 180 leaves room for roughly fifty more tests. A pull request's smoke
+    # job (34.6 to 65.3 minutes over 44 runs) keeps 120.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 120 || 180 }}
     strategy:
       # Each leg's verdict is its own: a red iPhone run must not cancel the
       # iPad's, or a device-specific failure would hide behind it.
