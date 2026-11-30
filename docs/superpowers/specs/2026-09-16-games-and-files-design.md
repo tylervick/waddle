@@ -211,6 +211,8 @@ What does not move:
   moves only if the library held no IWAD of the player's own in the family
   until this one, counting an IWAD whose file has gone missing: Freedoom was
   then the family's only base, so it cannot have been chosen over a real one.
+  And never if it was a Loadout, which the player built by hand, base and
+  all (how one is known is below, with the one-time pass).
 - **Anything onto the shareware episode.** The engine ends a session that
   loads another file with it, so it is never the base a game is moved to.
 - **Anything onto another Freedoom.** A Freedoom the player imported
@@ -255,7 +257,8 @@ moves such a game only if both of these hold:
   base game on the install was made by that migration or later (by the
   seeder, on an install that began with 1.2 or later). So a game made before
   the install's oldest base game was a Loadout
-  (`LibraryService.pairingBeganOnThisInstall`).
+  (`LibraryService.pairingBeganOnThisInstall`). The import switch leaves
+  such a game alone too, by the same test in the code the two share.
 - **Freedoom was the family's only base when it was paired**, as an import
   reads it. With no arriving IWAD to mark that moment, the pass asks the
   dates: the game was made before the first of the player's own IWADs of

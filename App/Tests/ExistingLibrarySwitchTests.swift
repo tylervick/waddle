@@ -418,6 +418,38 @@ final class ExistingLibrarySwitchTests: XCTestCase {
         XCTAssertEqual(moved.keptForSaves, [])
     }
 
+    /// The import switch has the same rule, by the same code: the player's
+    /// first IWAD of the family arriving takes the games the app paired, and
+    /// leaves the one that was a Loadout.
+    func testAnArrivingIWADLeavesAGameThatWasALoadout() throws {
+        let loadout = try gameOnFreedoom("my sunlust", made: loadoutDays)
+        let paired = try gameOnFreedoom("valiant", made: earlier)
+        let freedoom = try freedoom().id
+        try makeWAD(magic: "IWAD", lumps: ["MAP01"]).write(to: tmp.appendingPathComponent("doom2.wad"))
+        var bases = BaseSwitches()
+        let doom2 = try service.registerImported(filename: "doom2.wad", sha1: UUID().uuidString,
+                                                 kind: WADKind.iwad.rawValue, family: GameFamily.doom2.rawValue,
+                                                 hasMaps: true, bases: &bases)
+
+        XCTAssertEqual(loadout.baseID, freedoom)
+        XCTAssertNil(loadout.basePairing)
+        XCTAssertEqual(paired.baseID, doom2.id)
+        XCTAssertEqual(bases.switched.map(\.game), ["valiant"])
+        XCTAssertEqual(bases.keptForSaves, [])
+    }
+
+    /// Recorded as the app's choice, a game is the app's to move whatever
+    /// its date: the date only reads a game with no record.
+    func testAnArrivingIWADMovesAGameRecordedAsTheAppsWhateverItsDate() throws {
+        let game = try gameOnFreedoom("sunlust", made: loadoutDays, pairing: .app)
+        try makeWAD(magic: "IWAD", lumps: ["MAP01"]).write(to: tmp.appendingPathComponent("doom2.wad"))
+        var bases = BaseSwitches()
+        let doom2 = try service.registerImported(filename: "doom2.wad", sha1: UUID().uuidString,
+                                                 kind: WADKind.iwad.rawValue, family: GameFamily.doom2.rawValue,
+                                                 hasMaps: true, bases: &bases)
+        XCTAssertEqual(game.baseID, doom2.id)
+    }
+
     /// The marker is the oldest base game, whichever it is: an IWAD of the
     /// player's own from 1.0 became a base game at the same first launch.
     func testPairingBeganWhenTheOldestBaseGameWasMade() throws {

@@ -793,29 +793,35 @@ final class LibraryService {
             }
             return fetchedFiles?[id]
         }
+        let games = try games()
         return try switchMapSetsOffFreedoom(
-            ofFamily: family, among: try games(), candidates: candidates, file: file,
+            ofFamily: family, among: games, candidates: candidates,
+            pairingBegan: Self.pairingBeganOnThisInstall(games), file: file,
             isNoBaseToMoveTo: isNoBaseToMoveTo, hasSaves: { !self.saveSlots(forKey: $0.id).isEmpty },
-            baseMayBeThePlayersChoice: { _ in playerHadOwnBase })
+            playerHadOwnBase: { _ in playerHadOwnBase })
     }
 
     /// The switch itself, for one family, over `games`: the one place a game
     /// is taken off the app's Freedoom, whether an IWAD has just arrived
     /// (above, over every game) or the library is being put right once after
     /// an update (`switchExistingMapSetsOffFreedoom`, a few games at a time).
-    /// The rules are the same for both. They differ in what they know about
-    /// a game with no recorded pairing, which is `baseMayBeThePlayersChoice`
-    /// (at import: the player had an IWAD of their own in the family to
-    /// choose Freedoom over), and in where the file reads happen: `file`
+    /// The rules are the same for both, and one of them is applied here for
+    /// both: a game with no recorded pairing that was made before
+    /// `pairingBegan` (`pairingBeganOnThisInstall`) was a Loadout, built by
+    /// hand, and a base the player chose is never changed. They differ in
+    /// what else they know about a game with no recorded pairing, which is
+    /// `playerHadOwnBase` (whether the player had an IWAD of their own in the
+    /// family to choose Freedoom over), and in where the file reads happen: `file`
     /// looks up a file row, `isNoBaseToMoveTo` is the method of that name
     /// and `hasSaves` is whether `saveSlots` is not empty, each asked live or
     /// answered from a read made beforehand off the main actor.
     private func switchMapSetsOffFreedoom(ofFamily family: GameFamily, among games: [Game],
                                           candidates: [Pairing.Candidate],
+                                          pairingBegan: Date?,
                                           file: (UUID) throws -> WADFile?,
                                           isNoBaseToMoveTo: (WADFile) -> Bool,
                                           hasSaves: (Game) -> Bool,
-                                          baseMayBeThePlayersChoice: (Game) -> Bool) throws -> BaseSwitches {
+                                          playerHadOwnBase: (Game) -> Bool) throws -> BaseSwitches {
         func candidate(_ id: UUID?) -> Pairing.Candidate? { candidates.first { $0.file.id == id } }
         // Decided once, and only when a game is about to move: it reads a file.
         var decidedBase: WADFile??
@@ -840,7 +846,10 @@ final class LibraryService {
             guard let oldBase = candidate(game.baseID), !oldBase.isThePlayersOwn,
                   oldBase.file.gameFamily == family,
                   Pairing.switchesOffFreedoom(pairing: game.basePairing,
-                                              playerHadOwnBaseOfFamily: baseMayBeThePlayersChoice(game))
+                                              playerHadOwnBaseOfFamily: playerHadOwnBase(game)),
+                  // With no record, a game from before pairing began was a
+                  // Loadout: the app never paired it.
+                  game.basePairing != nil || pairingBegan.map({ game.createdAt >= $0 }) ?? true
             else { continue }
             let mapSet = try game.fileIDs.lazy.compactMap { try file($0) }.first { $0.role == .mapSet }
             guard let mapSet, mapSet.gameFamily == family, let newBase = newBase() else { continue }
@@ -995,7 +1004,8 @@ final class LibraryService {
     /// or by the seeder at a later install's first launch. So a game older
     /// than this install's oldest base game (`pairingBeganOnThisInstall`) was
     /// a Loadout, and stays; anything newer was made by import's pairing or
-    /// is a copy of such a game.
+    /// is a copy of such a game. The import switch leaves such a game alone
+    /// too: the test is in the code the two share.
     ///
     /// What the dates cannot show, each erring as stated in spec §4.1: a
     /// game from before the IWAD whose base the player changed to the IWAD
@@ -1070,12 +1080,13 @@ final class LibraryService {
                         .map(\.file.importDate).min()
                     guard let firstOwnImport else { continue }
                     let done = try switchMapSetsOffFreedoom(
-                        ofFamily: family, among: present, candidates: candidates, file: wad(id:),
+                        ofFamily: family, among: present, candidates: candidates,
+                        pairingBegan: pairingBegan, file: wad(id:),
                         // An IWAD imported since the files were read is not
                         // among the answers, and is read here.
                         isNoBaseToMoveTo: { noBaseToMoveTo[$0.id] ?? self.isNoBaseToMoveTo($0) },
                         hasSaves: { withSaves.contains($0.id) },
-                        baseMayBeThePlayersChoice: { $0.createdAt < pairingBegan || $0.createdAt >= firstOwnImport })
+                        playerHadOwnBase: { $0.createdAt >= firstOwnImport })
                     // Saved, so it is owed to the player from here on,
                     // whatever becomes of the rest of the pass or of the app.
                     recordUnannounced(done)
