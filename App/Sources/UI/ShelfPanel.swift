@@ -470,8 +470,10 @@ final class ShelfPanelModel {
     // MARK: A window that changes width class (issue #520)
 
     /// The inspector's own `false` while a panel is open on a whole
-    /// launcher: SwiftUI taking the panel down, never the player, who
-    /// closes it through Done (`panel = nil`).
+    /// launcher: SwiftUI taking the panel down. The player closes it through
+    /// Done (`panel = nil`), or on a compact window by swiping its sheet
+    /// away, which writes `false` here too and is told apart by UIKit
+    /// (`sheetDismissedByPlayer`).
     ///
     /// It is a change of tree, as a fold is, and needs the same two things.
     /// What the panel had presented goes down with the old tree and writes
@@ -498,6 +500,31 @@ final class ShelfPanelModel {
         } else {
             takenDownAt = ContinuousClock.now
         }
+    }
+
+    /// The player has dismissed the inspector's sheet on a compact window: a
+    /// swipe down, or the accessibility escape. That closes the panel, as
+    /// Done does (issue #579).
+    ///
+    /// The inspector reports it as one more `false`, which
+    /// `systemSetPresented` has to take for the system's own and keeps
+    /// `content` for. So a page the player had swiped away came back as the
+    /// column whenever the window next became regular width (an iPad window
+    /// widened, seen 2026-11-29), with whatever had become stale meanwhile.
+    /// The write itself cannot say whose it is. UIKit can: it calls
+    /// `presentationControllerDidDismiss` for a dismissal the player made
+    /// and never for one made in code, which is what a fold, a turn and a
+    /// widened window are. `PanelSheetDismissal` listens for it and calls
+    /// this. It comes after the inspector's `false`, which is written when
+    /// the swipe is let go; UIKit reports once the sheet has gone (1.6 s
+    /// later on an iPhone 18 Pro Max simulator). Either order closes the
+    /// panel.
+    ///
+    /// In two halves there is no inspector's sheet, and a report that
+    /// arrives late from one that was up before the bend closes nothing.
+    func sheetDismissedByPlayer() {
+        guard !isSplit, content != nil else { return }
+        panel = nil
     }
 
     private func widthClassChanged() {
@@ -627,6 +654,9 @@ struct ShelfPanelView: View {
         }
         }
         .environment(\.panelHost, model.columnHost)
+        // Tells the model when the player swipes the compact sheet away
+        // (issue #579). Nothing to listen to while the panel is a column.
+                .background { PanelSheetDismissal { model.sheetDismissedByPlayer() } }
     }
 }
 

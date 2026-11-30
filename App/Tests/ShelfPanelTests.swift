@@ -617,6 +617,108 @@ final class ShelfPanelTests: XCTestCase {
         XCTAssertNil(model.panel)
     }
 
+    // MARK: A sheet the player swipes away (issue #579)
+
+    /// An iPad's window narrowed with Settings open (the panel is now the
+    /// inspector's sheet), the sheet swiped away, the window widened. The
+    /// inspector writes its `false` as the swipe is let go, UIKit reports
+    /// the dismissal as the player's once the sheet has gone (the order
+    /// measured), and the `true` SwiftUI writes on the widened window has
+    /// nothing to show.
+    @MainActor
+    func testASheetThePlayerSwipesAwayIsClosedAndDoesNotComeBackWidened() async throws {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        model.panel = .settings
+        model.settingsPresentation.path = [.files]
+        model.systemSetPresented(false)
+        model.windowWidthChanged(isRegular: false, becameRegular: false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(model.isPresented, "narrowed, the panel did not come back as the sheet")
+
+        model.systemSetPresented(false)
+        model.sheetDismissedByPlayer()
+        XCTAssertNil(model.content, "a sheet the player swiped away is still held")
+        XCTAssertNil(model.panel)
+        XCTAssertFalse(model.isPresented)
+        XCTAssertTrue(model.settingsPresentation.path.isEmpty, "the closed panel's pushed screens were kept")
+
+        model.windowWidthChanged(isRegular: true, becameRegular: true)
+        model.systemSetPresented(true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(model.content)
+        XCTAssertNil(model.panel)
+        XCTAssertFalse(model.isPresented, "widened, the column came back for a sheet the player had swiped away")
+        XCTAssertFalse(model.columnIsWanted)
+    }
+
+    /// Widened straight after the swipe, inside the time in which a `false`
+    /// and a change of width class are taken for one change of window: the
+    /// swipe is still the player's, and nothing is brought back. With the
+    /// report first here, the order not seen, which must close it as well.
+    @MainActor
+    func testASwipeJustBeforeTheWindowWidensIsNotTakenForTheWidening() async throws {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: false, becameRegular: false)
+        let game = Game(name: "Sunlust", baseID: nil)
+        model.windowWidthChanged(isRegular: true, becameRegular: true)
+        model.panel = .game(game)
+        model.systemSetPresented(false)
+        model.windowWidthChanged(isRegular: false, becameRegular: false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(model.isPresented)
+
+        model.sheetDismissedByPlayer()
+        model.systemSetPresented(false)
+        model.windowWidthChanged(isRegular: true, becameRegular: true)
+        model.systemSetPresented(true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(model.content)
+        XCTAssertFalse(model.isPresented, "the swipe was paired with the widening and the panel brought back")
+    }
+
+    /// A report with the window widened in between: the `false`, the
+    /// system's `true` for what the `false` kept, and only then UIKit's
+    /// report. The panel that came back is closed.
+    @MainActor
+    func testAReportThatFollowsTheSystemsFalseStillClosesThePanel() {
+        let model = ShelfPanelModel()
+        model.panel = .settings
+        model.systemSetPresented(false)
+        XCTAssertEqual(model.content, .settings)
+
+        model.systemSetPresented(true)
+        XCTAssertTrue(model.isPresented)
+        model.sheetDismissedByPlayer()
+        XCTAssertNil(model.content)
+        XCTAssertNil(model.panel)
+        XCTAssertFalse(model.isPresented)
+    }
+
+    /// Without the report, the same `false` is the system's and the panel
+    /// is kept: a fold, a turn and a narrowed window still carry it.
+    @MainActor
+    func testAFalseNobodyReportsAsThePlayersStillKeepsThePanel() {
+        let model = ShelfPanelModel()
+        model.panel = .settings
+        model.systemSetPresented(false)
+        model.systemSetPresented(true)
+        XCTAssertEqual(model.panel, .settings)
+        XCTAssertTrue(model.isPresented)
+    }
+
+    /// In two halves there is no inspector's sheet. A report that arrives
+    /// from one that was up before the bend closes nothing in the lower
+    /// half.
+    @MainActor
+    func testAReportInTwoHalvesClosesNothing() {
+        let model = ShelfPanelModel()
+        model.panel = .settings
+        model.foldChanged(isSplit: true)
+        model.sheetDismissedByPlayer()
+        XCTAssertEqual(model.panel, .settings)
+    }
+
     // MARK: A deleted game (issue #570)
 
     /// Deleted from its tile on the shelf while its page is the column: the

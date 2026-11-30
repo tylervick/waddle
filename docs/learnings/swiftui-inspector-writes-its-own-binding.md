@@ -156,6 +156,42 @@ side under their own bundle ids and interleaved, and the background path
 the seam and sequential blocks both hid the result here. A launch counts only
 if the launch before it had Settings confirmed open on screen.
 
+## A sheet the player swipes away is one more `false`
+
+Issue #579, measured 2026-11-29 (Xcode 27.1; iPad Pro 13-inch (M4) and
+iPhone 18 Pro Max on iOS 27.0, iPhone Duo on iOS 27.1).
+
+On a compact window the inspector is a sheet, and the player can swipe it
+away. The binding gets `false`, exactly as when the system takes the panel
+down, so the model kept the content and the page came back as the column
+the next time the window was regular width. The write cannot say whose it
+is. UIKit can: `presentationControllerDidDismiss` goes to the sheet's
+presentation controller's delegate for a dismissal the player made, and
+never for one made in code (a fold, a turn, a window widened).
+`PanelSheetDismissal` listens there and `ShelfPanelModel.sheetDismissedByPlayer`
+closes the panel. It arrives after the inspector's `false`, not before: the
+`false` is written when the swipe is let go, and UIKit reports when the
+sheet has gone, 1.6 s later on the iPhone simulator. For that long the
+content is still held, so the model must take the two in either order.
+
+Two things about that delegate:
+
+- **SwiftUI does not use it.** The sheet is a `PresentationHostingController`
+  under a `_UIFormSheetPresentationController` whose delegate is nil.
+- **SwiftUI writes to it anyway.** On an iPad window narrowed, a delegate
+  set as the sheet went up was still there at the swipe. On the iPhone 18
+  Pro Max turned to portrait, where SwiftUI carries the panel over itself
+  (`false`, then `true` 45 ms later), the delegate set during the swap was
+  nil again within a third of a second, and the swipe was reported to
+  nobody. The iPad test alone passed with that version. So the relay
+  observes `delegate` (key-value observing fires for the setter) and puts
+  itself back around whatever was written.
+
+A check on one device was not enough here: the iPad's path and the large
+iPhone's set the sheet up in a different order. `SwipedPanelTests` has both,
+and CI's phone skips both (its landscape is compact), so the large iPhone's
+is a local run.
+
 ## Do not close it on a timer
 
 The first workaround bounced the binding on a timer after the width change

@@ -15,9 +15,15 @@ import XCTest
 /// deleted one with Rename, Play and Delete Game on a row the store no
 /// longer had. The page's routes now tell the model, as the shelf's do.
 ///
-/// With nothing hidden or deleted the swiped-away sheet comes back as the
-/// column too when the window widens. That is the keeping itself, not this
-/// issue (it is issue #579), and nothing here pins it either way.
+/// These were written when a swiped-away sheet was itself kept, and came
+/// back as the column with nothing hidden or deleted. Since issue #579 the
+/// swipe closes the panel (`SwipedPanelTests`), so here the panel is already
+/// closed by the time the game goes, and these pass by that as well as by
+/// the routes telling the model. They still hold what the player must see,
+/// whichever does it: the game gone, widened, no page and no crash. The
+/// model's own keeping, for a take-down that is the system's, is pinned in
+/// `ShelfPanelTests` ("A deleted game", "A hidden game", "The shelf's
+/// reload").
 ///
 /// Only an iPad with windowed apps can do this: the tests narrow the window
 /// by SpringBoard's resize grabber, and skip where there is none (every
@@ -120,16 +126,8 @@ extension PlayTabTests {
         XCTAssertTrue(waitUntilTrue(timeout: 12) { done.exists && done.isHittable },
                       "narrowed, the panel did not come back as a sheet")
 
-        // Swiped away by its bar: taken down, and kept.
-        for velocity in [XCUIGestureVelocity.fast, .default, .slow] where done.exists {
-            let window = app.windows.firstMatch.frame
-            let bar = done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                .withOffset(CGVector(dx: window.midX - done.frame.midX, dy: 0))
-            let bottom = bar.withOffset(CGVector(dx: 0, dy: window.maxY - done.frame.midY - 20))
-            bar.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: velocity, thenHoldForDuration: 0)
-            _ = waitUntilTrue(timeout: 3) { !done.exists }
-        }
-        XCTAssertFalse(done.exists, "the sheet could not be swiped away")
+        // Swiped away by its bar.
+        swipeThePanelsSheetAway(in: app)
         XCTAssertTrue(waitUntilTrue { tile.exists && tile.isHittable }, "the shelf is not back under the sheet")
 
         // Well past the model's pairing of a take-down with a change of
@@ -156,5 +154,21 @@ extension PlayTabTests {
                        "widened, a page came back for a game that is gone: Done \(done.exists), "
                        + "name \"\(app.buttons["gameNameButton"].exists ? app.buttons["gameNameButton"].label : "")\"")
         XCTAssertTrue(app.buttons["touchSchemeMenu"].isHittable, "the shelf is not usable afterwards")
+    }
+
+    /// Swipes the inspector's sheet away by its bar, at the height of its
+    /// Done button and the window's middle, down to the window's foot.
+    @MainActor
+    func swipeThePanelsSheetAway(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let done = app.buttons["panelDoneButton"]
+        for velocity in [XCUIGestureVelocity.fast, .default, .slow] where done.exists {
+            let window = app.windows.firstMatch.frame
+            let bar = done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .withOffset(CGVector(dx: window.midX - done.frame.midX, dy: 0))
+            let bottom = bar.withOffset(CGVector(dx: 0, dy: window.maxY - done.frame.midY - 20))
+            bar.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: velocity, thenHoldForDuration: 0)
+            _ = waitUntilTrue(timeout: 3) { !done.exists }
+        }
+        XCTAssertFalse(done.exists, "the sheet could not be swiped away", file: file, line: line)
     }
 }
