@@ -731,11 +731,23 @@ final class LibraryService {
     }
 
     /// The IWAD a new map set of `family` pairs with — see `Pairing.chooseBase`.
+    ///
+    /// An IWAD known to be the shareware episode is never the answer (issue
+    /// #581). One whose file cannot be read is not known to be: a base whose
+    /// file is missing still pairs when it is the family's only one, so that
+    /// restoring it makes the map set playable.
     func pairBase(forFamily family: GameFamily) throws -> WADFile? {
-        Pairing.chooseBase(forFamily: family, among: try pairingCandidates())
+        let candidates = try pairingCandidates().map { candidate in
+            var candidate = candidate
+            candidate.refusesMapSets = candidate.file.gameFamily == family
+                && isSharewareEpisode(candidate.file) == true
+            return candidate
+        }
+        return Pairing.chooseBase(forFamily: family, among: candidates)
     }
 
-    /// Every installed IWAD as `Pairing` sees it.
+    /// Every installed IWAD as `Pairing` sees it, but for `refusesMapSets`,
+    /// which reads the file: the caller fills it in when it is needed.
     private func pairingCandidates() throws -> [Pairing.Candidate] {
         try baseGames().map { iwad in
             Pairing.Candidate(file: iwad, lastPlayed: try game(id: iwad.id)?.lastPlayed,
@@ -854,9 +866,16 @@ final class LibraryService {
     /// moved onto one. A file that cannot be read counts as refusing: the
     /// game then stays on the Freedoom it plays on.
     func refusesMapSets(_ iwad: WADFile) -> Bool {
+        isSharewareEpisode(iwad) ?? true
+    }
+
+    /// The engine's test for the shareware episode, read from the file's
+    /// lumps; nil when the file cannot be read, which each caller rules on
+    /// for itself (`refusesMapSets`, `pairBase`).
+    func isSharewareEpisode(_ iwad: WADFile) -> Bool? {
         guard iwad.gameFamily == .doom1 else { return false }
         guard let data = try? Data(contentsOf: fileURL(for: iwad), options: .mappedIfSafe),
-              let parsed = try? WADParser.parse(data) else { return true }
+              let parsed = try? WADParser.parse(data) else { return nil }
         return !parsed.lumpNames.contains { $0.uppercased() == "E3M1" || $0.uppercased() == "E4M1" }
     }
 

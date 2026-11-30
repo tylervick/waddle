@@ -1,0 +1,27 @@
+# A stand-in Doom IWAD without `E3M1` is the shareware episode
+
+The engine tells the shareware episode by content, not by name or hash: a Doom
+IWAD with `E1M1` and neither `E3M1` nor `E4M1` (`CheckIWAD` in `d_main.c`). It
+ends a session that loads any other file with one, so the app never makes one
+a map set's base (`LibraryService.isSharewareEpisode`, issues #575 and #581).
+
+A unit test's stand-in built as `makeWAD(magic: "IWAD", lumps: ["E1M1",
+"THINGS"])` is therefore the shareware episode to both. That is what the
+fixture's Freedoom Phase 1 was until #581, and import's pairing would have
+left every doom1 map set in the suite unpaired beside it.
+
+- A stand-in for a registered Doom, or for Freedoom Phase 1, needs `E3M1` in
+  its lumps. `FreedoomFixture` has it; a test's own IWAD must add it when a
+  map set is meant to pair with it.
+- A stand-in that is not a WAD at all (`Data(repeating: 0xAB, count: 16)`)
+  cannot be read, and the two callers rule on that differently: the switch
+  off Freedoom treats it as refusing (`refusesMapSets`), import's first
+  pairing does not (`pairBase`), since a base whose file is missing must
+  still pair when it is the family's only one.
+- Adding the lump made the fixture's Phase 1 sixteen bytes larger than its
+  Phase 2. `BundledFreedoomCopyTests.testWithoutRoomNothingIsWrittenAndTheNextLaunchCopies`
+  had sized "no room" from Phase 1 alone, which was right only while the two
+  were the same size; it failed with Phase 2 copied. A threshold taken from
+  one fixture file is a guess about the others.
+
+**Provenance:** issue #581, 2026-11-29.

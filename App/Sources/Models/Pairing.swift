@@ -15,6 +15,10 @@ enum Pairing {
         /// `LibraryService.cameWithTheApp`): no longer bundled, but still the
         /// app's Freedoom, not an IWAD the player brought.
         var cameWithTheApp: Bool = false
+        /// True for an IWAD the engine loads no other file with: the
+        /// shareware episode (issue #581). The answer comes from the file's
+        /// lumps, so it is handed in (`LibraryService.isSharewareEpisode`).
+        var refusesMapSets: Bool = false
 
         /// An IWAD the player brought, as against the app's Freedoom.
         ///
@@ -25,8 +29,10 @@ enum Pairing {
         var isThePlayersOwn: Bool { !file.isBundled && !cameWithTheApp }
     }
 
-    /// Same family only; a base whose file is present beats one whose file is
-    /// missing; then an imported IWAD beats bundled Freedoom; among several
+    /// Same family only, and never an IWAD that refuses map sets (the
+    /// shareware episode: a game paired with it could not start, so with no
+    /// other base the map set is left unpaired); a base whose file is present
+    /// beats one whose file is missing; then an imported IWAD beats bundled Freedoom; among several
     /// imported, the most recently played, then by title. `.unknown` never
     /// pairs. Runs at import; afterwards only
     /// `switchesOffFreedoom` revisits it, when a real IWAD arrives.
@@ -35,7 +41,7 @@ enum Pairing {
     /// row survives so it can be restored, and the map set then plays.
     static func chooseBase(forFamily family: GameFamily, among candidates: [Candidate]) -> WADFile? {
         guard family != .unknown else { return nil }
-        let sameFamily = candidates.filter { $0.file.gameFamily == family }
+        let sameFamily = candidates.filter { $0.file.gameFamily == family && !$0.refusesMapSets }
         let present = sameFamily.filter(\.fileIsPresent)
         let matching = present.isEmpty ? sameFamily : present
         let imported = matching.filter(\.isThePlayersOwn)

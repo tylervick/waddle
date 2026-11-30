@@ -183,6 +183,11 @@ A new map set pairs with an installed IWAD of its family
 imported IWAD over bundled Freedoom, and among several imported ones the
 most recently played. No match → unpaired.
 
+The shareware episode is never the match (issue #581): the engine ends a
+session that loads another file with it, so a map set beside it pairs with
+Freedoom Phase 1, and with no other Doom base is unpaired. It is told by the
+engine's own test, a Doom IWAD with neither `E3M1` nor `E4M1`.
+
 Pairing is revisited in one case only (owner's decision, 2026-11-29, issue
 #575; it replaces "once at import and never revisited"): when an IWAD of the
 player's own arrives, each map set of its family that **the app** had put on
@@ -211,8 +216,8 @@ What does not move:
   moves only if the library held no IWAD of the player's own in the family
   until this one, counting an IWAD whose file has gone missing: Freedoom was
   then the family's only base, so it cannot have been chosen over a real one.
-- **Anything onto the shareware episode.** The engine ends a session that
-  loads another file with it, so it is never the base a game is moved to.
+- **Anything onto the shareware episode**, which is never a map set's base
+  (above).
 - A game on an imported base, a game of the other family, and a base game.
   A second IWAD of the player's own does not take games from the first.
 
