@@ -187,6 +187,24 @@ Two things about that delegate:
   observes `delegate` (key-value observing fires for the setter) and puts
   itself back around whatever was written.
 
+**The report says which opening it is about.** It trails the swipe, so a
+panel opened again before it lands would be closed by word of the sheet
+that went. `ShelfPanelModel.opening` counts openings, the probe reads it
+while its sheet is up (not while the sheet is leaving, when a newer opening
+would overwrite it), and a report from an earlier opening closes nothing.
+
+**Nothing a UI test can do on an iPad or an iPhone keeps a panel hidden any
+more.** The swipe was the one gesture that did, and `KeptPanelTests` (#577)
+used it, so with the swipe closing the panel those three passed with #577's
+fix taken out (review of pull request 584). Narrowing an iPad's window in
+steps (832, 752, 625, 375 pt) gave no `false` that was not paired with a
+change of width class or followed by SwiftUI's own `true`. The state is
+still real (an open iPhone Duo turned from wide to tall loses its open
+panel, issue #586), so the tests reach it by a debug-only button
+on the panel, `WADDLE_TEST_PANEL_TAKE_DOWN`, that writes the system's
+`false`. When a change makes a gesture mean something new, look for the
+tests that used the gesture to get somewhere else.
+
 A check on one device was not enough here: the iPad's path and the large
 iPhone's set the sheet up in a different order. `SwipedPanelTests` has both,
 and CI's phone skips both (its landscape is compact), so the large iPhone's

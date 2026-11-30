@@ -36,25 +36,32 @@ import UIKit
 /// nothing, and a swiped sheet is kept as before: `PanelSheetDismissalTests`
 /// fails on every leg, and `SwipedPanelTests` on the iPad's.
 struct PanelSheetDismissal: UIViewRepresentable {
+    /// Which opening of the panel the sheet shows
+    /// (`ShelfPanelModel.opening`).
+    let opening: Int
     /// Called on the main actor when the player has dismissed the sheet,
-    /// before a delegate the relay wraps hears of it.
-    let onDismissedByPlayer: @MainActor () -> Void
+    /// before a delegate the relay wraps hears of it, with the opening the
+    /// sheet was showing.
+    let onDismissedByPlayer: @MainActor (Int) -> Void
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
         view.isUserInteractionEnabled = false
         view.isAccessibilityElement = false
+        view.opening = opening
         view.onDismissedByPlayer = onDismissedByPlayer
         return view
     }
 
     func updateUIView(_ view: ProbeView, context: Context) {
+        view.opening = opening
         view.onDismissedByPlayer = onDismissedByPlayer
         view.install()
     }
 
     final class ProbeView: UIView {
-        var onDismissedByPlayer: @MainActor () -> Void = {}
+        var opening = 0
+        var onDismissedByPlayer: @MainActor (Int) -> Void = { _ in }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -65,10 +72,18 @@ struct PanelSheetDismissal: UIViewRepresentable {
         /// view is in, if it is in one and the relay is not there already.
         /// Asked again at every update: SwiftUI may set its delegate after
         /// this view has reached the window, or set it again.
+        ///
+        /// The report says which opening the sheet was showing, as of the
+        /// last time this was asked while the sheet was up. Not once the
+        /// sheet is on its way out: a panel opened again while a swiped
+        /// sheet is still leaving updates this view too, and that sheet's
+        /// report must go on naming the opening it showed.
         func install() {
             guard window != nil, let presented = Self.presentedController(containing: self),
+                  !presented.isBeingDismissed,
                   let controller = presented.presentationController else { return }
-            PanelSheetDismissal.install(on: controller) { [weak self] in self?.onDismissedByPlayer() }
+            let shown = opening
+            PanelSheetDismissal.install(on: controller) { [weak self] in self?.onDismissedByPlayer(shown) }
         }
 
         /// The presented view controller this view is inside, or nil when
@@ -110,6 +125,17 @@ struct PanelSheetDismissal: UIViewRepresentable {
     /// Stands in for a presentation controller's delegate: answers for
     /// every selector the wrapped delegate answers for and forwards it
     /// there, and reports the player's dismissal on the way through.
+    ///
+    /// The forwarding has one hazard, which cannot arise today. The wrapped
+    /// delegate is held weakly, as the controller held it. If UIKit noted
+    /// which selectors its delegate answers when the delegate was set, and
+    /// the wrapped delegate were then released, a message UIKit still
+    /// believed in would reach the relay with nowhere to go, and raise
+    /// where the bare weak delegate would have swallowed it. Nothing is
+    /// ever wrapped now: the inspector's sheet has no delegate and SwiftUI
+    /// writes only nil (`PanelSheetDismissalTests` fails if that changes,
+    /// which is the moment to settle this: whether UIKit does note them
+    /// was not tested).
     final class Relay: NSObject, UISheetPresentationControllerDelegate {
         private(set) weak var wrapped: (any UIAdaptivePresentationControllerDelegate)?
         var report: @MainActor () -> Void

@@ -71,6 +71,7 @@ final class ShelfPanelModel {
             cancelStrayColumnClose()
             cancelColumnReturn()
             takenDownAt = nil
+            if newValue != nil { opening += 1 }
             forgetPresentation(of: content, replacedBy: newValue)
             content = newValue
             if isSplit {
@@ -80,6 +81,12 @@ final class ShelfPanelModel {
             }
         }
     }
+
+    /// Counts the times a panel has been opened, so that word of a sheet's
+    /// dismissal can say which opening it is about
+    /// (`sheetDismissedByPlayer`). Not observed: it only ever changes with
+    /// `content`, which is.
+    @ObservationIgnored private(set) var opening = 0
 
     // MARK: Two halves (issue #429)
 
@@ -326,6 +333,7 @@ final class ShelfPanelModel {
         if !split, !wasOpen, let resting = restingGame,
            gamePagePresentations[resting.id]?.isAwaitingAnAnswer == true {
             content = .game(resting)
+            opening += 1
             wasOpen = true
         }
         holdPresentationsAcrossSwap()
@@ -520,10 +528,17 @@ final class ShelfPanelModel {
     /// later on an iPhone 18 Pro Max simulator). Either order closes the
     /// panel.
     ///
+    /// `opening` is the model's `opening` as it was when the dismissed
+    /// sheet went up. The report trails the swipe, so the player can have
+    /// opened a panel again before it lands (the window made regular, a
+    /// tile's Details), and a report about the sheet that went must not
+    /// close the panel that is up now: one from an earlier opening closes
+    /// nothing.
+    ///
     /// In two halves there is no inspector's sheet, and a report that
     /// arrives late from one that was up before the bend closes nothing.
-    func sheetDismissedByPlayer() {
-        guard !isSplit, content != nil else { return }
+    func sheetDismissedByPlayer(opening reported: Int) {
+        guard !isSplit, content != nil, reported == opening else { return }
         panel = nil
     }
 
@@ -641,6 +656,25 @@ struct ShelfPanelView: View {
                             Button("Done") { model.panel = nil }
                                 .accessibilityIdentifier("panelDoneButton")
                         }
+                        #if DEBUG
+                        // Test-only seam, same WADDLE_* family as the
+                        // others: writes the inspector's `false` as the
+                        // system does when it takes the panel down and
+                        // nothing brings it back, so the panel is kept out
+                        // of sight. No gesture a UI test can make on an
+                        // iPad or an iPhone simulator does that any more: a
+                        // swipe is now the player's close (issue #579), and
+                        // every other `false` there is paired with a change
+                        // of width class or followed by SwiftUI's own
+                        // `true`. `KeptPanelTests` presses it. Never set in
+                        // production.
+                        if ProcessInfo.processInfo.environment["WADDLE_TEST_PANEL_TAKE_DOWN"] != nil {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Take Down") { model.systemSetPresented(false) }
+                                    .accessibilityIdentifier("panelTakeDownButton")
+                            }
+                        }
+                        #endif
                     }
             }
             // A different game is a different page, not the same page with
@@ -656,7 +690,9 @@ struct ShelfPanelView: View {
         .environment(\.panelHost, model.columnHost)
         // Tells the model when the player swipes the compact sheet away
         // (issue #579). Nothing to listen to while the panel is a column.
-                .background { PanelSheetDismissal { model.sheetDismissedByPlayer() } }
+        .background {
+            PanelSheetDismissal(opening: model.opening) { model.sheetDismissedByPlayer(opening: $0) }
+        }
     }
 }
 

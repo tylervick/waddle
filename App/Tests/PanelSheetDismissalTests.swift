@@ -160,6 +160,11 @@ final class PanelSheetDismissalTests: XCTestCase {
         let relay = try XCTUnwrap(controller.delegate as? PanelSheetDismissal.Relay,
                                   "the panel's sheet does not carry the relay: a swipe would not be heard")
 
+        // Nothing of SwiftUI's is wrapped. If this fails SwiftUI has begun
+        // to use its sheet's delegate, and the relay's forwarding carries
+        // real messages for the first time: read the hazard on `Relay`.
+        XCTAssertNil(relay.wrapped, "SwiftUI now sets a delegate on the inspector's sheet")
+
         relay.presentationControllerDidDismiss(controller)
         XCTAssertNil(model.content, "the report did not close the panel")
         XCTAssertFalse(model.isPresented)

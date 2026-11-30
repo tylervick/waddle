@@ -14,7 +14,7 @@ import XCTest
 /// Only an iPad with windowed apps can do this: the test narrows the window
 /// by SpringBoard's resize grabber, and skips where there is none (every
 /// phone, so the iPhone run in CI skips it). An extension of `PlayTabTests`
-/// for `WindowWidthPanelTests`' window helpers and `KeptPanelTests`' swipe.
+/// for `WindowWidthPanelTests`' window helpers.
 extension PlayTabTests {
 
     @MainActor
@@ -130,5 +130,21 @@ extension PlayTabTests {
         openGamePage(app, tile: "playFreedoom1")
         XCTAssertTrue(done.waitForExistence(timeout: 10), "after all that, the page no longer opens as the panel")
         XCTAssertTrue(tile.isHittable, "the page is not the column beside the shelf")
+    }
+
+    /// Swipes the inspector's sheet away by its bar, at the height of its
+    /// Done button and the window's middle, down to the window's foot.
+    @MainActor
+    func swipeThePanelsSheetAway(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let done = app.buttons["panelDoneButton"]
+        for velocity in [XCUIGestureVelocity.fast, .default, .slow] where done.exists {
+            let window = app.windows.firstMatch.frame
+            let bar = done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .withOffset(CGVector(dx: window.midX - done.frame.midX, dy: 0))
+            let bottom = bar.withOffset(CGVector(dx: 0, dy: window.maxY - done.frame.midY - 20))
+            bar.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: velocity, thenHoldForDuration: 0)
+            _ = waitUntilTrue(timeout: 3) { !done.exists }
+        }
+        XCTAssertFalse(done.exists, "the sheet could not be swiped away", file: file, line: line)
     }
 }

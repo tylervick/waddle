@@ -15,15 +15,35 @@ import XCTest
 /// deleted one with Rename, Play and Delete Game on a row the store no
 /// longer had. The page's routes now tell the model, as the shelf's do.
 ///
-/// These were written when a swiped-away sheet was itself kept, and came
-/// back as the column with nothing hidden or deleted. Since issue #579 the
-/// swipe closes the panel (`SwipedPanelTests`), so here the panel is already
-/// closed by the time the game goes, and these pass by that as well as by
-/// the routes telling the model. They still hold what the player must see,
-/// whichever does it: the game gone, widened, no page and no crash. The
-/// model's own keeping, for a take-down that is the system's, is pinned in
-/// `ShelfPanelTests` ("A deleted game", "A hidden game", "The shelf's
-/// reload").
+/// How the panel gets "taken down and kept" here. These were written with
+/// a swipe on the sheet, which kept the panel then. Since issue #579 the
+/// swipe is the player's close and keeps nothing, and with it these passed
+/// with #577's fix taken out (review of pull request 584). What still keeps
+/// a panel is the inspector's `false` with nothing to bring the panel back:
+/// seen on an open iPhone Duo turned from wide to tall (issue #586), which
+/// only Device Hub's hinge can do. No gesture on an iPad or an iPhone
+/// simulator makes that write: narrowing an iPad's window through 832, 752,
+/// 625 and 375 pt, each `false` came with a change of width class or was
+/// followed by SwiftUI's own `true`. So the tests press a debug-only button
+/// on the panel (`WADDLE_TEST_PANEL_TAKE_DOWN`, `panelTakeDownButton`) that
+/// writes that `false` itself, and the sheet goes down in code, as the
+/// system takes it.
+///
+/// What fails them (iPad Pro 13-inch (M4), iOS 27.0, 2026-11-29). #577 has
+/// three layers, and each test fails only with every layer that covers it
+/// taken out, because any one of them is enough:
+///
+/// - hidden from its own page: the page's `gameHidden` and the shelf
+///   reload's `shelfReloaded`. With both out, "a page came back", named
+///   Freedoom Phase 1.
+/// - deleted from its own page: the page's `gameDeleted`, `shelfReloaded`,
+///   and the page closing itself when its game is gone (`reload`'s
+///   `isGone`). With all three out, "a page came back" for the copy.
+/// - its IWAD deleted in Files: `shelfReloaded` and `isGone`. With both
+///   out, the app crashes.
+///
+/// With `shelfReloaded` alone out, or the page's two calls alone out, all
+/// three pass: the page's own calls and the reload do the same job here.
 ///
 /// Only an iPad with windowed apps can do this: the tests narrow the window
 /// by SpringBoard's resize grabber, and skip where there is none (every
@@ -71,8 +91,8 @@ extension PlayTabTests {
         }
     }
 
-    /// Opens a game's page as the column, narrows the window, swipes the
-    /// sheet away, runs `remove` (on the same game's pushed page, opened
+    /// Opens a game's page as the column, narrows the window, has the
+    /// sheet taken down and kept, runs `remove` (on the same game's pushed page, opened
     /// first, unless `onItsOwnPage` is false), then widens the window: no
     /// page may come back, and the app is still running.
     ///
@@ -85,6 +105,7 @@ extension PlayTabTests {
         let app = XCUIApplication()
         app.provideFreedoom()
         app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+        app.launchEnvironment["WADDLE_TEST_PANEL_TAKE_DOWN"] = "1"
         app.launch()
         XCTAssertTrue(waitForShelf(in: app), "the shelf never appeared")
         guard let grabber = Self.resizeGrabber(in: springboard) else {
@@ -126,8 +147,12 @@ extension PlayTabTests {
         XCTAssertTrue(waitUntilTrue(timeout: 12) { done.exists && done.isHittable },
                       "narrowed, the panel did not come back as a sheet")
 
-        // Swiped away by its bar.
-        swipeThePanelsSheetAway(in: app)
+        // Taken down as the system takes it, with nothing to bring it
+        // back: kept, out of sight.
+        let takeDown = app.buttons["panelTakeDownButton"]
+        XCTAssertTrue(takeDown.waitForExistence(timeout: 5), "the panel has no take-down seam")
+        takeDown.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 8), "the sheet did not go down")
         XCTAssertTrue(waitUntilTrue { tile.exists && tile.isHittable }, "the shelf is not back under the sheet")
 
         // Well past the model's pairing of a take-down with a change of
@@ -154,21 +179,5 @@ extension PlayTabTests {
                        "widened, a page came back for a game that is gone: Done \(done.exists), "
                        + "name \"\(app.buttons["gameNameButton"].exists ? app.buttons["gameNameButton"].label : "")\"")
         XCTAssertTrue(app.buttons["touchSchemeMenu"].isHittable, "the shelf is not usable afterwards")
-    }
-
-    /// Swipes the inspector's sheet away by its bar, at the height of its
-    /// Done button and the window's middle, down to the window's foot.
-    @MainActor
-    func swipeThePanelsSheetAway(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let done = app.buttons["panelDoneButton"]
-        for velocity in [XCUIGestureVelocity.fast, .default, .slow] where done.exists {
-            let window = app.windows.firstMatch.frame
-            let bar = done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                .withOffset(CGVector(dx: window.midX - done.frame.midX, dy: 0))
-            let bottom = bar.withOffset(CGVector(dx: 0, dy: window.maxY - done.frame.midY - 20))
-            bar.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: velocity, thenHoldForDuration: 0)
-            _ = waitUntilTrue(timeout: 3) { !done.exists }
-        }
-        XCTAssertFalse(done.exists, "the sheet could not be swiped away", file: file, line: line)
     }
 }
