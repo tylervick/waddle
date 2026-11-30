@@ -932,7 +932,12 @@ only ever runs once):
     episodes: no episode menu, nothing runs.
   - *Telemetry*: `WoofIOS_DebugMenuState` gains `ep=` (the map each row of
     the episode menu starts, from `MN_DebugEpisodeRows()`) and `map=` (the
-    level being played, `-` outside one or under demo playback).
+    level being played, `-` outside one or under demo playback). Both
+    format their names with `MN_DebugMapName()` and never call `MapName()`:
+    the engine runs on the main thread and the HUD's timer fires whenever it
+    pumps the run loop, `MapName()` writes one static buffer, and engine code
+    keeps the pointer it returns (the generic map title), so a HUD refresh
+    would rewrite a name the engine still reads.
   `MenuStateAcrossSessionsTests.testEpisodeMenuListsTheMapSetsOwnEpisodeFirst`
   and `testEpisodeOrderForOtherKindsOfMapSet` are the checks.
 

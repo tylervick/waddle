@@ -2541,12 +2541,31 @@ static void MN_OrderEpisodesForMapSet(void)
     }
 }
 
+// Debug/test telemetry: a map's lump name as MapName() gives it, written to
+// the caller's buffer. The debug HUD must not call MapName() itself: that
+// formats into one static buffer, the HUD's timer runs whenever the engine
+// pumps the main run loop (inside a level load, between tics), and engine
+// code keeps the pointer MapName() returned (the generic map title in
+// g_umapinfo.c is that pointer), so a HUD refresh would rewrite a name the
+// engine is still reading.
+void MN_DebugMapName(char *buf, size_t len, int episode, int map)
+{
+    if (gamemode == commercial)
+    {
+        M_snprintf(buf, len, "MAP%02d", map);
+    }
+    else
+    {
+        M_snprintf(buf, len, "E%dM%d", episode, map);
+    }
+}
+
 // Debug/test telemetry (WoofIOS_DebugMenuState's ep= field): the map each
 // row of the episode menu starts, top to bottom, as "E5M1|E1M1|...", or ""
 // when another menu is up. Read from the same tables M_ChooseSkill() uses.
 const char *MN_DebugEpisodeRows(void)
 {
-    static char buf[MAX_EPISODES * 9 + 1];
+    static char buf[MAX_EPISODES * 16 + 1];
     size_t len = 0;
     buf[0] = '\0';
     if (!menuactive || messageToPrint || setup_active || currentMenu != &EpiDef)
@@ -2555,9 +2574,11 @@ const char *MN_DebugEpisodeRows(void)
     }
     for (int row = 0; row < EpiDef.numitems && row < MAX_EPISODES; row++)
     {
+        char name[16];
+        MN_DebugMapName(name, sizeof(name), EpiMenuEpi[row],
+                        EpiCustom ? EpiMenuMap[row] : 1);
         len += M_snprintf(buf + len, sizeof(buf) - len, "%s%s", row ? "|" : "",
-                          EpiCustom ? MapName(EpiMenuEpi[row], EpiMenuMap[row])
-                                    : MapName(EpiMenuEpi[row], 1));
+                          name);
     }
     return buf;
 }

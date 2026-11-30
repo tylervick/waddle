@@ -1226,7 +1226,13 @@ const char *WoofIOS_DebugMenuState(void)
     // so a test that chose a row can say which map that started.
     extern const char *MN_DebugEpisodeRows(void);
     const char *episode_rows = MN_DebugEpisodeRows();
-    const boolean in_level = gamestate == GS_LEVEL && !demoplayback;
+    // Formatted here, never with MapName(): see MN_DebugMapName.
+    extern void MN_DebugMapName(char *buf, size_t len, int episode, int map);
+    char level[16] = "-";
+    if (gamestate == GS_LEVEL && !demoplayback)
+    {
+        MN_DebugMapName(level, sizeof(level), gameepisode, gamemap);
+    }
 
     static char buf[384];
     size_t len = snprintf(buf, sizeof(buf), "cm=%s msg=%d mp=%d mt=%d md=%d iw=%d ep=%s map=%s tgt=",
@@ -1234,7 +1240,7 @@ const char *WoofIOS_DebugMenuState(void)
                           touch_menu_pointer_writes, touch_menu_tap_writes,
                           touch_menu_tap_dropped, item_width,
                           episode_rows[0] ? episode_rows : "-",
-                          in_level ? MapName(gameepisode, gamemap) : "-");
+                          level);
     for (int i = 0; i < 12 && len < sizeof(buf) - 16; i++)
     {
         float mx, my, wx, wy;
