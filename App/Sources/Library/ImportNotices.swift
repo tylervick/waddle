@@ -68,13 +68,16 @@ final class ImportNotices {
                 : "\(names) now use \(group[0].to) instead of \(group[0].from). You can change them on their pages.")
         }
         // The game in a session when the import ran is not moved under it.
-        for kept in outcome.keptForSession {
+        // Each kept game once: two IWADs of one family in one import each
+        // report the games they would have moved.
+        var named: Set<[String]> = []
+        for kept in outcome.keptForSession where named.insert([kept.game, kept.from]).inserted {
             parts.append("\(kept.game) was being played, so it still uses \(kept.from). "
                 + "You can change its base on its page.")
         }
         // Games with saves are not moved for the player: the page asks first.
         var keptOn: [(base: String, games: [String])] = []
-        for kept in outcome.keptForSaves {
+        for kept in outcome.keptForSaves where named.insert([kept.game, kept.from]).inserted {
             if let index = keptOn.firstIndex(where: { $0.base == kept.from }) {
                 keptOn[index].games.append(kept.game)
             } else {

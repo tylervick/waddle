@@ -105,6 +105,22 @@ final class ImportNoticesTests: XCTestCase {
             + "You can change its base on its page.")
     }
 
+    /// Two IWADs of one family in one import each report the games they
+    /// would have moved; the notice names each game once.
+    func testAGameKeptByTwoIWADsInOneImportIsNamedOnce() {
+        var outcome = ImportOutcome()
+        outcome.imported = ["doom2", "tnt"]
+        outcome.games = ["doom2", "tnt"]
+        outcome.keptForSaves = [BaseSwitch(game: "Sunlust", from: "Freedoom Phase 2", to: "doom2"),
+                                BaseSwitch(game: "Sunlust", from: "Freedoom Phase 2", to: "doom2")]
+        outcome.keptForSession = [BaseSwitch(game: "Valiant", from: "Freedoom Phase 2", to: "doom2"),
+                                  BaseSwitch(game: "Valiant", from: "Freedoom Phase 2", to: "doom2")]
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added doom2, tnt · Valiant was being played, so it still uses Freedoom Phase 2. "
+            + "You can change its base on its page. · Sunlust has saves, so it still uses Freedoom Phase 2. "
+            + "You can change its base on its page.")
+    }
+
     /// A notice stays up 6 s, and longer when it takes longer to read: the
     /// notice of a changed base is the only place the change is announced.
     func testALongNoticeStaysUpLonger() {

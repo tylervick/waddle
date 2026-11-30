@@ -34,6 +34,9 @@ final class ArtOfADeletedGameTests: XCTestCase {
     override func tearDown() async throws {
         window?.isHidden = true
         window = nil
+        // The store is closed before its file goes: SQLite reports a file
+        // unlinked while open as a client bug.
+        service = nil
         try? FileManager.default.removeItem(at: tmp)
     }
 

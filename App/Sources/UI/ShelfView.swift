@@ -1199,8 +1199,12 @@ struct ShelfView: View {
             let plan = try GameLauncher.prepare(game, library: library, mode: mode)
             // An import that runs during the session must not change this
             // game's base under the engine (issue #575).
+            // Put back, not cleared: a second call while a session runs is
+            // turned away by `EngineSession.play`, and must leave the first
+            // session's game marked.
+            let gameAlreadyInSession = library.gameInSession
             library.gameInSession = game.id
-            defer { library.gameInSession = nil }
+            defer { library.gameInSession = gameAlreadyInSession }
             let exitCode = EngineSession.play(arguments: plan.arguments, scheme: plan.scheme)
             lastExitCode = exitCode
             usageExitCode = exitCode

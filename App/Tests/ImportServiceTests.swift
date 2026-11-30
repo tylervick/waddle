@@ -156,6 +156,33 @@ final class ImportServiceTests: XCTestCase {
             "Added mydoom · sigil has saves, so it still uses Freedoom Phase 1. You can change its base on its page.")
     }
 
+    /// Two IWADs of one family in one batch, through the real import path:
+    /// each finds the kept games still on Freedoom, and the notice names each
+    /// of them once.
+    func testTwoIWADsOfOneFamilyInOneBatchNameAKeptGameOnce() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(at: [try write("sunlust.wad", makeWAD(magic: "PWAD", lumps: ["MAP01"])),
+                                            try write("valiant.wad", makeWAD(magic: "PWAD", lumps: ["MAP01", "MAP02"]))],
+                                       from: .picker)
+        let saved = try XCTUnwrap(try library.games().first { $0.name == "sunlust" })
+        let playing = try XCTUnwrap(try library.games().first { $0.name == "valiant" })
+        let saves = LibraryService.savesDirectory(forGameID: saved.id)
+        try FileManager.default.createDirectory(at: saves, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: saves) }
+        try Data("save".utf8).write(to: saves.appendingPathComponent("woofsav0.dsg"))
+        library.gameInSession = playing.id
+
+        let outcome = await importer.importFiles(
+            at: [try write("doom2.wad", makeWAD(magic: "IWAD", lumps: ["MAP01"])),
+                 try write("tnt.wad", makeWAD(magic: "IWAD", lumps: ["MAP01", "MAP02", "MAP03"]))], from: .picker)
+        XCTAssertEqual(outcome.keptForSaves.count, 2, "precondition: each IWAD reported it")
+        XCTAssertEqual(outcome.keptForSession.count, 2, "precondition: each IWAD reported it")
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added doom2, tnt · valiant was being played, so it still uses Freedoom Phase 2. "
+            + "You can change its base on its page. · sunlust has saves, so it still uses Freedoom Phase 2. "
+            + "You can change its base on its page.")
+    }
+
     func testImportCategorizesGamesAddOnsAndUnpaired() async throws {
         try library.seedBundledContentIfNeeded()
         let mapSet = try write("sunlust.wad", makeWAD(magic: "PWAD", lumps: ["MAP01", "THINGS"]))   // doom2 family
