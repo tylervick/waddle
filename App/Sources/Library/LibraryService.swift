@@ -795,8 +795,8 @@ final class LibraryService {
         }
         return try switchMapSetsOffFreedoom(
             ofFamily: family, among: try games(), candidates: candidates, file: file,
-            refuses: refusesMapSets, hasSaves: { !self.saveSlots(forKey: $0.id).isEmpty },
-            playerHadOwnBase: { _ in playerHadOwnBase })
+            isNoBaseToMoveTo: isNoBaseToMoveTo, hasSaves: { !self.saveSlots(forKey: $0.id).isEmpty },
+            baseMayBeThePlayersChoice: { _ in playerHadOwnBase })
     }
 
     /// The switch itself, for one family, over `games`: the one place a game
@@ -804,24 +804,30 @@ final class LibraryService {
     /// (above, over every game) or the library is being put right once after
     /// an update (`switchExistingMapSetsOffFreedoom`, a few games at a time).
     /// The rules are the same for both. They differ in what they know about
-    /// a game with no recorded pairing, which is `playerHadOwnBase` (whether
-    /// the player had an IWAD of their own in the family to choose Freedoom
-    /// over), and in where the file reads happen: `file` looks up a file
-    /// row, `refuses` is `refusesMapSets` and `hasSaves` is whether
-    /// `saveSlots` is not empty, each asked live or answered from a read
-    /// made beforehand off the main actor.
+    /// a game with no recorded pairing, which is `baseMayBeThePlayersChoice`
+    /// (at import: the player had an IWAD of their own in the family to
+    /// choose Freedoom over), and in where the file reads happen: `file`
+    /// looks up a file row, `isNoBaseToMoveTo` is the method of that name
+    /// and `hasSaves` is whether `saveSlots` is not empty, each asked live or
+    /// answered from a read made beforehand off the main actor.
     private func switchMapSetsOffFreedoom(ofFamily family: GameFamily, among games: [Game],
                                           candidates: [Pairing.Candidate],
                                           file: (UUID) throws -> WADFile?,
-                                          refuses: (WADFile) -> Bool,
+                                          isNoBaseToMoveTo: (WADFile) -> Bool,
                                           hasSaves: (Game) -> Bool,
-                                          playerHadOwnBase: (Game) -> Bool) throws -> BaseSwitches {
+                                          baseMayBeThePlayersChoice: (Game) -> Bool) throws -> BaseSwitches {
         func candidate(_ id: UUID?) -> Pairing.Candidate? { candidates.first { $0.file.id == id } }
         // Decided once, and only when a game is about to move: it reads a file.
         var decidedBase: WADFile??
         func newBase() -> WADFile? {
             if let decidedBase { return decidedBase }
-            let able = candidates.filter { $0.isThePlayersOwn && $0.fileIsPresent && !refuses($0.file) }
+            // Never another copy of the app's Freedoom, whatever its file
+            // says: a row an early build left beside the bundled one.
+            let appsFreedoom = Set(candidates.filter { !$0.isThePlayersOwn }.map(\.file.sha1))
+            let able = candidates.filter {
+                $0.isThePlayersOwn && $0.fileIsPresent && !appsFreedoom.contains($0.file.sha1)
+                    && !isNoBaseToMoveTo($0.file)
+            }
             let chosen = Pairing.chooseBase(forFamily: family, among: able)
             decidedBase = .some(chosen)
             return chosen
@@ -834,7 +840,7 @@ final class LibraryService {
             guard let oldBase = candidate(game.baseID), !oldBase.isThePlayersOwn,
                   oldBase.file.gameFamily == family,
                   Pairing.switchesOffFreedoom(pairing: game.basePairing,
-                                              playerHadOwnBaseOfFamily: playerHadOwnBase(game))
+                                              playerHadOwnBaseOfFamily: baseMayBeThePlayersChoice(game))
             else { continue }
             let mapSet = try game.fileIDs.lazy.compactMap { try file($0) }.first { $0.role == .mapSet }
             guard let mapSet, mapSet.gameFamily == family, let newBase = newBase() else { continue }
@@ -880,7 +886,10 @@ final class LibraryService {
     /// base alone. An import can run meanwhile: adoption runs whenever the
     /// app returns from the background, and Open In at any time.
     var gameInSession: UUID? {
-        didSet { sessionChanges += 1 }
+        didSet {
+            sessionChanges += 1
+            NotificationCenter.default.post(name: .gameSessionDidChange, object: nil)
+        }
     }
 
     /// Counts sessions starting and ending. Saves are written by a session,
@@ -905,9 +914,38 @@ final class LibraryService {
 
     /// `refusesMapSets` for a Doom IWAD at `url`, off the main actor.
     nonisolated static func isSharewareShaped(at url: URL) -> Bool {
+        isNoBaseToMoveTo(at: url, family: .doom1, checksFreedoom: false)
+    }
+
+    /// Whether `iwad`, an IWAD of the player's own, is one no game is ever
+    /// moved onto off the app's Freedoom: the shareware episode
+    /// (`refusesMapSets`), or a Freedoom the player imported themselves.
+    ///
+    /// The switch exists to put a map set on the game it was made for
+    /// instead of on Freedoom (issue #575). Another Freedoom, of the same
+    /// release or of any other, is not that: the game would play as it did,
+    /// and the notice would read "now uses Freedoom Phase 2 instead of
+    /// Freedoom Phase 2" (issue #587's review). A Freedoom is known by the
+    /// `FREEDOOM` lump every release of it carries, which is how source
+    /// ports know one, so a renamed file or a release this app has never
+    /// bundled is still one. Import's first pairing is not changed by this:
+    /// a new map set still prefers a Freedoom the player imported over the
+    /// app's (`Pairing.chooseBase`).
+    func isNoBaseToMoveTo(_ iwad: WADFile) -> Bool {
+        Self.isNoBaseToMoveTo(at: fileURL(for: iwad), family: iwad.gameFamily)
+    }
+
+    /// `isNoBaseToMoveTo(_:)` off the main actor: one read of the file's
+    /// directory. A file that cannot be read is treated as `refusesMapSets`
+    /// always has: a Doom IWAD counts as the shareware episode, so the game
+    /// stays on the Freedoom it plays on, and nothing else is held back.
+    nonisolated static func isNoBaseToMoveTo(at url: URL, family: GameFamily,
+                                             checksFreedoom: Bool = true) -> Bool {
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
-              let parsed = try? WADParser.parse(data) else { return true }
-        return !parsed.lumpNames.contains { $0.uppercased() == "E3M1" || $0.uppercased() == "E4M1" }
+              let parsed = try? WADParser.parse(data) else { return family == .doom1 }
+        let lumps = Set(parsed.lumpNames.map { $0.uppercased() })
+        if checksFreedoom, lumps.contains("FREEDOOM") { return true }
+        return family == .doom1 && !lumps.contains("E3M1") && !lumps.contains("E4M1")
     }
 
     /// `UserDefaults` key: the one-time pass over an existing library
@@ -915,7 +953,7 @@ final class LibraryService {
     /// needed it. `WaddleApp` clears it under `WADDLE_RESET_STORE`.
     static let didSwitchExistingMapSetsKey = "didSwitchExistingMapSetsOffFreedoom"
 
-    private var isSwitchingExistingMapSets = false
+    private(set) var isSwitchingExistingMapSets = false
 
     /// A new install has no library from an earlier build to put right, so
     /// the one-time pass is marked done before it can run: whatever this
@@ -946,10 +984,24 @@ final class LibraryService {
     /// of the player's own IWADs of the family was imported
     /// (`WADFile.importDate`), counting an IWAD whose file has gone missing.
     /// A game made after that was paired with their IWAD by import, so if it
-    /// is on Freedoom now, somebody put it there. What the dates cannot
-    /// show: a game from before the IWAD whose base the player changed to
-    /// the IWAD and back to Freedoom on an earlier build. It moves, unless
-    /// it has saves.
+    /// is on Freedoom now, somebody put it there.
+    ///
+    /// And it moves only if the app paired it at all. A game that was a
+    /// Loadout (1.0, 1.1) was built by hand, base and all, and became a game
+    /// when 1.2 or 1.3 migrated it; nothing on the row says so. What tells
+    /// them apart is when the game was made: the migration kept each
+    /// Loadout's own date, and no Loadout could be made once the migration
+    /// had run, while the base games were all made by the migration itself,
+    /// or by the seeder at a later install's first launch. So a game older
+    /// than this install's oldest base game (`pairingBeganOnThisInstall`) was
+    /// a Loadout, and stays; anything newer was made by import's pairing or
+    /// is a copy of such a game.
+    ///
+    /// What the dates cannot show, each erring as stated in spec §4.1: a
+    /// game from before the IWAD whose base the player changed to the IWAD
+    /// and back to Freedoom on an earlier build (it moves, unless it has
+    /// saves), and a Duplicate of a Loadout game made before the IWAD (the
+    /// same).
     ///
     /// Not on the launch path, and never long on the main thread: the caller
     /// awaits it after the first frame, and it takes the games
@@ -962,13 +1014,17 @@ final class LibraryService {
     /// played, and whether a game is still there. The one read of a WAD file
     /// (`isSharewareShaped`) runs detached, once, before the first chunk.
     ///
-    /// Returns what it did, for the caller to announce. Runs once: the flag
-    /// is set when the pass has gone through every game, whether or not
-    /// anything moved, and a game it left where it was is not looked at
-    /// again. A pass that could not read or save the library stops there,
-    /// reports what it had saved, and is tried again at the next launch. So
-    /// is one the app was closed in the middle of, and the chunks that one
-    /// had saved are then not announced: the notice is made at the end.
+    /// What each chunk did is written down as soon as it is saved
+    /// (`unannouncedSwitches`), and stays written until the player has been
+    /// shown it, so nothing the pass does goes unsaid: not the chunks saved
+    /// before the app was closed in the middle of it, and not a notice that
+    /// never had its time on screen. Also returns what this call did.
+    ///
+    /// Runs once: the flag is set when the pass has gone through every game,
+    /// whether or not anything moved, and a game it left where it was is not
+    /// looked at again. A pass that could not read or save the library stops
+    /// there and is tried again at the next launch, and so is one the app
+    /// was closed in the middle of.
     func switchExistingMapSetsOffFreedoom() async -> BaseSwitches {
         guard !defaults.bool(forKey: Self.didSwitchExistingMapSetsKey),
               !isSwitchingExistingMapSets else { return BaseSwitches() }
@@ -976,14 +1032,20 @@ final class LibraryService {
         defer { isSwitchingExistingMapSets = false }
         var result = BaseSwitches()
         do {
-            let doomIWADs = try pairingCandidates()
-                .filter { $0.isThePlayersOwn && $0.file.gameFamily == .doom1 }
-                .map { (id: $0.file.id, url: fileURL(for: $0.file)) }
-            let sharewareShaped = await Task.detached {
-                Dictionary(doomIWADs.map { ($0.id, Self.isSharewareShaped(at: $0.url)) },
+            let ownIWADs = try pairingCandidates()
+                .filter(\.isThePlayersOwn)
+                .map { (id: $0.file.id, url: fileURL(for: $0.file), family: $0.file.gameFamily) }
+            let noBaseToMoveTo = await Task.detached {
+                Dictionary(ownIWADs.map { ($0.id, Self.isNoBaseToMoveTo(at: $0.url, family: $0.family)) },
                            uniquingKeysWith: { first, _ in first })
             }.value
-            var rest = try games()[...]
+            let everyGame = try games()
+            // No base game at all is no library an earlier build made.
+            guard let pairingBegan = Self.pairingBeganOnThisInstall(everyGame) else {
+                defaults.set(true, forKey: Self.didSwitchExistingMapSetsKey)
+                return result
+            }
+            var rest = everyGame[...]
             while !rest.isEmpty {
                 let chunk = Array(rest.prefix(Self.switchChunkSize))
                 rest = rest.dropFirst(Self.switchChunkSize)
@@ -1007,13 +1069,17 @@ final class LibraryService {
                         .filter { $0.file.gameFamily == family && $0.isThePlayersOwn }
                         .map(\.file.importDate).min()
                     guard let firstOwnImport else { continue }
-                    result += try switchMapSetsOffFreedoom(
+                    let done = try switchMapSetsOffFreedoom(
                         ofFamily: family, among: present, candidates: candidates, file: wad(id:),
                         // An IWAD imported since the files were read is not
                         // among the answers, and is read here.
-                        refuses: { sharewareShaped[$0.id] ?? self.refusesMapSets($0) },
+                        isNoBaseToMoveTo: { noBaseToMoveTo[$0.id] ?? self.isNoBaseToMoveTo($0) },
                         hasSaves: { withSaves.contains($0.id) },
-                        playerHadOwnBase: { $0.createdAt >= firstOwnImport })
+                        baseMayBeThePlayersChoice: { $0.createdAt < pairingBegan || $0.createdAt >= firstOwnImport })
+                    // Saved, so it is owed to the player from here on,
+                    // whatever becomes of the rest of the pass or of the app.
+                    recordUnannounced(done)
+                    result += done
                 }
             }
             defaults.set(true, forKey: Self.didSwitchExistingMapSetsKey)
@@ -1021,6 +1087,58 @@ final class LibraryService {
             Self.log.error("Switching an existing library's map sets off Freedoom stopped; the next launch tries again: \(String(describing: error), privacy: .public)")
         }
         return result
+    }
+
+    /// When import's pairing can first have made a game on this install:
+    /// the day its oldest base game was made, which is the first launch of a
+    /// build with `Game` (1.2 on), by migration on an install that had run
+    /// 1.0 or 1.1 and by the seeder on a new one. A game older than that was
+    /// a Loadout, built by hand. Nil with no base game.
+    ///
+    /// Base games are never deleted (only hidden), and the app's Freedoom
+    /// rows cannot be, so the oldest one is still there. A device whose
+    /// clock was wrong at that first launch, or when a Loadout was made, is
+    /// what this cannot see through.
+    nonisolated static func pairingBeganOnThisInstall(_ games: [Game]) -> Date? {
+        games.filter(\.isBaseGame).map(\.createdAt).min()
+    }
+
+    /// `UserDefaults` key: what the one-time pass did and has not yet shown
+    /// the player (`unannouncedSwitches`). `WaddleApp` clears it under
+    /// `WADDLE_RESET_STORE`.
+    static let unannouncedSwitchesKey = "unannouncedBaseSwitches"
+
+    /// What the one-time pass has done to the library and the player has not
+    /// yet been shown. Kept across launches, so that a pass the app was
+    /// closed in the middle of, or a notice that never got its time on
+    /// screen, is still announced (`ImportNotices.announceSwitches`): the
+    /// pass changes the player's library unasked, once, and this notice is
+    /// the only account of it.
+    var unannouncedSwitches: BaseSwitches {
+        guard let data = defaults.data(forKey: Self.unannouncedSwitchesKey),
+              let stored = try? JSONDecoder().decode(BaseSwitches.self, from: data) else { return BaseSwitches() }
+        return stored
+    }
+
+    private func recordUnannounced(_ done: BaseSwitches) {
+        guard done != BaseSwitches() else { return }
+        var owed = unannouncedSwitches
+        owed += done
+        defaults.set(try? JSONEncoder().encode(owed), forKey: Self.unannouncedSwitchesKey)
+    }
+
+    /// `shown` has had its time on screen. Anything recorded since it was
+    /// read (it is the start of the record) is still owed.
+    func switchesWereAnnounced(_ shown: BaseSwitches) {
+        var owed = unannouncedSwitches
+        owed.switched.removeFirst(min(shown.switched.count, owed.switched.count))
+        owed.keptForSaves.removeFirst(min(shown.keptForSaves.count, owed.keptForSaves.count))
+        owed.keptForSession.removeFirst(min(shown.keptForSession.count, owed.keptForSession.count))
+        if owed == BaseSwitches() {
+            defaults.removeObject(forKey: Self.unannouncedSwitchesKey)
+        } else {
+            defaults.set(try? JSONEncoder().encode(owed), forKey: Self.unannouncedSwitchesKey)
+        }
     }
 
     /// How many games the one-time pass takes between two returns of the

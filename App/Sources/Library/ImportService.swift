@@ -2,7 +2,7 @@ import Foundation
 
 /// A game whose base an import changed: `game` went from the base named
 /// `from` to the one named `to`.
-struct BaseSwitch: Equatable {
+struct BaseSwitch: Equatable, Codable {
     let game: String
     let from: String
     let to: String
@@ -10,7 +10,7 @@ struct BaseSwitch: Equatable {
 
 /// What an arriving IWAD did to the games on the app's Freedoom
 /// (`LibraryService.switchMapSetsOffFreedoom`).
-struct BaseSwitches: Equatable {
+struct BaseSwitches: Equatable, Codable {
     /// Games that moved to the new base.
     var switched: [BaseSwitch] = []
     /// Games that would have moved but have saves, so they stay on `from`
@@ -300,24 +300,14 @@ final class ImportService {
     /// request that has started is left to finish, so its store write and
     /// its keep/quarantine/delete decision stay consistent; whatever is left
     /// is picked up by a later call. The outcome so far is still announced.
-    ///
-    /// `alsoReporting` is what the one-time pass over an existing library
-    /// moved (`LibraryService.switchExistingMapSetsOffFreedoom`), which the
-    /// launch's adoption announces with whatever it imports: there is one
-    /// banner, and a notice of its own would be replaced by this one.
     @discardableResult
-    func importFiles(_ requests: [ImportRequest], from route: ImportRoute,
-                     alsoReporting moved: BaseSwitches = BaseSwitches()) async -> ImportOutcome {
+    func importFiles(_ requests: [ImportRequest], from route: ImportRoute) async -> ImportOutcome {
         var outcome = ImportOutcome()
         for request in requests {
             guard !Task.isCancelled else { break }
             await importRequest(request, from: route, into: &outcome)
         }
         usage.recordImport(outcome)
-        // The pass ran before these imports, so what it did is said first.
-        outcome.switched = moved.switched + outcome.switched
-        outcome.keptForSaves = moved.keptForSaves + outcome.keptForSaves
-        outcome.keptForSession = moved.keptForSession + outcome.keptForSession
         notices.post(outcome: outcome, quarantines: route.quarantinesRejects)
         NotificationCenter.default.post(name: .libraryDidChange, object: nil)
         return outcome
@@ -345,14 +335,14 @@ final class ImportService {
     /// Call on launch/foreground. Runs off the launch path: see
     /// `importFiles(_:from:)`.
     @discardableResult
-    func adoptLooseFiles(alsoReporting moved: BaseSwitches = BaseSwitches()) async -> ImportOutcome {
+    func adoptLooseFiles() async -> ImportOutcome {
         let docs = URL.documentsDirectory
         var candidates = looseFiles(in: docs)
         let inbox = docs.appendingPathComponent("Inbox", isDirectory: true)
         if FileManager.default.fileExists(atPath: inbox.path) {
             candidates += looseFiles(in: inbox)
         }
-        return await importFiles(candidates.map { ImportRequest(url: $0) }, from: .adoption, alsoReporting: moved)
+        return await importFiles(candidates.map { ImportRequest(url: $0) }, from: .adoption)
     }
 
     private func importRequest(_ request: ImportRequest, from route: ImportRoute,

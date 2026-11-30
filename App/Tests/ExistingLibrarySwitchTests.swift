@@ -16,7 +16,11 @@ final class ExistingLibrarySwitchTests: XCTestCase {
     var tmp: URL!
     var defaultsName: String!
 
-    /// Before the player's IWAD, the day it was imported, and after.
+    /// A Loadout's day (1.0, 1.1), then the first launch of a build with
+    /// games (1.2 on), then: before the player's IWAD, the day it was
+    /// imported, and after.
+    private let loadoutDays = Date(timeIntervalSince1970: 100_000)
+    private let firstGameBuild = Date(timeIntervalSince1970: 500_000)
     private let earlier = Date(timeIntervalSince1970: 1_000_000)
     private let imported = Date(timeIntervalSince1970: 2_000_000)
     private let later = Date(timeIntervalSince1970: 3_000_000)
@@ -34,6 +38,9 @@ final class ExistingLibrarySwitchTests: XCTestCase {
         defaultsName = "ExistingLibrarySwitchTests-\(UUID().uuidString)"
         service.defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
         try service.seedBundledContentIfNeeded()
+        // The app's Freedoom games were made at that first launch.
+        for game in try service.games() where game.isBaseGame { game.createdAt = firstGameBuild }
+        try service.saveChanges()
     }
 
     override func tearDown() async throws {
@@ -58,7 +65,9 @@ final class ExistingLibrarySwitchTests: XCTestCase {
                           kindRaw: WADKind.iwad.rawValue, sha1: UUID().uuidString,
                           gameFamilyRaw: family.rawValue, importDate: date ?? imported, hasMaps: true)
         context.insert(wad)
-        context.insert(Game.baseGame(for: wad))
+        let baseGame = Game.baseGame(for: wad)
+        baseGame.createdAt = date ?? imported
+        context.insert(baseGame)
         try context.save()
         if present {
             let lumps = lumps ?? (family == .doom1 ? ["E1M1", "E2M1", "E3M1"] : ["MAP01"])
@@ -389,56 +398,227 @@ final class ExistingLibrarySwitchTests: XCTestCase {
         XCTAssertTrue(passHasRun)
     }
 
-    // MARK: The notice
+    // MARK: Games that were Loadouts
 
-    /// What the pass did is said by the launch's adoption, in the sentences
-    /// an import uses, whether or not that adoption imports anything.
-    func testTheLaunchNoticeNamesWhatMovedAndWhatStayed() async throws {
+    /// A Loadout was built by hand, base and all, and 1.2 or 1.3 made it a
+    /// game with the Loadout's own date. The app paired nothing there, so
+    /// it stays, though it was made before the player's IWAD.
+    func testAGameThatWasALoadoutStays() async throws {
+        let doom2 = try ownIWAD("doom2.wad")
+        let loadout = try gameOnFreedoom("my sunlust", made: loadoutDays)
+        let paired = try gameOnFreedoom("valiant", made: earlier)
+        let freedoom = try freedoom().id
+
+        let moved = await service.switchExistingMapSetsOffFreedoom()
+
+        XCTAssertEqual(loadout.baseID, freedoom)
+        XCTAssertNil(loadout.basePairing)
+        XCTAssertEqual(paired.baseID, doom2.id)
+        XCTAssertEqual(moved.switched.map(\.game), ["valiant"])
+        XCTAssertEqual(moved.keptForSaves, [])
+    }
+
+    /// The marker is the oldest base game, whichever it is: an IWAD of the
+    /// player's own from 1.0 became a base game at the same first launch.
+    func testPairingBeganWhenTheOldestBaseGameWasMade() throws {
+        try ownIWAD("doom2.wad", on: later)
+        _ = try gameOnFreedoom("sunlust", made: loadoutDays)
+        XCTAssertEqual(LibraryService.pairingBeganOnThisInstall(try service.games()), firstGameBuild)
+        XCTAssertNil(LibraryService.pairingBeganOnThisInstall([]))
+    }
+
+    // MARK: A Freedoom the player imported
+
+    /// Another Freedoom is not the game a map set was made for: nothing
+    /// moves onto one. Known by the `FREEDOOM` lump every release carries.
+    func testNothingMovesOntoAFreedoomThePlayerImported() async throws {
+        try ownIWAD("freedoom2-0.12.wad", lumps: ["MAP01", "FREEDOOM"])
+        let game = try gameOnFreedoom("sunlust", made: earlier)
+        let freedoom = try freedoom().id
+
+        let moved = await service.switchExistingMapSetsOffFreedoom()
+
+        XCTAssertEqual(game.baseID, freedoom)
+        XCTAssertEqual(moved, BaseSwitches())
+    }
+
+    /// A second row for the very file the app came with (early builds could
+    /// leave one) is the same Freedoom, whatever its lumps say.
+    func testNothingMovesOntoASecondRowOfTheAppsOwnFreedoom() async throws {
+        let twin = try ownIWAD("freedoom2 2.wad")
+        twin.sha1 = try freedoom().sha1
+        try service.saveChanges()
+        let game = try gameOnFreedoom("sunlust", made: earlier)
+        let freedoom = try freedoom().id
+
+        let moved = await service.switchExistingMapSetsOffFreedoom()
+
+        XCTAssertEqual(game.baseID, freedoom)
+        XCTAssertEqual(moved, BaseSwitches())
+    }
+
+    func testARealIWADIsChosenOverAFreedoomThePlayerImported() async throws {
+        let copy = try ownIWAD("a-freedoom2.wad", on: later, lumps: ["MAP01", "FREEDOOM"])
+        try service.markPlayed(try XCTUnwrap(try service.game(id: copy.id)))
+        let doom2 = try ownIWAD("doom2.wad")
+        let game = try gameOnFreedoom("sunlust", made: earlier)
+
+        let moved = await service.switchExistingMapSetsOffFreedoom()
+
+        XCTAssertEqual(game.baseID, doom2.id)
+        XCTAssertEqual(moved.switched, [BaseSwitch(game: "sunlust", from: "Freedoom Phase 2", to: "doom2")])
+    }
+
+    /// The import switch has the same rule: importing a Freedoom takes no
+    /// game off the app's.
+    func testImportingAFreedoomMovesNothing() throws {
+        let game = try gameOnFreedoom("sunlust", made: earlier, pairing: .app)
+        let freedoom = try freedoom().id
+        try makeWAD(magic: "IWAD", lumps: ["MAP01", "FREEDOOM"])
+            .write(to: tmp.appendingPathComponent("freedoom2-0.12.wad"))
+        var bases = BaseSwitches()
+        try service.registerImported(filename: "freedoom2-0.12.wad", sha1: UUID().uuidString,
+                                     kind: WADKind.iwad.rawValue, family: GameFamily.doom2.rawValue,
+                                     hasMaps: true, bases: &bases)
+
+        XCTAssertEqual(game.baseID, freedoom)
+        XCTAssertEqual(bases, BaseSwitches())
+    }
+
+    // MARK: The notice is owed until it has been shown
+
+    private func relaunched() throws -> LibraryService {
+        let again = LibraryService(context: context, store: WADStore(directory: tmp))
+        again.bundledContentDirectory = try FreedoomFixture.directory()
+        again.defaults = service.defaults
+        return again
+    }
+
+    /// What the pass did is written down with the save, and stays written
+    /// across a launch until it has been shown.
+    func testWhatThePassDidIsOwedUntilItIsShown() async throws {
         try ownIWAD("doom.wad", family: .doom1)
         _ = try gameOnFreedoom("sigil", family: .doom1, made: earlier)
         let saved = try gameOnFreedoom("sigil2", family: .doom1, made: earlier)
         try writeSave(for: saved)
+
         let moved = await service.switchExistingMapSetsOffFreedoom()
 
-        let notices = ImportNotices()
-        let importer = ImportService(
-            library: service, store: WADStore(directory: tmp), notices: notices,
-            usage: UsageStore(directory: tmp.appendingPathComponent("Diagnostics", isDirectory: true)))
-        let outcome = await importer.importFiles([], from: .adoption, alsoReporting: moved)
+        XCTAssertEqual(service.unannouncedSwitches, moved)
+        let nextLaunch = try relaunched()
+        XCTAssertEqual(nextLaunch.unannouncedSwitches, moved, "the app was closed before the notice")
+        let again = await nextLaunch.switchExistingMapSetsOffFreedoom()
+        XCTAssertEqual(again, BaseSwitches())
+        XCTAssertEqual(nextLaunch.unannouncedSwitches, moved, "a pass that has run adds nothing")
 
-        XCTAssertEqual(outcome.switched, moved.switched)
-        XCTAssertEqual(notices.current,
-            "sigil now uses doom instead of Freedoom Phase 1. You can change it on its page."
-            + " · sigil2 has saves, so it still uses Freedoom Phase 1. You can change its base on its page.")
+        nextLaunch.switchesWereAnnounced(moved)
+        XCTAssertEqual(nextLaunch.unannouncedSwitches, BaseSwitches())
+        XCTAssertEqual(try relaunched().unannouncedSwitches, BaseSwitches())
     }
 
-    /// With something imported at the same launch, one notice says both.
-    func testTheLaunchNoticeCarriesAnImportOfTheSameLaunch() async throws {
+    /// A pass that stops part way has still done what it saved, and the
+    /// player is owed that; the retry adds the rest to it.
+    func testAPassStoppedPartWayOwesWhatItSavedAndTheRetryAddsTheRest() async throws {
+        try ownIWAD("doom2.wad")
+        let count = LibraryService.switchChunkSize * 2
+        for index in 0..<count { _ = try gameOnFreedoom("map\(index)", made: earlier) }
+        struct SaveFailed: Error {}
+        var saves = 0
+        service.beforeSavingSwitches = {
+            saves += 1
+            if saves == 2 { throw SaveFailed() }
+        }
+
+        let first = await service.switchExistingMapSetsOffFreedoom()
+
+        XCTAssertFalse(passHasRun)
+        XCTAssertFalse(first.switched.isEmpty)
+        XCTAssertLessThan(first.switched.count, count)
+        XCTAssertEqual(service.unannouncedSwitches, first)
+
+        let second = try await relaunched().switchExistingMapSetsOffFreedoom()
+        XCTAssertTrue(passHasRun)
+        XCTAssertEqual(first.switched.count + second.switched.count, count)
+        XCTAssertEqual(service.unannouncedSwitches.switched, first.switched + second.switched,
+                       "one notice for both launches' work")
+    }
+
+    func testTheNoticeNamesWhatStayedAndWhatMoved() async throws {
         try ownIWAD("doom.wad", family: .doom1)
         _ = try gameOnFreedoom("sigil", family: .doom1, made: earlier)
-        let moved = await service.switchExistingMapSetsOffFreedoom()
+        let saved = try gameOnFreedoom("sigil2", family: .doom1, made: earlier)
+        try writeSave(for: saved)
+        _ = await service.switchExistingMapSetsOffFreedoom()
+        let notices = ImportNotices()
 
+        XCTAssertTrue(notices.announceSwitches(of: service, canBeSeen: true))
+
+        XCTAssertEqual(notices.current,
+            "sigil2 has saves, so it still uses Freedoom Phase 1. You can change its base on its page."
+            + " · sigil now uses doom instead of Freedoom Phase 1. You can change it on its page.")
+        XCTAssertNotEqual(service.unannouncedSwitches, BaseSwitches(), "up, but not yet seen")
+    }
+
+    /// An import's notice at the same launch (a file opened into the app, or
+    /// one waiting in Documents) does not take its place. It comes after.
+    func testAnImportAtTheSameLaunchDoesNotReplaceTheNotice() async throws {
+        try ownIWAD("doom.wad", family: .doom1)
+        _ = try gameOnFreedoom("sigil", family: .doom1, made: earlier)
+        _ = await service.switchExistingMapSetsOffFreedoom()
         let notices = ImportNotices()
         let importer = ImportService(
             library: service, store: WADStore(directory: tmp), notices: notices,
             usage: UsageStore(directory: tmp.appendingPathComponent("Diagnostics", isDirectory: true)))
+        notices.announceSwitches(of: service, canBeSeen: true)
         let dropped = tmp.appendingPathComponent("dropped", isDirectory: true)
         try FileManager.default.createDirectory(at: dropped, withIntermediateDirectories: true)
         let file = dropped.appendingPathComponent("valiant.wad")
         try makeWAD(magic: "PWAD", lumps: ["MAP01"]).write(to: file)
-        await importer.importFiles([ImportRequest(url: file)], from: .picker, alsoReporting: moved)
 
-        XCTAssertEqual(notices.current,
-            "Added valiant · sigil now uses doom instead of Freedoom Phase 1. You can change it on its page.")
+        await importer.importFiles(at: [file], from: .openIn)
+
+        let ours = "sigil now uses doom instead of Freedoom Phase 1. You can change it on its page."
+        XCTAssertEqual(notices.current, ours)
+        // Tapped away: seen, forgotten, and the import's notice is up.
+        notices.dismiss()
+        XCTAssertEqual(service.unannouncedSwitches, BaseSwitches())
+        XCTAssertEqual(notices.current, "Added valiant")
+        XCTAssertFalse(notices.announceSwitches(of: service, canBeSeen: true), "shown once")
     }
 
-    /// An adoption with nothing to report says nothing, as before.
-    func testAnAdoptionWithNothingToReportPostsNoNotice() async throws {
+    /// Not shown where it cannot be seen, and taken down unseen when the
+    /// app leaves the foreground: it comes back, until it has had its time.
+    func testTheNoticeWaitsForAMomentItCanBeSeen() async throws {
+        try ownIWAD("doom.wad", family: .doom1)
+        let game = try gameOnFreedoom("sigil", family: .doom1, made: earlier)
+        let moved = await service.switchExistingMapSetsOffFreedoom()
         let notices = ImportNotices()
-        let importer = ImportService(
-            library: service, store: WADStore(directory: tmp), notices: notices,
-            usage: UsageStore(directory: tmp.appendingPathComponent("Diagnostics", isDirectory: true)))
-        await importer.importFiles([], from: .adoption, alsoReporting: BaseSwitches())
+
+        XCTAssertFalse(notices.announceSwitches(of: service, canBeSeen: false), "in the background")
+        service.gameInSession = game.id
+        XCTAssertFalse(notices.announceSwitches(of: service, canBeSeen: true), "a game is over the shelf")
+        service.gameInSession = nil
+        XCTAssertNil(notices.current)
+
+        XCTAssertTrue(notices.announceSwitches(of: service, canBeSeen: true))
+        notices.withdrawHeld()
+        XCTAssertNil(notices.current)
+        XCTAssertEqual(service.unannouncedSwitches, moved, "withdrawn is not seen")
+
+        notices.displayTime = { _ in .milliseconds(30) }
+        XCTAssertTrue(notices.announceSwitches(of: service, canBeSeen: true))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while notices.current != nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(notices.current)
+        XCTAssertEqual(service.unannouncedSwitches, BaseSwitches(), "up for its whole time is seen")
+    }
+
+    func testALibraryNothingWasDoneToHasNothingToAnnounce() async throws {
+        _ = await service.switchExistingMapSetsOffFreedoom()
+        let notices = ImportNotices()
+        XCTAssertFalse(notices.announceSwitches(of: service, canBeSeen: true))
         XCTAssertNil(notices.current)
     }
 }

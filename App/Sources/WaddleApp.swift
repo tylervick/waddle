@@ -11,9 +11,6 @@ struct WaddleApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isAdopting = false
     @State private var adoptionQueued = false
-    /// What the one-time pass moved (`runLaunchPass`), until an adoption
-    /// pass has announced it.
-    @State private var unannouncedSwitches = BaseSwitches()
 
     init() {
         // The canvas boots this app only as a host for #Preview content; its
@@ -76,6 +73,7 @@ struct WaddleApp: App {
                 // And the one-time pass over an existing library (issue
                 // #587), so a reset launch settles it as a new install does.
                 UserDefaults.standard.removeObject(forKey: LibraryService.didSwitchExistingMapSetsKey)
+                UserDefaults.standard.removeObject(forKey: LibraryService.unannouncedSwitchesKey)
             }
             #endif
 
@@ -232,8 +230,25 @@ struct WaddleApp: App {
                                         to: Self.phaseName(newPhase)))
                         // Launch is covered by .task above; this catches files dropped
                         // into Documents via the Files app while we were backgrounded.
+                        // What the one-time pass did (issue #587) is owed
+                        // to the player until it has been on screen: off
+                        // when the app leaves the foreground, back when it
+                        // returns.
+                        if newPhase == .active {
+                            ImportNotices.shared.announceSwitches(of: library, canBeSeen: true)
+                        } else {
+                            ImportNotices.shared.withdrawHeld()
+                        }
                         guard oldPhase == .background, newPhase == .active else { return }
                         Task { await runAdoption() }
+                    }
+                    // The same when a game starts over the shelf, and ends.
+                    .onReceive(NotificationCenter.default.publisher(for: .gameSessionDidChange)) { _ in
+                        if library.gameInSession == nil {
+                            ImportNotices.shared.announceSwitches(of: library, canBeSeen: Self.isInTheForeground)
+                        } else {
+                            ImportNotices.shared.withdrawHeld()
+                        }
                     }
                     .onOpenURL { url in
                         Task { await importer.importFile(at: url, from: .openIn) }
@@ -275,24 +290,34 @@ struct WaddleApp: App {
         defer { isAdopting = false }
         repeat {
             adoptionQueued = false
-            let moved = unannouncedSwitches
-            unannouncedSwitches = BaseSwitches()
-            await importer.adoptLooseFiles(alsoReporting: moved)
+            await importer.adoptLooseFiles()
         } while adoptionQueued
     }
+
+    /// Asked of UIKit, not of `scenePhase`: an `App`'s copy of that can be a
+    /// launch old by the time an awaited pass returns.
+    @MainActor
+    private static var isInTheForeground: Bool { UIApplication.shared.applicationState == .active }
 
     /// What a launch does once the first frame is up: the one-time pass over
     /// a library an earlier build left with map sets on the app's Freedoom
     /// beside the player's own IWAD (issue #587), then the launch's adoption
-    /// pass, which says what the pass moved in its notice and refreshes the
-    /// shelf. On every launch after the first with this build, and on a new
-    /// install, the pass reads one flag and returns. A second window's call
-    /// returns at once too.
+    /// pass. What the pass did, at this launch or at one that ended before
+    /// the player was shown it, goes up as a notice that no other replaces
+    /// (`ImportNotices.announceSwitches`); the adoption's own notice waits
+    /// behind it. If the app is not in the foreground yet, the change of
+    /// scene phase brings it up (`onChange` above). On every launch after the first with this
+    /// build, and on a new install, the pass reads one flag and returns. A
+    /// second window's call returns at once too.
     @MainActor
     private func runLaunchPass() async {
         if let library {
             let moved = await library.switchExistingMapSetsOffFreedoom()
-            unannouncedSwitches += moved
+            ImportNotices.shared.announceSwitches(of: library, canBeSeen: Self.isInTheForeground)
+            // The shelf drew before the pass: its tiles' art follows the base.
+            if !moved.switched.isEmpty {
+                NotificationCenter.default.post(name: .libraryDidChange, object: nil)
+            }
         }
         await runAdoption()
     }
