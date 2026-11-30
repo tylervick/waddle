@@ -201,6 +201,11 @@ What does not move:
   (§3.2); an import does not go round that. The game stays on Freedoom and
   the notice says so: "SIGIL has saves, so it still uses Freedoom Phase 1.
   You can change its base on its page."
+- **The game being played.** An import can run during a session (adoption
+  on return from the background, Open In). The engine has the old base
+  loaded and may write the game's first save before it ends, so that game
+  stays, and the notice says "SIGIL was being played, so it still uses
+  Freedoom Phase 1. You can change its base on its page."
 - **A base the player chose** on the game's page. Each game records who
   chose its base (`Game.basePairing`). A game from before that was recorded
   moves only if the library held no IWAD of the player's own in the family
@@ -210,6 +215,9 @@ What does not move:
   loads another file with it, so it is never the base a game is moved to.
 - A game on an imported base, a game of the other family, and a base game.
   A second IWAD of the player's own does not take games from the first.
+
+A switch is saved and announced together, or it does not happen: if it
+cannot be saved, every game is put back as it was and the import stands.
 
 ### 4.2 Naming
 

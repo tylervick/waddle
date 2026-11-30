@@ -95,6 +95,16 @@ final class ImportNoticesTests: XCTestCase {
             + "You can change their bases on their pages.")
     }
 
+    func testTheGameThatWasBeingPlayedIsNamedWithWhereToChangeIt() {
+        var outcome = ImportOutcome()
+        outcome.imported = ["DOOM"]
+        outcome.games = ["DOOM"]
+        outcome.keptForSession = [BaseSwitch(game: "SIGIL", from: "Freedoom Phase 1", to: "The Ultimate DOOM")]
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added DOOM · SIGIL was being played, so it still uses Freedoom Phase 1. "
+            + "You can change its base on its page.")
+    }
+
     /// A notice stays up 6 s, and longer when it takes longer to read: the
     /// notice of a changed base is the only place the change is announced.
     func testALongNoticeStaysUpLonger() {

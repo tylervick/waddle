@@ -67,6 +67,11 @@ final class ImportNotices {
                 ? "\(names) now uses \(group[0].to) instead of \(group[0].from). You can change it on its page."
                 : "\(names) now use \(group[0].to) instead of \(group[0].from). You can change them on their pages.")
         }
+        // The game in a session when the import ran is not moved under it.
+        for kept in outcome.keptForSession {
+            parts.append("\(kept.game) was being played, so it still uses \(kept.from). "
+                + "You can change its base on its page.")
+        }
         // Games with saves are not moved for the player: the page asks first.
         var keptOn: [(base: String, games: [String])] = []
         for kept in outcome.keptForSaves {

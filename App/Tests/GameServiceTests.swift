@@ -635,6 +635,52 @@ final class GameServiceTests: XCTestCase {
         XCTAssertEqual(bases.switched, [BaseSwitch(game: "valiant", from: "Freedoom Phase 2", to: "doom2")])
     }
 
+    /// An import can run while a game is being played (adoption on return
+    /// from the background, Open In). The engine has the old base loaded,
+    /// and the game may write its first save before the session ends.
+    func testTheGameBeingPlayedIsNotMovedAndIsReportedApart() throws {
+        try service.seedBundledContentIfNeeded()
+        let playing = try mapSetOnFreedoom("sunlust.wad")
+        let other = try mapSetOnFreedoom("valiant.wad")
+        let freedoom = try freedoom2().id
+        service.gameInSession = playing.id
+        var bases = BaseSwitches()
+        let doom2 = try arrive("doom2.wad", bases: &bases)
+        XCTAssertEqual(playing.baseID, freedoom)
+        XCTAssertEqual(playing.basePairing, .app)
+        XCTAssertEqual(other.baseID, doom2.id)
+        XCTAssertEqual(bases.keptForSession, [BaseSwitch(game: "sunlust", from: "Freedoom Phase 2", to: "doom2")])
+        XCTAssertEqual(bases.switched, [BaseSwitch(game: "valiant", from: "Freedoom Phase 2", to: "doom2")])
+        XCTAssertEqual(bases.keptForSaves, [])
+    }
+
+    /// A switch is saved and announced, or it did not happen. If its save
+    /// fails, the import still stands, nothing is reported as moved, and no
+    /// later save persists a move nobody was told about.
+    func testASwitchThatCannotBeSavedLeavesEveryGameAsItWas() throws {
+        try service.seedBundledContentIfNeeded()
+        let first = try mapSetOnFreedoom("sunlust.wad")
+        let second = try mapSetOnFreedoom("valiant.wad")
+        let freedoom = try freedoom2().id
+        struct SaveFailed: Error {}
+        service.beforeSavingSwitches = { throw SaveFailed() }
+        var bases = BaseSwitches()
+        let doom2 = try arrive("doom2.wad", bases: &bases)
+        XCTAssertNotNil(try service.game(id: doom2.id), "the IWAD is registered all the same")
+        XCTAssertEqual(bases, BaseSwitches())
+        try service.saveChanges()
+        for game in [first, second] {
+            XCTAssertEqual(game.baseID, freedoom)
+            XCTAssertEqual(game.basePairing, .app)
+            XCTAssertEqual(try service.game(id: game.id)?.baseID, freedoom)
+        }
+        // And with the fault gone, the next IWAD of theirs moves them.
+        service.beforeSavingSwitches = nil
+        _ = try arrive("tnt.wad", bases: &bases)
+        XCTAssertEqual(Set(bases.switched.map(\.game)), ["sunlust", "valiant"])
+        XCTAssertEqual(first.baseID, doom2.id, "the base import would choose: by title, neither played")
+    }
+
     func testADuplicateKeepsWhoChoseItsBaseUnlessItIsHowThePlayerChoseAnother() throws {
         try service.seedBundledContentIfNeeded()
         let game = try mapSetOnFreedoom()

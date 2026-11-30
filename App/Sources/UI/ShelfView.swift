@@ -1197,6 +1197,10 @@ struct ShelfView: View {
         defer { usage.end(exitCode: usageExitCode) }
         do {
             let plan = try GameLauncher.prepare(game, library: library, mode: mode)
+            // An import that runs during the session must not change this
+            // game's base under the engine (issue #575).
+            library.gameInSession = game.id
+            defer { library.gameInSession = nil }
             let exitCode = EngineSession.play(arguments: plan.arguments, scheme: plan.scheme)
             lastExitCode = exitCode
             usageExitCode = exitCode

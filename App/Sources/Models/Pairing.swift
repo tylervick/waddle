@@ -17,6 +17,11 @@ enum Pairing {
         var cameWithTheApp: Bool = false
 
         /// An IWAD the player brought, as against the app's Freedoom.
+        ///
+        /// Draft pull request 565 renames `cameWithTheApp` to `isFreedoom`
+        /// (known by content hash once no build bundles Freedoom). What the
+        /// two changes need of each other when they meet is listed in a
+        /// comment on that pull request and in the description of 580.
         var isThePlayersOwn: Bool { !file.isBundled && !cameWithTheApp }
     }
 

@@ -764,6 +764,8 @@ final class LibraryService {
     /// only the map's own lumps, so under another IWAD the save loads with
     /// no question and the wrong surfaces. The game's page asks before such
     /// a change (`GamePage.warnsBeforeApplying`); this must not go round it.
+    /// The game whose session is running (`gameInSession`) stays too, and is
+    /// reported apart: it may have no save yet and write one before it ends.
     ///
     /// `restored` is true when `arrived` is a row that was already in the
     /// library and has its file back: the player then had that IWAD before.
@@ -789,7 +791,10 @@ final class LibraryService {
             decidedBase = .some(chosen)
             return chosen
         }
+        // Everything that can fail is read before anything is changed, so a
+        // failure here leaves every game as it was.
         var result = BaseSwitches()
+        var moves: [(game: Game, oldBase: UUID?, oldPairing: BasePairing?, newBase: UUID)] = []
         for game in try games() where !game.isBaseGame {
             guard let oldBase = candidate(game.baseID), !oldBase.isThePlayersOwn,
                   oldBase.file.gameFamily == family,
@@ -799,17 +804,48 @@ final class LibraryService {
             let mapSet = try game.fileIDs.lazy.compactMap { try self.wad(id: $0) }.first { $0.role == .mapSet }
             guard let mapSet, mapSet.gameFamily == family, let newBase = newBase() else { continue }
             let change = BaseSwitch(game: game.name, from: oldBase.file.displayName, to: newBase.displayName)
+            // The game being played: the engine has its old base loaded, and
+            // a save it writes from here on carries that base's numbers.
+            guard game.id != gameInSession else {
+                result.keptForSession.append(change)
+                continue
+            }
             guard saveSlots(forKey: game.id).isEmpty else {
                 result.keptForSaves.append(change)
                 continue
             }
-            game.baseID = newBase.id
-            game.basePairing = .app
+            moves.append((game, game.baseID, game.basePairing, newBase.id))
             result.switched.append(change)
         }
-        try context.save()
+        for move in moves {
+            move.game.baseID = move.newBase
+            move.game.basePairing = .app
+        }
+        // A switch is saved and announced, or it did not happen: if the save
+        // fails, the games go back to what they were, so that no later save
+        // can persist a move nobody was told about.
+        do {
+            try beforeSavingSwitches?()
+            try context.save()
+        } catch {
+            for move in moves {
+                move.game.baseID = move.oldBase
+                move.game.basePairing = move.oldPairing
+            }
+            throw error
+        }
         return result
     }
+
+    /// The game whose engine session is running, if one is. `ShelfView` sets
+    /// it around the session; `switchMapSetsOffFreedoom` leaves that game's
+    /// base alone. An import can run meanwhile: adoption runs whenever the
+    /// app returns from the background, and Open In at any time.
+    var gameInSession: UUID?
+
+    /// Test-only: runs just before a switch is saved, so a test can make
+    /// that save fail. Never set by the app.
+    var beforeSavingSwitches: (() throws -> Void)?
 
     /// Whether the engine refuses to load any other file with `iwad`: the
     /// shareware episode, which it knows as a Doom IWAD with neither `E3M1`

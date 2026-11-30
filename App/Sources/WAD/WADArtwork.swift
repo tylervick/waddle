@@ -115,10 +115,13 @@ enum WADArtwork {
     /// Maps a `Game` to the candidate URLs (+ cache key) `titleImage` should
     /// search: a base game is its own IWAD; a modded game searches its first
     /// PWAD (where TITLEPIC usually lives), falling back to the IWAD. `nil`
-    /// when the game is unpaired or its base cannot be resolved (a deleted
-    /// WAD).
+    /// when the game is unpaired, its base cannot be resolved (a deleted
+    /// WAD), or the game itself has been deleted.
     @MainActor
     static func candidates(for game: Game, library: LibraryService) -> (urls: [URL], cacheKey: String)? {
+        // A view can outlive its game, and reading a game the store has let
+        // go of traps (`Game.isGone`, issue #574).
+        guard !game.isGone else { return nil }
         guard let baseID = game.baseID, let iwad = try? library.wad(id: baseID) else { return nil }
         let firstPWAD = game.fileIDs
             .compactMap { try? library.wad(id: $0) }

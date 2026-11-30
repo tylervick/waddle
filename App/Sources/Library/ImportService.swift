@@ -17,10 +17,14 @@ struct BaseSwitches: Equatable {
     /// until the player changes the base on the game's page, which asks
     /// first. `to` is the base they would have moved to.
     var keptForSaves: [BaseSwitch] = []
+    /// The game that would have moved but whose session was running
+    /// (`LibraryService.gameInSession`). At most one.
+    var keptForSession: [BaseSwitch] = []
 
     static func += (lhs: inout BaseSwitches, rhs: BaseSwitches) {
         lhs.switched += rhs.switched
         lhs.keptForSaves += rhs.keptForSaves
+        lhs.keptForSession += rhs.keptForSession
     }
 }
 
@@ -43,6 +47,9 @@ struct ImportOutcome: Equatable {
     /// Games an imported IWAD would have taken off the app's Freedoom, left
     /// where they are because they have saves (`BaseSwitches.keptForSaves`).
     var keptForSaves: [BaseSwitch] = []
+    /// The same, for the game that was being played
+    /// (`BaseSwitches.keptForSession`).
+    var keptForSession: [BaseSwitch] = []
     /// Lines for rejections the player can act on, each naming its file and
     /// saying why: "Import failed for big.zip: This zip unpacks to more than
     /// 1 GB, the import limit." Every one also has its entry in `rejected`.
@@ -73,6 +80,7 @@ struct ImportOutcome: Equatable {
         unpaired += other.unpaired
         switched += other.switched
         keptForSaves += other.keptForSaves
+        keptForSession += other.keptForSession
         explained += other.explained
         for (name, reason) in other.rejected {
             var candidate = name
@@ -599,6 +607,7 @@ final class ImportService {
                 let bases = try library.repairFilename(of: existing, to: stored.filename, hasMaps: hasMaps)
                 outcome.switched += bases.switched
                 outcome.keptForSaves += bases.keptForSaves
+                outcome.keptForSession += bases.keptForSession
                 let displayName = (stored.filename as NSString).deletingPathExtension
                 outcome.imported.append(displayName)
                 // A restored map set never got a tile if it arrived with no
@@ -621,6 +630,7 @@ final class ImportService {
                                                     bases: &bases)
             outcome.switched += bases.switched
             outcome.keptForSaves += bases.keptForSaves
+            outcome.keptForSession += bases.keptForSession
             let displayName = (stored.filename as NSString).deletingPathExtension
             outcome.imported.append(displayName)
             categorize(wad, as: displayName, into: &outcome)
