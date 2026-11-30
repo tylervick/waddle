@@ -733,8 +733,9 @@ final class LibraryService {
     /// The IWAD a new map set of `family` pairs with — see `Pairing.chooseBase`.
     ///
     /// An IWAD known to be the shareware episode is never the answer (issue
-    /// #581). One whose file cannot be read is not known to be: a base whose
-    /// file is missing still pairs when it is the family's only one, so that
+    /// #581). One that cannot be told (its file cannot be read, and neither
+    /// its name nor its hash says) is not known to be: a base whose file is
+    /// missing still pairs when it is the family's only one, so that
     /// restoring it makes the map set playable.
     func pairBase(forFamily family: GameFamily) throws -> WADFile? {
         let candidates = try pairingCandidates().map { candidate in
@@ -869,15 +870,36 @@ final class LibraryService {
         isSharewareEpisode(iwad) ?? true
     }
 
-    /// The engine's test for the shareware episode, read from the file's
-    /// lumps; nil when the file cannot be read, which each caller rules on
-    /// for itself (`refusesMapSets`, `pairBase`).
+    /// The engine's decision on whether `iwad` is the shareware episode, made
+    /// in the engine's order (`IdentifyVersion` in `d_main.c`): the file's
+    /// name first (`iwads[]` in `d_iwad.c`, case ignored), and its lumps only
+    /// when the name settles nothing. The store keeps an import's own name
+    /// and that path is what `-iwad` is given, so a registered Doom stored as
+    /// `doom1.wad` is shareware to the engine whatever it holds.
+    ///
+    /// nil when the name settles nothing and the file cannot be read, which
+    /// each caller rules on for itself (`refusesMapSets`, `pairBase`). One
+    /// such file is still known: the shareware release in `IWADCatalog`, by
+    /// the hash its row keeps when the file is gone.
     func isSharewareEpisode(_ iwad: WADFile) -> Bool? {
         guard iwad.gameFamily == .doom1 else { return false }
+        let name = fileURL(for: iwad).lastPathComponent.lowercased()
+        if name == Self.nameTheEngineCallsShareware { return true }
+        let retailByName = Self.namesTheEngineCallsRetail.contains(name)
         guard let data = try? Data(contentsOf: fileURL(for: iwad), options: .mappedIfSafe),
-              let parsed = try? WADParser.parse(data) else { return nil }
+              let parsed = try? WADParser.parse(data) else {
+            return !retailByName && IWADCatalog.isSharewareEpisode(sha1: iwad.sha1) ? true : nil
+        }
+        if retailByName { return false }
         return !parsed.lumpNames.contains { $0.uppercased() == "E3M1" || $0.uppercased() == "E4M1" }
     }
+
+    /// The Doom-family names in the engine's `iwads[]` whose mode the name
+    /// alone decides. `doom.wad` is not among them: the engine reads it.
+    static let nameTheEngineCallsShareware = "doom1.wad"
+    static let namesTheEngineCallsRetail: Set<String> = [
+        "doomu.wad", "freedoom1.wad", "chex.wad", "chex3v.wad", "rekkrsa.wad", "rekkrsl.wad",
+    ]
 
     /// Turns a map-set file into its own game, paired on arrival (spec §3.5, §4.1).
     /// The one construction shared by every site that adopts a map set: fresh

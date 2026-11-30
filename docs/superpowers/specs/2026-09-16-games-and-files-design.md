@@ -185,8 +185,12 @@ most recently played. No match → unpaired.
 
 The shareware episode is never the match (issue #581): the engine ends a
 session that loads another file with it, so a map set beside it pairs with
-Freedoom Phase 1, and with no other Doom base is unpaired. It is told by the
-engine's own test, a Doom IWAD with neither `E3M1` nor `E4M1`.
+Freedoom Phase 1, and with no other Doom base is unpaired. It is told as the
+engine tells it, in the engine's order: by the stored file's name where the
+engine's table settles it (`doom1.wad` is shareware, `doomu.wad` and
+`freedoom1.wad` are not), otherwise by content, a Doom IWAD with neither
+`E3M1` nor `E4M1`. A row whose file is missing is told by its name, or by
+its hash where `IWADCatalog` lists it as the shareware release.
 
 Pairing is revisited in one case only (owner's decision, 2026-11-29, issue
 #575; it replaces "once at import and never revisited"): when an IWAD of the
