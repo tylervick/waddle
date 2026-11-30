@@ -617,6 +617,219 @@ final class ShelfPanelTests: XCTestCase {
         XCTAssertNil(model.panel)
     }
 
+    // MARK: An open iPhone Duo turned (issue #586)
+    //
+    // Open, a Duo is regular width held wide (951x669 pt) and held tall
+    // (669x951 pt), so a quarter turn changes no width class. What the
+    // model received on the simulator, 2026-11-30 (iOS 27.1, Xcode 27.1;
+    // seconds since launch), before it had a rule for this. Settings open
+    // as the column, turned from wide to tall:
+    //
+    //     23.083 systemSetPresented(false)
+    //            (nothing more; no windowWidthChanged; the panel was gone)
+    //
+    // Settings opened again on the tall window, then three more quarter
+    // turns round to upright (tall to wide, wide to tall, tall to wide):
+    //
+    //     (tall to wide)  nothing written, the column stayed
+    //     82.481 systemSetPresented(false)     wide to tall
+    //     86.944 systemSetPresented(true)      tall to wide
+    //
+    // And with the root reporting the window's size, the same turn:
+    //
+    //     24.145 systemSetPresented(false)
+    //     24.151 windowSizeChanged(669x951)
+    //
+    // 6 to 7 ms apart, the `false` first, in every turn logged.
+
+    private static let duoWide = CGSize(width: 951, height: 669)
+    private static let duoTall = CGSize(width: 669, height: 951)
+
+    /// A model on an open Duo held wide, as the root reports it at launch.
+    @MainActor
+    private func modelOnAnOpenDuoHeldWide() -> ShelfPanelModel {
+        let model = ShelfPanelModel()
+        model.windowSizeChanged(Self.duoWide)
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        return model
+    }
+
+    /// Wide to tall with Settings open, in the order measured: the
+    /// inspector's `false`, then the window's new size, and no change of
+    /// width class. The panel comes back, and reads as open meanwhile; the
+    /// `true` SwiftUI writes when the device is wide again finds it up.
+    @MainActor
+    func testTurningAnOpenDuoToTallKeepsThePanel() async throws {
+        let model = modelOnAnOpenDuoHeldWide()
+        model.panel = .settings
+        model.settingsPresentation.path = [.files]
+        let opened = model.opening
+
+        model.systemSetPresented(false)
+        model.windowSizeChanged(Self.duoTall)
+        XCTAssertEqual(model.panel, .settings, "the panel reads as closed while it comes back")
+        XCTAssertTrue(model.columnIsWanted, "the column's inset would be taken for a leftover while it comes back")
+        XCTAssertTrue(model.presentationsHeld, "what the panel had up is not held across the swap")
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(model.isPresented, "turned to tall, the panel did not come back")
+        XCTAssertEqual(model.panel, .settings)
+        XCTAssertEqual(model.settingsPresentation.path, [.files], "the panel came back without what it had pushed")
+        XCTAssertEqual(model.opening, opened, "a panel carried across a turn is the same opening")
+
+        // Back to wide: the size changes and nothing is written.
+        model.windowSizeChanged(Self.duoWide)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(model.isPresented)
+        XCTAssertEqual(model.panel, .settings)
+    }
+
+    /// The other order, not seen on the simulator: the root hears of the new
+    /// size before the inspector writes. A game's page this time.
+    @MainActor
+    func testASizeChangeJustBeforeTheColumnGoesBringsThePanelBackToo() async throws {
+        let model = modelOnAnOpenDuoHeldWide()
+        let game = Game(name: "Sunlust", baseID: nil)
+        model.panel = .game(game)
+
+        model.windowSizeChanged(Self.duoTall)
+        model.systemSetPresented(false)
+        XCTAssertEqual(model.panel, .game(game))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(model.isPresented, "turned to tall, the page did not come back")
+        XCTAssertEqual(model.panel, .game(game))
+    }
+
+    /// From tall with the panel brought back, bent to half open and opened
+    /// flat: the panel is the lower half's, and then the column again.
+    @MainActor
+    func testAPanelKeptAcrossATurnSurvivesTheBendThatFollows() async throws {
+        let model = modelOnAnOpenDuoHeldWide()
+        model.panel = .settings
+        model.systemSetPresented(false)
+        model.windowSizeChanged(Self.duoTall)
+        try await Task.sleep(for: .milliseconds(100))
+
+        model.foldChanged(isSplit: true)
+        XCTAssertEqual(model.lowerHalf, .settings, "bent from tall, the lower half lost the panel")
+        XCTAssertFalse(model.isPresented)
+        model.foldChanged(isSplit: false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(model.isPresented, "opened flat, the column did not come back")
+        XCTAssertEqual(model.panel, .settings)
+    }
+
+    /// A bend straight after the turn, before the column has gone back up:
+    /// the panel is still the player's, and goes to the lower half.
+    @MainActor
+    func testBendingBeforeTheTurnedPanelReturnsKeepsItInTheLowerHalf() async throws {
+        let model = modelOnAnOpenDuoHeldWide()
+        model.panel = .settings
+        model.systemSetPresented(false)
+        model.windowSizeChanged(Self.duoTall)
+        model.foldChanged(isSplit: true)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(model.lowerHalf, .settings)
+        XCTAssertFalse(model.isPresented, "the inspector went up in two halves")
+    }
+
+    /// Nothing open: a turn opens nothing, and the `true` the inspector may
+    /// write is still refused (#496's column is not wanted).
+    @MainActor
+    func testATurnWithNothingOpenPresentsNothing() async throws {
+        let model = modelOnAnOpenDuoHeldWide()
+        model.windowSizeChanged(Self.duoTall)
+        model.systemSetPresented(false)
+        model.windowSizeChanged(Self.duoWide)
+        model.systemSetPresented(true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(model.isPresented)
+        XCTAssertNil(model.panel)
+        XCTAssertFalse(model.columnIsWanted)
+    }
+
+    /// Closed with Done and then turned, in either order of the writes that
+    /// follow: nothing comes back.
+    @MainActor
+    func testAPanelClosedWithDoneIsNotBroughtBackByATurn() async throws {
+        let model = modelOnAnOpenDuoHeldWide()
+        model.panel = .settings
+        model.panel = nil
+        model.systemSetPresented(false)
+        model.windowSizeChanged(Self.duoTall)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(model.isPresented)
+        XCTAssertNil(model.panel)
+        XCTAssertNil(model.content)
+
+        model.windowSizeChanged(Self.duoWide)
+        model.systemSetPresented(true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(model.isPresented, "a turn brought back a panel closed with Done")
+    }
+
+    /// On a compact window the panel is the inspector's sheet and the player
+    /// can swipe it away (issue #579). That `false` with a change of the
+    /// window's size beside it and no change of width class (an iPad's
+    /// compact window dragged a little narrower) is not answered: the
+    /// rule is for a regular-width window, where there is no sheet to swipe.
+    @MainActor
+    func testASheetSwipedAwayOnACompactWindowIsNotBroughtBackByAChangeOfSize() async throws {
+        // A panel up on a compact window, with no change of width class
+        // behind it for the `false` to be paired with instead.
+        let model = ShelfPanelModel()
+        model.windowSizeChanged(CGSize(width: 375, height: 1376))
+        model.windowWidthChanged(isRegular: false, becameRegular: false)
+        model.panel = .settings
+        XCTAssertTrue(model.isPresented)
+
+        // The swipe, and the window resized in the same second.
+        model.systemSetPresented(false)
+        model.windowSizeChanged(CGSize(width: 360, height: 1376))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(model.isPresented, "a swiped sheet came back because the window changed size")
+        XCTAssertNil(model.panel)
+
+        // And the other order.
+        model.systemSetPresented(true)
+        model.windowSizeChanged(CGSize(width: 375, height: 1376))
+        model.systemSetPresented(false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(model.isPresented, "a swiped sheet came back because the window had changed size")
+    }
+
+    /// The first size the root reports is the window being measured. A
+    /// `false` beside it is not a turn.
+    @MainActor
+    func testTheFirstSizeReportedIsNotAChangeOfSize() async throws {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        model.panel = .settings
+        model.systemSetPresented(false)
+        model.windowSizeChanged(Self.duoWide)
+        model.windowSizeChanged(Self.duoWide)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(model.isPresented)
+        XCTAssertEqual(model.content, .settings)
+    }
+
+    /// One change of size answers one `false`. If the column is taken down
+    /// again with the window as it is, it stays down and what it showed is
+    /// kept, as for any `false` with nothing beside it.
+    @MainActor
+    func testOneChangeOfSizeBringsThePanelBackOnce() async throws {
+        let model = modelOnAnOpenDuoHeldWide()
+        model.panel = .settings
+        model.windowSizeChanged(Self.duoTall)
+        model.systemSetPresented(false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(model.isPresented)
+
+        model.systemSetPresented(false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(model.isPresented, "the model put the column up a second time for one change of size")
+        XCTAssertEqual(model.content, .settings)
+    }
+
     // MARK: A sheet the player swipes away (issue #579)
 
     /// An iPad's window narrowed with Settings open (the panel is now the

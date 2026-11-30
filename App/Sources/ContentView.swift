@@ -70,6 +70,17 @@ struct ContentView: View {
                 if changesPose, panelModel.panelHasDialogUp { LauncherFold.dismissDialogs() }
             }
         }
+        // The window's size, safe area and keyboard included, so that it
+        // changes when the window does and not when the keyboard comes up.
+        // An open iPhone Duo turned stays regular width, and the model has
+        // to know the window changed (issue #586).
+        .onGeometryChange(for: CGSize.self) { proxy in
+            let insets = proxy.safeAreaInsets
+            return CGSize(width: proxy.size.width + insets.leading + insets.trailing,
+                          height: proxy.size.height + insets.top + insets.bottom)
+        } action: { size in
+            panelModel.windowSizeChanged(size)
+        }
         .onChange(of: horizontalSizeClass, initial: true) { old, sizeClass in
             // Unfolding an iPhone Duo with nothing open leaves an empty
             // column up; the model deals with it. See `systemSetPresented`.

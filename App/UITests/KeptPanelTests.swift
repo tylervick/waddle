@@ -20,8 +20,11 @@ import XCTest
 /// swipe is the player's close and keeps nothing, and with it these passed
 /// with #577's fix taken out (review of pull request 584). What still keeps
 /// a panel is the inspector's `false` with nothing to bring the panel back:
-/// seen on an open iPhone Duo turned from wide to tall (issue #586), which
-/// only Device Hub's hinge can do. No gesture on an iPad or an iPhone
+/// first seen on an open iPhone Duo turned from wide to tall (issue #586,
+/// since fixed), and still made there by a tap on the shelf beside the
+/// panel while the Duo is held tall
+/// (`swiftui-inspector-writes-its-own-binding.md`), a pose only Device
+/// Hub's hinge can reach. No gesture on an iPad or an iPhone
 /// simulator makes that write: narrowing an iPad's window through 832, 752,
 /// 625 and 375 pt, each `false` came with a change of width class or was
 /// followed by SwiftUI's own `true`. So the tests press a debug-only button
