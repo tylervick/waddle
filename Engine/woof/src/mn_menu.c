@@ -637,6 +637,14 @@ static void M_Episode(int choice)
 {
     if (!EpiCustom)
     {
+#ifdef WOOF_IOS
+        // Issue #576: MN_OrderEpisodesForMapSet() may have moved the rows.
+        // Without UMAPINFO episodes the rest of this path takes the row to
+        // be the episode (epiChoice + 1), so turn the row back into its
+        // episode here. EpiMenuEpi[] is {1, 2, 3, 4} until rows move, which
+        // makes this the identity then.
+        choice = EpiMenuEpi[choice] - 1;
+#endif
         if ((gamemode == shareware) && choice)
         {
             M_StartMessage(DEH_String(SWSTRING), NULL, false);
@@ -2279,7 +2287,16 @@ void MN_ResetMenuTables(void)
 
     for (int i = 0; i < MAX_EPISODES; i++)
     {
-        if (EpisodeMenu[i].alttext != pristine.episode_menu[i].alttext)
+        // A name is the session's own (strdup'd by MN_AddEpisode) unless it
+        // is one of the pristine ones. Compare against every pristine row,
+        // not row i alone: MN_OrderEpisodesForMapSet() (issue #576) moves
+        // rows, and a string literal that changed rows must not be freed.
+        boolean ours = EpisodeMenu[i].alttext != NULL;
+        for (int j = 0; ours && j < MAX_EPISODES; j++)
+        {
+            ours = EpisodeMenu[i].alttext != pristine.episode_menu[j].alttext;
+        }
+        if (ours)
         {
             free((void *)EpisodeMenu[i].alttext);
         }
@@ -2420,6 +2437,152 @@ boolean MN_PointOnSaveLoadSlot(int x, int y)
     return false;
 }
 
+// Issue #576. A map set that adds an episode through UMAPINFO (SIGIL) has its
+// entry appended after the base game's four by MN_AddEpisode, so the game the
+// player opened was the last row of "Which Episode?" and the first row
+// started the IWAD's E1M1. This moves the rows the session's map set supplies
+// to the top, in their own order, and leaves the rest below in upstream's.
+//
+// "The map set" is the first file after the IWAD, in load order, that holds a
+// map marker lump (ExMy or MAPxx). The app passes a game's files to -file in
+// the order of its file list and calls a PWAD with such a lump a map set, so
+// this is the game's own map set and never a file attached after it: an
+// add-on that replaces E2M1 moves nothing. A row is the map set's when that
+// file holds the row's starting map or, in an episodic game, any ExMy of the
+// row's episode (so a map set that replaces only E2M3 still lists the second
+// episode first). Which file a lump name resolves to at run time is not
+// asked: a later file overriding the same marker does not change whose
+// episode it is.
+//
+// Presentation only. Each row keeps its name, hotkey and (episode, map)
+// together, and M_Episode() maps a row back to its episode on the path that
+// has no UMAPINFO episodes, so every row starts what it started before. Rects
+// stay with the positions, and the cursor stays on the first row. The tables
+// are restored by MN_ResetMenuTables() before every session.
+static boolean IsMapMarker(const char *name)
+{
+    // lumpinfo names are zero-padded to eight bytes, so a short name ends in
+    // '\0'; WADs are not required to store them in upper case.
+    const char c0 = toupper((unsigned char)name[0]);
+    const char c1 = toupper((unsigned char)name[1]);
+    const char c2 = toupper((unsigned char)name[2]);
+    return (c0 == 'E' && isdigit((unsigned char)name[1]) && c2 == 'M'
+            && isdigit((unsigned char)name[3]) && name[4] == '\0')
+           || (c0 == 'M' && c1 == 'A' && c2 == 'P'
+               && isdigit((unsigned char)name[3])
+               && isdigit((unsigned char)name[4]) && name[5] == '\0');
+}
+
+static void MN_OrderEpisodesForMapSet(void)
+{
+    // A Doom II family game without UMAPINFO episodes has no episode menu.
+    if ((gamemode == commercial && !EpiCustom) || EpiDef.numitems <= 1
+        || EpiDef.numitems > MAX_EPISODES || !wadfiles)
+    {
+        return;
+    }
+
+    const char *map_set = NULL;
+    for (int i = 0; i < numlumps && !map_set; i++)
+    {
+        if (lumpinfo[i].wad_file && lumpinfo[i].wad_file != wadfiles[0]
+            && IsMapMarker(lumpinfo[i].name))
+        {
+            map_set = lumpinfo[i].wad_file;
+        }
+    }
+    if (!map_set)
+    {
+        return; // a base game alone
+    }
+
+    boolean own[MAX_EPISODES] = {false};
+    for (int i = 0; i < numlumps; i++)
+    {
+        const char *name = lumpinfo[i].name;
+        if (lumpinfo[i].wad_file != map_set || !IsMapMarker(name))
+        {
+            continue;
+        }
+        for (int row = 0; row < EpiDef.numitems; row++)
+        {
+            const int epi = EpiMenuEpi[row];
+            if (!strncasecmp(name, MapName(epi, EpiMenuMap[row]), 8)
+                || (gamemode != commercial && name[4] == '\0'
+                    && name[1] - '0' == epi))
+            {
+                own[row] = true;
+            }
+        }
+    }
+
+    menuitem_t items[MAX_EPISODES];
+    short epis[MAX_EPISODES], maps[MAX_EPISODES];
+    int count = 0;
+    for (int pass = 0; pass < 2; pass++)
+    {
+        for (int row = 0; row < EpiDef.numitems; row++)
+        {
+            if (own[row] == (pass == 0))
+            {
+                items[count] = EpisodeMenu[row];
+                epis[count] = EpiMenuEpi[row];
+                maps[count] = EpiMenuMap[row];
+                count++;
+            }
+        }
+    }
+    for (int row = 0; row < EpiDef.numitems; row++)
+    {
+        items[row].rect = EpisodeMenu[row].rect;
+        EpisodeMenu[row] = items[row];
+        EpiMenuEpi[row] = epis[row];
+        EpiMenuMap[row] = maps[row];
+    }
+}
+
+// Debug/test telemetry: a map's lump name as MapName() gives it, written to
+// the caller's buffer. The debug HUD must not call MapName() itself: that
+// formats into one static buffer, the HUD's timer runs whenever the engine
+// pumps the main run loop (inside a level load, between tics), and engine
+// code keeps the pointer MapName() returned (the generic map title in
+// g_umapinfo.c is that pointer), so a HUD refresh would rewrite a name the
+// engine is still reading.
+void MN_DebugMapName(char *buf, size_t len, int episode, int map)
+{
+    if (gamemode == commercial)
+    {
+        M_snprintf(buf, len, "MAP%02d", map);
+    }
+    else
+    {
+        M_snprintf(buf, len, "E%dM%d", episode, map);
+    }
+}
+
+// Debug/test telemetry (WoofIOS_DebugMenuState's ep= field): the map each
+// row of the episode menu starts, top to bottom, as "E5M1|E1M1|...", or ""
+// when another menu is up. Read from the same tables M_ChooseSkill() uses.
+const char *MN_DebugEpisodeRows(void)
+{
+    static char buf[MAX_EPISODES * 16 + 1];
+    size_t len = 0;
+    buf[0] = '\0';
+    if (!menuactive || messageToPrint || setup_active || currentMenu != &EpiDef)
+    {
+        return buf;
+    }
+    for (int row = 0; row < EpiDef.numitems && row < MAX_EPISODES; row++)
+    {
+        char name[16];
+        MN_DebugMapName(name, sizeof(name), EpiMenuEpi[row],
+                        EpiCustom ? EpiMenuMap[row] : 1);
+        len += M_snprintf(buf + len, sizeof(buf) - len, "%s%s", row ? "|" : "",
+                          name);
+    }
+    return buf;
+}
+
 const char *MN_DebugMenuGeometry(void)
 {
     static char buf[64];
@@ -2503,6 +2666,11 @@ void M_Init(void)
     {
         EpiDef.numitems--;
     }
+
+#ifdef WOOF_IOS
+    // Issue #576; after the edit above so it sees the final entry count.
+    MN_OrderEpisodesForMapSet();
+#endif
 
     MN_SetupResetMenu();
     M_InitExtendedHelp(); // init extended help screens // phares 3/30/98

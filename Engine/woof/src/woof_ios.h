@@ -403,8 +403,10 @@ int WoofIOS_CopyPlaypal(unsigned char *buf, int cap);
 // Debug/test telemetry only, its own debug-HUD segment:
 //   "cm=<off|msg|setup|main|load|save|epi|skill|options|other> msg=<0|1>
 //    mp=<pointer writes> mt=<press+release writes> md=<presses dropped>
-//    iw=<item width> tgt=<x,y|x,y|...>"
-// where tgt lists the current big-font menu's item centres as window
+//    iw=<item width> ep=<E5M1|E1M1|...> map=<E5M1> tgt=<x,y|x,y|...>"
+// where ep lists the map each row of the episode menu starts, top to bottom
+// ("-" on any other menu), map is the level being played ("-" outside one,
+// demos included), tgt lists the current big-font menu's item centres as window
 // points, so a UI test taps real screen positions, and iw is the width of
 // an item's rect in window points (0 with no items), so it can tell how far
 // along a row a tap is still on the item. Counters reset at session start.
