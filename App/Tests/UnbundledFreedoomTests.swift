@@ -44,10 +44,15 @@ final class UnbundledFreedoomTests: XCTestCase {
 
     // MARK: Helpers
 
-    /// An IWAD row over a stand-in file, registered as an import is.
+    /// An IWAD row over a stand-in file, registered as an import is. A Doom
+    /// one carries `E3M1`, as the registered game and Freedoom Phase 1 do:
+    /// without it the engine, and `LibraryService.refusesMapSets`, take the
+    /// file for the shareware episode, which loads no map set (`shareware`).
     @discardableResult
-    private func addIWAD(_ filename: String, sha1: String, family: GameFamily) throws -> WADFile {
-        try makeWAD(magic: "IWAD", lumps: [family == .doom1 ? "E1M1" : "MAP01", filename.uppercased().prefix(8).description])
+    private func addIWAD(_ filename: String, sha1: String, family: GameFamily,
+                         shareware: Bool = false) throws -> WADFile {
+        let maps = family == .doom1 ? (shareware ? ["E1M1"] : ["E1M1", "E3M1"]) : ["MAP01"]
+        try makeWAD(magic: "IWAD", lumps: maps + [filename.uppercased().prefix(8).description])
             .write(to: store.url(forFilename: filename))
         return try library.registerImported(filename: filename, sha1: sha1, kind: WADKind.iwad.rawValue,
                                             family: family.rawValue, hasMaps: true)
@@ -235,16 +240,19 @@ final class UnbundledFreedoomTests: XCTestCase {
         let phase2 = try addFreedoom("freedoom2.wad")
 
         XCTAssertEqual(try mapSetGame(scythe).baseID, phase2.id)
+        XCTAssertEqual(try mapSetGame(scythe).basePairing, .app,
+                       "the app chose it, as import does, so it stays the app's to change (#575)")
         XCTAssertNil(try mapSetGame(episode).baseID, "a Doom II base does not fit a Doom map set")
+        XCTAssertNil(try mapSetGame(episode).basePairing)
         XCTAssertNil(try library.launchBlocker(for: try mapSetGame(scythe)))
 
         let phase1 = try addFreedoom("freedoom1.wad")
         XCTAssertEqual(try mapSetGame(episode).baseID, phase1.id)
     }
 
-    /// A pairing that exists is never revisited: not one an import made,
-    /// and not one the player chose, even when a base the rule would prefer
-    /// (the player's own IWAD over Freedoom) arrives later.
+    /// A base the player chose on the game's page is never changed, by
+    /// this rule or by #575's: not even when the base the rules would
+    /// prefer (the player's own IWAD over Freedoom) arrives later.
     func testABaseThatArrivesChangesNoExistingPairing() throws {
         let phase2 = try addFreedoom("freedoom2.wad")
         let other = try addIWAD("tnt.wad", sha1: "4444444444444444444444444444444444444444", family: .doom2)
@@ -252,6 +260,72 @@ final class UnbundledFreedoomTests: XCTestCase {
         let chosen = try mapSetGame(scythe)
         XCTAssertEqual(chosen.baseID, other.id, "precondition: import paired it with the player's IWAD")
         try library.setBase(chosen, baseID: phase2.id)   // the player's own choice
+
+        try addIWAD("DOOM2.WAD", sha1: "2222222222222222222222222222222222222222", family: .doom2)
+
+        XCTAssertEqual(try mapSetGame(scythe).baseID, phase2.id)
+    }
+
+    /// Never onto the shareware episode, which ends a session on any other
+    /// file ("You cannot -file with the shareware version"): #575's rule for
+    /// a game it moves, and this rule's for a game that was waiting. With
+    /// only that in the family the map set goes on waiting, and is paired
+    /// when a base that can load it arrives.
+    func testAWaitingMapSetIsNeverPairedWithTheSharewareEpisode() throws {
+        let episode = try addMapSet("ep1.wad", family: .doom1)
+        let shareware = try addIWAD("DOOM1.WAD", sha1: "6666666666666666666666666666666666666666",
+                                    family: .doom1, shareware: true)
+        XCTAssertTrue(library.refusesMapSets(shareware), "precondition: the stand-in reads as shareware")
+        XCTAssertNil(try mapSetGame(episode).baseID, "paired with a base that cannot load it")
+
+        let phase1 = try addFreedoom("freedoom1.wad")
+        XCTAssertFalse(library.refusesMapSets(phase1), "precondition: Freedoom Phase 1 loads map sets")
+        XCTAssertEqual(try mapSetGame(episode).baseID, phase1.id,
+                       "the player's shareware IWAD was preferred over a base that can load the map set")
+    }
+
+    // MARK: #575's switch, on a Freedoom known only by its content
+
+    /// #575 moves a map set off the app's Freedoom when the player's own
+    /// IWAD of the family arrives. "The app's Freedoom" is, since #505, a
+    /// row known by its content alone: downloaded by the Get Freedoom tile,
+    /// or released from an older build's bundle. No build has a bundled or
+    /// copied row any more, which is what #575's own tests use, so if the
+    /// two changes were joined wrongly (`Pairing.Candidate.isThePlayersOwn`
+    /// reading the old flag) every one of them would still pass.
+    func testAMapSetOnADownloadedFreedoomMovesToThePlayersOwnBaseWhenItArrives() throws {
+        let phase2 = try addFreedoom("freedoom2.wad")
+        let scythe = try addMapSet("SCYTHE.WAD", family: .doom2)
+        XCTAssertEqual(try mapSetGame(scythe).baseID, phase2.id, "precondition: import paired it with Freedoom")
+        XCTAssertEqual(try mapSetGame(scythe).basePairing, .app)
+
+        let doom2 = try addIWAD("DOOM2.WAD", sha1: "2222222222222222222222222222222222222222", family: .doom2)
+
+        XCTAssertEqual(try mapSetGame(scythe).baseID, doom2.id, "a downloaded Freedoom was taken for the player's own IWAD")
+        XCTAssertEqual(try game(of: phase2).baseID, phase2.id, "Freedoom's own game is untouched")
+    }
+
+    /// The same for a map set that was waiting when Freedoom arrived: it is
+    /// paired with Freedoom then, by the app, and moves like any other when
+    /// the player's own IWAD comes. The two rules meet on one game here, in
+    /// two imports, and never in one.
+    func testAMapSetThatWaitedForFreedoomStillMovesToThePlayersOwnBaseLater() throws {
+        let scythe = try addMapSet("SCYTHE.WAD", family: .doom2)
+        let phase2 = try addFreedoom("freedoom2.wad")
+        XCTAssertEqual(try mapSetGame(scythe).baseID, phase2.id)
+
+        let doom2 = try addIWAD("DOOM2.WAD", sha1: "2222222222222222222222222222222222222222", family: .doom2)
+        XCTAssertEqual(try mapSetGame(scythe).baseID, doom2.id)
+        XCTAssertEqual(try mapSetGame(scythe).basePairing, .app)
+    }
+
+    /// A game with saves stays on the Freedoom they were made on (#575: a
+    /// save is tied to its IWAD's tables), also when that Freedoom is a
+    /// downloaded one.
+    func testAMapSetWithSavesStaysOnADownloadedFreedoom() throws {
+        let phase2 = try addFreedoom("freedoom2.wad")
+        let scythe = try addMapSet("SCYTHE.WAD", family: .doom2)
+        try writeSaves(1, for: try mapSetGame(scythe))
 
         try addIWAD("DOOM2.WAD", sha1: "2222222222222222222222222222222222222222", family: .doom2)
 

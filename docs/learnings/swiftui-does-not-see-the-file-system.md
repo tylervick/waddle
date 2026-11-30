@@ -39,7 +39,9 @@ is updated one last time with whatever its own dependencies invalidate, and
 a model object that has been deleted cannot be read at all. Inputs set in
 the same state change that replaces the list cannot outlive their row.
 `FilesScreenTests.testDeletingFreedoomWithASaveAsksFirstAndTheTileOffersItBack`
-caught it.
+caught it. (`Game.isGone`, issue #574, is the question to ask before reading a
+game a view may still be holding; it does not make an Observation
+dependency on such a view a good idea.)
 
 Two things that hid it:
 

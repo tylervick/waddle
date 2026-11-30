@@ -241,7 +241,11 @@ struct GamePageView: View {
         }
         .deleteGamePrompt(game: Binding(get: { host.presents ? shown.deleteCandidate : nil },
                                         set: { if host.presents { shown.deleteCandidate = $0 } }),
-                          library: library) {
+                          library: library) { deleted in
+            // `onClose` closes the page the player is looking at. The panel
+            // may be holding this game too, taken down and kept to come
+            // back, and that one `onClose` does not reach (issue #574).
+            host.model?.gameDeleted(deleted)
             onChanged()
             onClose()
         }
@@ -650,7 +654,11 @@ struct GamePageView: View {
             .accessibilityIdentifier("duplicateButton")
             if game.isBaseGame {
                 Button("Hide from Shelf", role: .destructive) {
+                    let id = game.id
                     try? library.hide(game)
+                    // As for a delete: a panel kept for this game must not
+                    // come back for it (issue #574).
+                    host.model?.gameHidden(id)
                     onChanged()
                     onClose()
                 }
@@ -695,6 +703,12 @@ struct GamePageView: View {
     }
 
     private func reload() {
+        // The game can be gone while something still shows its page: it was
+        // deleted elsewhere (Settings' Files deleting its IWAD) and the page
+        // drawn again afterwards. Reading it then traps inside SwiftData,
+        // which crashed the app from this page's `onAppear` (issue #574).
+        // Nothing is left to show, so the page closes.
+        guard !game.isGone else { return onClose() }
         saves = library.saveSlots(forKey: game.id)
         allFiles = (try? library.allWADs()) ?? []
         files = game.fileIDs.compactMap { id in allFiles.first { $0.id == id } }
@@ -853,7 +867,9 @@ struct AddFilePicker: View {
 private struct DeleteGamePrompt: ViewModifier {
     @Binding var game: Game?
     let library: LibraryService
-    let onDeleted: () -> Void
+    /// Called with the deleted game's id, read before the delete: the game
+    /// itself is a deleted model by then.
+    let onDeleted: (UUID) -> Void
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
@@ -864,16 +880,18 @@ private struct DeleteGamePrompt: ViewModifier {
             titleVisibility: .visible, presenting: game
         ) { game in
             Button("Delete Game and Saves", role: .destructive) {
+                let id = game.id
                 try? library.deleteGame(game)
-                onDeleted()
+                onDeleted(id)
             }
             .accessibilityIdentifier("deleteGameAndSavesAction")
             let files = deletable(for: game)
             if !files.isEmpty {
                 Button("Also Delete \(files.map(\.filename).joined(separator: ", "))", role: .destructive) {
+                    let id = game.id
                     try? library.deleteGame(game)
                     for file in files { try? library.deleteWAD(file) }
-                    onDeleted()
+                    onDeleted(id)
                 }
                 .accessibilityIdentifier("deleteGameAndFilesAction")
             }
@@ -888,7 +906,7 @@ private struct DeleteGamePrompt: ViewModifier {
 
 extension View {
     func deleteGamePrompt(game: Binding<Game?>, library: LibraryService,
-                          onDeleted: @escaping () -> Void) -> some View {
+                          onDeleted: @escaping (UUID) -> Void) -> some View {
         modifier(DeleteGamePrompt(game: game, library: library, onDeleted: onDeleted))
     }
 }

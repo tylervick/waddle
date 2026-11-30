@@ -883,6 +883,64 @@ only ever runs once):
   selections are counted as ` ws:<n>` in `WoofIOS_DebugTouchWrites()`; the
   latch and the counter reset at session start with the other touch state.
 
+- `src/mn_menu.c`, `src/woof_ios.c` / `src/woof_ios.h` (issue #576) -- the
+  order of the episode menu. A map set that adds an episode through
+  `UMAPINFO` (SIGIL: `Episode = "M_EPI5", "SIGIL", "S"`) has its entry
+  appended after the IWAD's four by `MN_AddEpisode`, so the first row of
+  "Which Episode?" started the base game's E1M1 and the game the player
+  opened was the last row. Moving the cursor (this entry's first form) was
+  not enough: a touch chooses the row it lands on. `MN_OrderEpisodesForMapSet()`
+  (`WOOF_IOS`), called from `M_Init()` after the `gameversion < exe_ultimate`
+  edit so it sees the final entry count, moves the rows the session's map set
+  supplies to the top, in their own order, and leaves the others below in
+  upstream's. The cursor stays on the first row.
+  - *Which file is the map set*: the first file after the IWAD, in load
+    order, holding a map marker lump (`ExMy` or `MAPxx`). The app passes a
+    game's `fileIDs` to `-file` in order and gives a PWAD with such a lump the
+    role "map set" (`WADParser.mapFormat`), so this is the first map set in
+    the game's file list and the app passes nothing new. A file attached
+    after it is never the map set, whatever it replaces. If the app ever
+    needs to name a different file (a game whose own map set is not its first
+    one), it would have to pass that file's path, and Woof refuses an
+    argument that is not in `params.h`, so that would be a setter in
+    `woof_ios.c`, not an argument.
+  - *Which rows are its own*: a row whose starting map
+    (`EpiMenuEpi[]`/`EpiMenuMap[]`) is a lump of that file, or, in an episodic
+    game, whose episode has any `ExMy` lump in that file. It asks what the
+    file holds, not which file the name resolves to, so a later file
+    overriding the same marker changes nothing.
+  - *Why it is presentation only*: a row's name, alt text, hotkey and
+    (episode, map) move together and its rect stays with the position.
+    With `UMAPINFO` episodes the engine already starts
+    `EpiMenuEpi/Map[epiChoice]`, so moved rows start what they did. Without
+    them it takes the row for the episode (`epiChoice + 1`), so `M_Episode()`
+    first turns the row into its episode with `EpiMenuEpi[choice] - 1`, the
+    identity until rows move; the shareware and registered checks after it
+    then see an episode, as upstream's do. `G_DeferedInitNew` receives the
+    same (skill, episode, map) for an entry as before, and nothing a demo,
+    save or netgame reads is touched.
+  - *Across sessions*: `MN_ResetMenuTables()` already restores all three
+    tables. Its loop freed any `alttext` that differed from the pristine one
+    at the same index, which after a reorder is a string literal in another
+    row; it now frees only a pointer that is none of the pristine ones.
+  - *Results*: SIGIL on a four-episode base lists Sigil, then the four. With
+    SIGIL II attached to a SIGIL game: Sigil, the four, Sigil II (and the
+    other way round in a SIGIL II game). The "compat" WAD (episode 3 replaced,
+    no `UMAPINFO`): Inferno, then 1, 2, 4. A megawad replacing every episode,
+    or one whose `UMAPINFO` clears the list and adds only its own: unchanged.
+    A base game alone: unchanged. Doom II family without `UMAPINFO`
+    episodes: no episode menu, nothing runs.
+  - *Telemetry*: `WoofIOS_DebugMenuState` gains `ep=` (the map each row of
+    the episode menu starts, from `MN_DebugEpisodeRows()`) and `map=` (the
+    level being played, `-` outside one or under demo playback). Both
+    format their names with `MN_DebugMapName()` and never call `MapName()`:
+    the engine runs on the main thread and the HUD's timer fires whenever it
+    pumps the run loop, `MapName()` writes one static buffer, and engine code
+    keeps the pointer it returns (the generic map title), so a HUD refresh
+    would rewrite a name the engine still reads.
+  `MenuStateAcrossSessionsTests.testEpisodeMenuListsTheMapSetsOwnEpisodeFirst`
+  and `testEpisodeOrderForOtherKindsOfMapSet` are the checks.
+
 Related (not upstream files): `Scripts/build-engine.sh` passes
 `-DCMAKE_FIND_ROOT_PATH="$OUT/$platform"` in addition to
 `-DCMAKE_PREFIX_PATH`. When `CMAKE_SYSTEM_NAME=iOS`, CMake restricts

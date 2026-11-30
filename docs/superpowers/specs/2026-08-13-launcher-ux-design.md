@@ -167,8 +167,10 @@ download", which reverses the two "no"s above in substance:
 - **A map set can arrive before its base.** With nothing bundled, a new
   player can import a megawad first. It lands "Needs a base game" and is
   paired when a base of its family arrives, by Get Freedoom or by import,
-  with the rule import uses (§4.1's pairing ran once, at import, and never
-  again). A game that has a base is never re-paired.
+  with the rule import uses and never with the shareware episode. A game
+  that has a base is left alone by this; the one case where a base is
+  changed for the player is the 2026-09-16 spec's §4.1 (issue #575: off the
+  app's Freedoom, onto their own IWAD when it arrives).
 - **The welcome card** shows while nothing in the library is the player's
   own: no file but Freedoom, no game but its two, no save. Its line points
   at the Get tile while that is offered, and at the Freedoom games once

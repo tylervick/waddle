@@ -40,10 +40,13 @@ struct TitleArtView: View {
     /// files changed) keeps the art up until the new answer is in.
     @State private var imageGameID: UUID?
 
-    /// What the art is loaded for: this game, with the files on disk as
-    /// they were at `filesRevision`.
+    /// What the art is loaded for: this game, on this base (the art falls
+    /// back to the base's when the map set has none, and an import can move
+    /// a game to another base under a drawn tile, issue #575), with the
+    /// files on disk as they were at `filesRevision`.
     private struct ArtSource: Hashable {
         let game: UUID
+        let base: UUID?
         let files: Int
     }
 
@@ -78,7 +81,11 @@ struct TitleArtView: View {
             // the art aspect-corrected rather than filling with it; see
             // `PlayableTileLayout`.
             .clipped()
-        .task(id: ArtSource(game: game.id, files: filesRevision)) {
+        // The base too: art falls back to the base's when the map set has
+        // none, and an import can change a game's base under a drawn tile
+        // (issue #575). Not read from a game the store has let go of, which
+        // traps (`Game.isGone`, issue #574). And the files: see `ArtSource`.
+        .task(id: ArtSource(game: game.id, base: game.isGone ? nil : game.baseID, files: filesRevision)) {
             // Recycled tiles reuse this view for a new item; drop the previous
             // item's art immediately so it never lingers (or stays forever when
             // the new item has no candidates) -- fall back to the flat tile

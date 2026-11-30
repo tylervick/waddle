@@ -156,6 +156,60 @@ side under their own bundle ids and interleaved, and the background path
 the seam and sequential blocks both hid the result here. A launch counts only
 if the launch before it had Settings confirmed open on screen.
 
+## A sheet the player swipes away is one more `false`
+
+Issue #579, measured 2026-11-29 (Xcode 27.1; iPad Pro 13-inch (M4) and
+iPhone 18 Pro Max on iOS 27.0, iPhone Duo on iOS 27.1).
+
+On a compact window the inspector is a sheet, and the player can swipe it
+away. The binding gets `false`, exactly as when the system takes the panel
+down, so the model kept the content and the page came back as the column
+the next time the window was regular width. The write cannot say whose it
+is. UIKit can: `presentationControllerDidDismiss` goes to the sheet's
+presentation controller's delegate for a dismissal the player made, and
+never for one made in code (a fold, a turn, a window widened).
+`PanelSheetDismissal` listens there and `ShelfPanelModel.sheetDismissedByPlayer`
+closes the panel. It arrives after the inspector's `false`, not before: the
+`false` is written when the swipe is let go, and UIKit reports when the
+sheet has gone, 1.6 s later on the iPhone simulator. For that long the
+content is still held, so the model must take the two in either order.
+
+Two things about that delegate:
+
+- **SwiftUI does not use it.** The sheet is a `PresentationHostingController`
+  under a `_UIFormSheetPresentationController` whose delegate is nil.
+- **SwiftUI writes to it anyway.** On an iPad window narrowed, a delegate
+  set as the sheet went up was still there at the swipe. On the iPhone 18
+  Pro Max turned to portrait, where SwiftUI carries the panel over itself
+  (`false`, then `true` 45 ms later), the delegate set during the swap was
+  nil again within a third of a second, and the swipe was reported to
+  nobody. The iPad test alone passed with that version. So the relay
+  observes `delegate` (key-value observing fires for the setter) and puts
+  itself back around whatever was written.
+
+**The report says which opening it is about.** It trails the swipe, so a
+panel opened again before it lands would be closed by word of the sheet
+that went. `ShelfPanelModel.opening` counts openings, the probe reads it
+while its sheet is up (not while the sheet is leaving, when a newer opening
+would overwrite it), and a report from an earlier opening closes nothing.
+
+**Nothing a UI test can do on an iPad or an iPhone keeps a panel hidden any
+more.** The swipe was the one gesture that did, and `KeptPanelTests` (#577)
+used it, so with the swipe closing the panel those three passed with #577's
+fix taken out (review of pull request 584). Narrowing an iPad's window in
+steps (832, 752, 625, 375 pt) gave no `false` that was not paired with a
+change of width class or followed by SwiftUI's own `true`. The state is
+still real (an open iPhone Duo turned from wide to tall loses its open
+panel, issue #586), so the tests reach it by a debug-only button
+on the panel, `WADDLE_TEST_PANEL_TAKE_DOWN`, that writes the system's
+`false`. When a change makes a gesture mean something new, look for the
+tests that used the gesture to get somewhere else.
+
+A check on one device was not enough here: the iPad's path and the large
+iPhone's set the sheet up in a different order. `SwipedPanelTests` has both,
+and CI's phone skips both (its landscape is compact), so the large iPhone's
+is a local run.
+
 ## Do not close it on a timer
 
 The first workaround bounced the binding on a timer after the width change
@@ -169,6 +223,58 @@ A workaround for a transition has to be tried on the first transition after
 launch, more than once. Three fresh launches each unfolded twice is what
 `ShelfPanelModel` was checked against; the captures were compared by
 measuring the region where the column appears, not by eye.
+
+## A kept panel outlives the page that closed, and an iPad window shows it without a Duo
+
+Issue #574, measured 2026-11-29 on an iPad Pro 13-inch (M4) simulator, iOS
+27.0, Xcode 27.1.
+
+The model keeps `content` through every `false` the inspector writes, and a
+player's swipe on the compact sheet is one of them: it is not Done, so it is
+not `panel = nil`. After it the panel is down and still held. Opening the same
+game again on the compact window pushes a page, and that page's `onClose`
+closes the pushed page only. So anything that removes the game from there
+(its own Hide from Shelf or Delete Game) left the panel's copy behind, and
+the system's next `true` put it back up: for a deleted game, a page of
+controls on a row the store no longer had.
+
+**What removes a game has to tell the model, not close what it can see.**
+`ShelfPanelModel.gameDeleted` and `gameHidden` are called from the shelf's
+menu and from the page's own buttons, whichever page that is.
+
+**And a remover nobody thought of must not be able to skip that.** Deleting
+an imported IWAD in Settings' Files deletes its base game and told nobody
+(review of pull request 577). With that game's panel kept, widening brought
+the page back and the app crashed: the page's `onAppear` read `Game.fileIDs`
+on the deleted row, which traps inside SwiftData (`name` and `id` had read
+fine on the way there, so the page got as far as being drawn). Two things
+hold now. The shelf's reload tells the model which games are left
+(`shelfReloaded`), since every change to the library reloads the shelf
+whatever made it. And a page asks `Game.isGone` before it reads its game,
+and closes if so. Either alone passes the test; with neither the app
+crashes.
+
+**The sequence needs no fold.** An iPad window narrowed by SpringBoard's
+resize grabber and widened again makes the same writes: page open as the
+column, narrow to 375 pt (the page is the sheet), swipe the sheet away by its
+bar, do the thing on the pushed page, widen. On widening SwiftUI writes
+`true`, and whatever is still held comes up at once. `KeptPanelTests` is the
+check, and its helpers are `WindowWidthPanelTests`'. A swipe begun in the
+sheet's content scrolls the form instead; begin it on the bar, level with
+Done.
+
+With nothing removed, the swiped-away sheet comes back as the column too when
+the window widens. That is the keeping doing what it was built for across a
+fold, applied to a dismissal the player made; nothing pins it either way.
+The model cannot tell the swipe from the system's `false` by the write
+alone, only by what does or does not follow it. Issue #579 has the two ways
+to tell them apart and what each has to be checked against.
+
+Not established: the same on an iPhone Duo closed and opened. Device Hub had
+no window that day and the hook pressed nothing. The seam
+`WADDLE_TEST_HALF_OPEN` is no substitute: through half open the model forgets
+a panel that is not open (`foldChanged`), so only closed straight to open
+could show it.
 
 ## What to check when touching this
 

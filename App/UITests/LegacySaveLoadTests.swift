@@ -12,7 +12,8 @@ import XCTest
 /// resumes exactly that file with `-loadgame 254`.
 ///
 /// Both cases read the session's debug HUD (`-debugHUD YES`): `load=` is the
-/// `-loadgame` argument the engine saw, `gs=` its game state, `lt=` leveltime.
+/// `-loadgame` argument the engine saw, `gs=` its game state (`demo` for a
+/// level under demo playback), `lt=` leveltime.
 final class LegacySaveLoadTests: XCTestCase {
 
     /// The fixture's own leveltime, read from its header: after the 24-byte
@@ -36,7 +37,10 @@ final class LegacySaveLoadTests: XCTestCase {
 
         let hud = app.staticTexts["sessionDebugHUD"]
         XCTAssertTrue(hud.waitForExistence(timeout: 30), "debug HUD never appeared for Continue")
-        let resumed = waitForHUD(hud, timeout: 30) { $0["gs"] == "level" }
+        // The first sample that settles the load, not the first `gs=level`: a
+        // good load also passes through `gs=level lt=0`, between `G_InitNew`
+        // and the saved leveltime being read back, and the HUD can sample it.
+        let resumed = waitForHUD(hud, timeout: 30) { self.loadVerdict(of: $0) != nil }
         XCTAssertEqual(resumed["load"], "254", "Continue should launch with -loadgame 254: \(lastSeenStrip)")
         XCTAssertEqual(resumed["gs"], "level",
                        "the 1.3 save should load into its level, not stall on the title: \(lastSeenStrip)")
@@ -55,6 +59,22 @@ final class LegacySaveLoadTests: XCTestCase {
     /// the session in `I_Error` ("The -beta option is required..."), which the
     /// app shows as an alert titled with the engine version. Now the load is
     /// refused: the session falls back to the title screen and exits cleanly.
+    ///
+    /// What the HUD says decides it, not how long the test looked (issue
+    /// #571). A command-line load runs before any title, so the first of
+    /// these two the session shows is the verdict, and nothing after it can
+    /// change it:
+    ///
+    /// - `gs=title` or `gs=demo`: the load was refused and the session fell
+    ///   back to the title and its demo loop.
+    /// - `gs=level` at or past the fixture's leveltime: the save was parsed.
+    ///
+    /// `gs=level` below that leveltime is neither. The demo loop passes
+    /// through it while it sets up its level: `G_DoLoadLevel` sets the game
+    /// state before `G_DoPlayDemo` sets `demoplayback`, and a HUD sample
+    /// taken in between reads `gs=level lt=0`. This test used to wait 15 s
+    /// for any `gs=level` and fail on one, which on a slow runner was that
+    /// sample (UI Tests run 46249348250).
     @MainActor
     func testAnUnknownStampIsRefusedWithoutAnEngineError() throws {
         var bytes = try fixtureBytes()
@@ -65,9 +85,17 @@ final class LegacySaveLoadTests: XCTestCase {
 
         let hud = app.staticTexts["sessionDebugHUD"]
         XCTAssertTrue(hud.waitForExistence(timeout: 30), "debug HUD never appeared for Continue")
-        let seen = waitForHUD(hud, timeout: 15) { $0["gs"] == "level" }
+        let seen = waitForHUD(hud, timeout: 30) { self.loadVerdict(of: $0) != nil }
         XCTAssertEqual(seen["load"], "254", "Continue should still launch with -loadgame 254: \(lastSeenStrip)")
-        XCTAssertNotEqual(seen["gs"], "level", "an unknown stamp must not be parsed into a level: \(lastSeenStrip)")
+        switch loadVerdict(of: seen) {
+        case .refused:
+            break
+        case .parsed:
+            XCTFail("an unknown stamp must not be parsed into a level: \(lastSeenStrip)")
+        case nil:
+            XCTFail("the session showed neither the title a refused load falls back to "
+                    + "nor the save's level: \(lastSeenStrip)")
+        }
 
         releaseAutoquit()
         let exitLabel = app.staticTexts["engineExitLabel"]
@@ -76,6 +104,25 @@ final class LegacySaveLoadTests: XCTestCase {
         XCTAssertEqual(exitLabel.label, "Engine exited: 0", "a refused load must not be an engine error")
         XCTAssertEqual(engineErrorAlerts(in: app).count, 0,
                        "the engine-error alert is the failure this case exists to catch")
+    }
+
+    private enum LoadVerdict { case refused, parsed }
+
+    /// What one HUD sample settles about the fixture's `-loadgame`, or nil
+    /// when it settles nothing yet (start-up, or a level being set up: the
+    /// demo loop's, or the save's own before its leveltime is restored).
+    /// Only the first sample that settles it counts. A demo that has run to
+    /// its end also reads `gs=level` past this leveltime for a moment, with
+    /// no save loaded; both waits end at the title or demo long before that.
+    private func loadVerdict(of fields: [String: String]) -> LoadVerdict? {
+        switch fields["gs"] {
+        case "title", "demo":
+            return .refused
+        case "level":
+            return (Int(fields["lt"] ?? "") ?? -1) >= fixtureLevelTime ? .parsed : nil
+        default:
+            return nil
+        }
     }
 
     // MARK: Plumbing

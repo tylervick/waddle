@@ -79,4 +79,17 @@ final class PairingTests: XCTestCase {
         let freedoom = iwad("freedoom1.wad", family: .doom1, bundled: true)
         XCTAssertEqual(Pairing.chooseBase(forFamily: .doom1, among: [.init(file: freedoom, lastPlayed: nil)])?.id, freedoom.id)
     }
+
+    // MARK: a real IWAD arriving later (#575)
+
+    func testOnlyABaseTheAppChoseOrCouldNotHaveBeenChosenMoves() {
+        XCTAssertTrue(Pairing.switchesOffFreedoom(pairing: .app, playerHadOwnBaseOfFamily: false))
+        XCTAssertTrue(Pairing.switchesOffFreedoom(pairing: .app, playerHadOwnBaseOfFamily: true))
+        XCTAssertFalse(Pairing.switchesOffFreedoom(pairing: .player, playerHadOwnBaseOfFamily: false))
+        XCTAssertFalse(Pairing.switchesOffFreedoom(pairing: .player, playerHadOwnBaseOfFamily: true))
+        // Not recorded (a game from an older build): only when Freedoom was
+        // the family's only base, so it was no choice over a real one.
+        XCTAssertTrue(Pairing.switchesOffFreedoom(pairing: nil, playerHadOwnBaseOfFamily: false))
+        XCTAssertFalse(Pairing.switchesOffFreedoom(pairing: nil, playerHadOwnBaseOfFamily: true))
+    }
 }

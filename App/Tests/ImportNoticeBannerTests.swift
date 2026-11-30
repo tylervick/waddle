@@ -18,10 +18,13 @@ import XCTest
 /// is empty there is no background, so the first must be empty there too.
 @MainActor
 final class ImportNoticeBannerTests: XCTestCase {
-    /// The longest notice the app posts: an adoption of two add-ons that ends
-    /// with one failure, as the Duo sweep made it.
-    private static let longest = "Imported sweep-patch, sweep-addon as add-ons. "
-        + "Attach them from any game's page. · 1 failed (moved to Import Failed)"
+    /// A long notice the app posts: an IWAD that took one game off Freedoom
+    /// and left another for its saves (issue #575), 201 characters. Until
+    /// then the longest was an adoption of two add-ons with one failure, 113.
+    /// There is no longest: these sentences grow with the games they name.
+    private static let longest = "Added DOOM · SIGIL II now uses The Ultimate DOOM instead of Freedoom Phase 1. "
+        + "You can change it on its page. · SIGIL has saves, so it still uses Freedoom Phase 1. "
+        + "You can change its base on its page."
     private static let oneLine = "Imported Sunlust"
 
     /// The width the overlay offers the banner: the window less the margin

@@ -533,7 +533,12 @@ struct ShelfView: View {
                 Button("Details") { openDetails(item) }
                     .accessibilityIdentifier("detailsAction")
             }
-            .deleteGamePrompt(game: deletePromptGame, library: library, onDeleted: refresh)
+            .deleteGamePrompt(game: deletePromptGame, library: library) { deleted in
+                // Its page may be open beside the shelf, where the page's own
+                // close cannot reach it (issue #570).
+                panelModel.gameDeleted(deleted)
+                refresh()
+            }
             .position(x: rect.midX, y: rect.midY)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -1113,7 +1118,11 @@ struct ShelfView: View {
         Button("Details") { openDetails(game) }
         if game.isBaseGame {
             Button("Hide from Shelf", role: .destructive) {
-                try? library.hide(game)
+                // Its page may be open beside the shelf; the page's own
+                // Hide from Shelf closes it, and so does this (issue #574).
+                // The id is read first, as for a delete.
+                let id = game.id
+                if (try? library.hide(game)) != nil { panelModel.gameHidden(id) }
                 refresh()
             }
         } else {
@@ -1267,6 +1276,14 @@ struct ShelfView: View {
         defer { usage.end(exitCode: usageExitCode) }
         do {
             let plan = try GameLauncher.prepare(game, library: library, mode: mode)
+            // An import that runs during the session must not change this
+            // game's base under the engine (issue #575).
+            // Put back, not cleared: a second call while a session runs is
+            // turned away by `EngineSession.play`, and must leave the first
+            // session's game marked.
+            let gameAlreadyInSession = library.gameInSession
+            library.gameInSession = game.id
+            defer { library.gameInSession = gameAlreadyInSession }
             let exitCode = EngineSession.play(arguments: plan.arguments, scheme: plan.scheme)
             lastExitCode = exitCode
             usageExitCode = exitCode
@@ -1315,7 +1332,12 @@ struct ShelfView: View {
     }
 
     private func refresh() {
-        let all = (try? library.shelfGames()) ?? []
+        let read = try? library.shelfGames()
+        let all = read ?? []
+        // Whatever took a game off the shelf, the panel does not go on
+        // holding its page (issue #574). Not after a failed read: an
+        // unreadable library says nothing about what has gone.
+        if let read { panelModel.shelfReloaded(gameIDs: Set(read.map(\.id))) }
         items = Shelf.ordered(all)
         needsDownload = Set(all.filter(library.needsFreedoomDownload).map(\.id))
         filesRevision = library.filesRevision

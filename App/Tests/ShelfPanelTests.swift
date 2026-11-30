@@ -616,4 +616,379 @@ final class ShelfPanelTests: XCTestCase {
         XCTAssertFalse(model.isPresented)
         XCTAssertNil(model.panel)
     }
+
+    // MARK: A sheet the player swipes away (issue #579)
+
+    /// An iPad's window narrowed with Settings open (the panel is now the
+    /// inspector's sheet), the sheet swiped away, the window widened. The
+    /// inspector writes its `false` as the swipe is let go, UIKit reports
+    /// the dismissal as the player's once the sheet has gone (the order
+    /// measured), and the `true` SwiftUI writes on the widened window has
+    /// nothing to show.
+    @MainActor
+    func testASheetThePlayerSwipesAwayIsClosedAndDoesNotComeBackWidened() async throws {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        model.panel = .settings
+        model.settingsPresentation.path = [.files]
+        model.systemSetPresented(false)
+        model.windowWidthChanged(isRegular: false, becameRegular: false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(model.isPresented, "narrowed, the panel did not come back as the sheet")
+
+        model.systemSetPresented(false)
+        model.sheetDismissedByPlayer(opening: model.opening)
+        XCTAssertNil(model.content, "a sheet the player swiped away is still held")
+        XCTAssertNil(model.panel)
+        XCTAssertFalse(model.isPresented)
+        XCTAssertTrue(model.settingsPresentation.path.isEmpty, "the closed panel's pushed screens were kept")
+
+        model.windowWidthChanged(isRegular: true, becameRegular: true)
+        model.systemSetPresented(true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(model.content)
+        XCTAssertNil(model.panel)
+        XCTAssertFalse(model.isPresented, "widened, the column came back for a sheet the player had swiped away")
+        XCTAssertFalse(model.columnIsWanted)
+    }
+
+    /// Widened straight after the swipe, inside the time in which a `false`
+    /// and a change of width class are taken for one change of window: the
+    /// swipe is still the player's, and nothing is brought back. With the
+    /// report first here, the order not seen, which must close it as well.
+    @MainActor
+    func testASwipeJustBeforeTheWindowWidensIsNotTakenForTheWidening() async throws {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: false, becameRegular: false)
+        let game = Game(name: "Sunlust", baseID: nil)
+        model.windowWidthChanged(isRegular: true, becameRegular: true)
+        model.panel = .game(game)
+        model.systemSetPresented(false)
+        model.windowWidthChanged(isRegular: false, becameRegular: false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(model.isPresented)
+
+        model.sheetDismissedByPlayer(opening: model.opening)
+        model.systemSetPresented(false)
+        model.windowWidthChanged(isRegular: true, becameRegular: true)
+        model.systemSetPresented(true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(model.content)
+        XCTAssertFalse(model.isPresented, "the swipe was paired with the widening and the panel brought back")
+    }
+
+    /// A report with the window widened in between: the `false`, the
+    /// system's `true` for what the `false` kept, and only then UIKit's
+    /// report. The panel that came back is closed.
+    @MainActor
+    func testAReportThatFollowsTheSystemsFalseStillClosesThePanel() {
+        let model = ShelfPanelModel()
+        model.panel = .settings
+        model.systemSetPresented(false)
+        XCTAssertEqual(model.content, .settings)
+
+        model.systemSetPresented(true)
+        XCTAssertTrue(model.isPresented)
+        model.sheetDismissedByPlayer(opening: model.opening)
+        XCTAssertNil(model.content)
+        XCTAssertNil(model.panel)
+        XCTAssertFalse(model.isPresented)
+    }
+
+    /// The report trails the swipe. A panel opened again before it lands
+    /// (the device opened or turned, a tile's Details) is another opening,
+    /// and the report about the sheet that went does not close it: not the
+    /// same panel opened again, and not a different one.
+    @MainActor
+    func testALateReportDoesNotCloseAPanelOpenedSinceTheSwipe() {
+        let model = ShelfPanelModel()
+        model.panel = .settings
+        let swiped = model.opening
+        model.systemSetPresented(false)
+
+        model.windowWidthChanged(isRegular: true, becameRegular: true)
+        model.panel = .settings
+        model.sheetDismissedByPlayer(opening: swiped)
+        XCTAssertEqual(model.panel, .settings, "a report about an earlier sheet closed the panel opened since")
+        XCTAssertTrue(model.isPresented)
+
+        let game = Game(name: "Sunlust", baseID: nil)
+        model.panel = .game(game)
+        model.sheetDismissedByPlayer(opening: swiped)
+        XCTAssertEqual(model.panel, .game(game))
+
+        // And a report about the opening that is up still closes it.
+        model.sheetDismissedByPlayer(opening: model.opening)
+        XCTAssertNil(model.panel)
+    }
+
+    /// The same panel carried from tree to tree by the system (a fold, a
+    /// turn, a window narrowed) is one opening: its sheet's report closes
+    /// it however many times it has gone down and up.
+    @MainActor
+    func testAPanelTheSystemCarriesIsStillTheSameOpening() async throws {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        model.panel = .settings
+        let opened = model.opening
+        model.systemSetPresented(false)
+        model.windowWidthChanged(isRegular: false, becameRegular: false)
+        try await Task.sleep(for: .milliseconds(100))
+        model.systemSetPresented(false)
+        model.systemSetPresented(true)
+        XCTAssertEqual(model.opening, opened)
+        model.sheetDismissedByPlayer(opening: opened)
+        XCTAssertNil(model.content)
+    }
+
+    /// Without the report, the same `false` is the system's and the panel
+    /// is kept: a fold, a turn and a narrowed window still carry it.
+    @MainActor
+    func testAFalseNobodyReportsAsThePlayersStillKeepsThePanel() {
+        let model = ShelfPanelModel()
+        model.panel = .settings
+        model.systemSetPresented(false)
+        model.systemSetPresented(true)
+        XCTAssertEqual(model.panel, .settings)
+        XCTAssertTrue(model.isPresented)
+    }
+
+    /// In two halves there is no inspector's sheet. A report that arrives
+    /// from one that was up before the bend closes nothing in the lower
+    /// half.
+    @MainActor
+    func testAReportInTwoHalvesClosesNothing() {
+        let model = ShelfPanelModel()
+        model.panel = .settings
+        model.foldChanged(isSplit: true)
+        model.sheetDismissedByPlayer(opening: model.opening)
+        XCTAssertEqual(model.panel, .settings)
+    }
+
+    // MARK: A deleted game (issue #570)
+
+    /// Deleted from its tile on the shelf while its page is the column: the
+    /// page closes, and what it had pushed and presented goes with it.
+    @MainActor
+    func testDeletingTheGameWhosePageIsOpenClosesThePanel() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Sunlust", baseID: nil)
+        model.panel = .game(game)
+        let page = model.gamePagePresentation(for: game)
+        page.pendingEdit = .base(UUID())
+
+        model.gameDeleted(game.id)
+
+        XCTAssertNil(model.panel, "the deleted game's page is still open")
+        XCTAssertNil(model.content, "the deleted game is still held, for the system to bring back")
+        XCTAssertFalse(model.isPresented)
+        XCTAssertNil(model.shownGameID, "a tile is still marked as shown")
+        XCTAssertFalse(model.gamePagePresentation(for: game) === page, "the deleted page's state was kept")
+    }
+
+    /// Deleting some other game is no business of the open page's.
+    @MainActor
+    func testDeletingAnotherGameLeavesTheOpenPageAlone() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let open = Game(name: "Sunlust", baseID: nil)
+        let other = Game(name: "Eviternity", baseID: nil)
+        model.panel = .game(open)
+        let page = model.gamePagePresentation(for: open)
+        page.pendingEdit = .base(UUID())
+
+        model.gameDeleted(other.id)
+
+        XCTAssertEqual(model.panel, .game(open))
+        XCTAssertTrue(model.isPresented)
+        XCTAssertNotNil(model.gamePagePresentation(for: open).pendingEdit, "the open page lost its question")
+
+        model.panel = .settings
+        model.gameDeleted(other.id)
+        XCTAssertEqual(model.panel, .settings)
+    }
+
+    /// A panel the system has taken down is kept, to come back with the
+    /// next `true`. Not a deleted game's: nothing is left to come back.
+    @MainActor
+    func testADeletedGamesPageDoesNotComeBackWithTheSystemsNextWrite() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Sunlust", baseID: nil)
+        model.panel = .game(game)
+        model.systemSetPresented(false)
+        XCTAssertEqual(model.content, .game(game))
+
+        model.gameDeleted(game.id)
+        model.systemSetPresented(true)
+
+        XCTAssertNil(model.content)
+        XCTAssertFalse(model.isPresented, "an empty column went up for the deleted game")
+    }
+
+    /// In two halves: the deleted game's page leaves the lower half whether
+    /// it was opened there or resting there. The shelf names the next
+    /// resting game when it reloads, which it does straight after.
+    @MainActor
+    func testDeletingAGameTakesItsPageOutOfTheLowerHalf() {
+        let model = ShelfPanelModel()
+        model.foldChanged(isSplit: true)
+        let game = Game(name: "Sunlust", baseID: nil)
+        let other = Game(name: "Eviternity", baseID: nil)
+
+        model.restingGame = other
+        model.panel = .game(game)
+        model.gameDeleted(game.id)
+        XCTAssertNil(model.panel)
+        XCTAssertEqual(model.lowerHalf, .game(other), "the resting page should be back")
+
+        model.restingGame = game
+        model.gameDeleted(other.id)
+        XCTAssertEqual(model.lowerHalf, .game(game), "another game's delete took the resting page")
+        model.gameDeleted(game.id)
+        XCTAssertNil(model.lowerHalf, "the deleted game's page is still resting in the lower half")
+        XCTAssertNil(model.shownGameID)
+    }
+
+    // MARK: A game hidden from the shelf (issue #574)
+
+    /// Hidden from its tile on the shelf while its page is the column: the
+    /// page closes, as it does for the page's own Hide from Shelf, and what
+    /// it had pushed and presented goes with it.
+    @MainActor
+    func testHidingTheGameWhosePageIsOpenClosesThePanel() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Freedoom Phase 1", baseID: nil)
+        model.panel = .game(game)
+        let page = model.gamePagePresentation(for: game)
+        page.pendingEdit = .base(UUID())
+
+        model.gameHidden(game.id)
+
+        XCTAssertNil(model.panel, "the hidden game's page is still open")
+        XCTAssertNil(model.content, "the hidden game is still held, for the system to bring back")
+        XCTAssertFalse(model.isPresented)
+        XCTAssertNil(model.shownGameID, "a tile is still marked as shown")
+        XCTAssertFalse(model.gamePagePresentation(for: game) === page, "the hidden page's state was kept")
+    }
+
+    /// Hiding some other game is no business of the open page's, nor of
+    /// Settings'.
+    @MainActor
+    func testHidingAnotherGameLeavesTheOpenPageAlone() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let open = Game(name: "Freedoom Phase 1", baseID: nil)
+        let other = Game(name: "Freedoom Phase 2", baseID: nil)
+        model.panel = .game(open)
+        let page = model.gamePagePresentation(for: open)
+        page.pendingEdit = .base(UUID())
+
+        model.gameHidden(other.id)
+
+        XCTAssertEqual(model.panel, .game(open))
+        XCTAssertTrue(model.isPresented)
+        XCTAssertTrue(model.gamePagePresentation(for: open) === page, "the open page's state was replaced")
+        XCTAssertNotNil(page.pendingEdit, "the open page lost its question")
+
+        model.panel = .settings
+        model.gameHidden(other.id)
+        XCTAssertEqual(model.panel, .settings)
+        XCTAssertTrue(model.isPresented)
+    }
+
+    /// A panel the system has taken down is kept, to come back with the
+    /// next `true`. Not a hidden game's: its tile is gone from the shelf.
+    @MainActor
+    func testAHiddenGamesPageDoesNotComeBackWithTheSystemsNextWrite() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Freedoom Phase 1", baseID: nil)
+        model.panel = .game(game)
+        model.systemSetPresented(false)
+        XCTAssertEqual(model.content, .game(game))
+
+        model.gameHidden(game.id)
+        model.systemSetPresented(true)
+
+        XCTAssertNil(model.content)
+        XCTAssertFalse(model.isPresented, "the hidden game's page came back")
+    }
+
+    /// In two halves: the hidden game's page leaves the lower half whether
+    /// it was opened there or resting there. The shelf names the next
+    /// resting game when it reloads, which it does straight after.
+    @MainActor
+    func testHidingAGameTakesItsPageOutOfTheLowerHalf() {
+        let model = ShelfPanelModel()
+        model.foldChanged(isSplit: true)
+        let game = Game(name: "Freedoom Phase 1", baseID: nil)
+        let other = Game(name: "Freedoom Phase 2", baseID: nil)
+
+        model.restingGame = other
+        model.panel = .game(game)
+        model.gameHidden(game.id)
+        XCTAssertNil(model.panel)
+        XCTAssertEqual(model.lowerHalf, .game(other), "the resting page should be back")
+
+        model.restingGame = game
+        model.gameHidden(other.id)
+        XCTAssertEqual(model.lowerHalf, .game(game), "another game's hide took the resting page")
+        model.gameHidden(game.id)
+        XCTAssertNil(model.lowerHalf, "the hidden game's page is still resting in the lower half")
+        XCTAssertNil(model.shownGameID)
+    }
+
+    // MARK: The shelf's reload (issue #574)
+
+    /// A game can leave the shelf with nobody telling the model (its IWAD
+    /// deleted in Files). The shelf's reload says what is left, and a panel
+    /// kept for a game that is not is dropped, so the system's next `true`
+    /// has nothing to bring back.
+    @MainActor
+    func testAReloadWithoutThePanelsGameDropsAKeptPanel() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Freedoom Phase 1", baseID: nil)
+        let other = Game(name: "Freedoom Phase 2", baseID: nil)
+        model.panel = .game(game)
+        model.systemSetPresented(false)
+        XCTAssertEqual(model.content, .game(game))
+
+        model.shelfReloaded(gameIDs: [game.id, other.id])
+        XCTAssertEqual(model.content, .game(game), "a reload that still has the game dropped its kept panel")
+
+        model.shelfReloaded(gameIDs: [other.id])
+        model.systemSetPresented(true)
+        XCTAssertNil(model.content)
+        XCTAssertFalse(model.isPresented, "the page came back for a game the shelf no longer has")
+    }
+
+    /// An open page whose game is still on the shelf is left alone, with
+    /// what it has up; so is Settings, which is no game's. One whose game
+    /// has gone closes.
+    @MainActor
+    func testAReloadClosesOnlyAPageWhoseGameHasGone() {
+        let model = ShelfPanelModel()
+        model.windowWidthChanged(isRegular: true, becameRegular: false)
+        let game = Game(name: "Freedoom Phase 1", baseID: nil)
+        let other = Game(name: "Freedoom Phase 2", baseID: nil)
+        model.panel = .game(game)
+        let page = model.gamePagePresentation(for: game)
+        page.pendingEdit = .base(UUID())
+
+        model.shelfReloaded(gameIDs: [game.id, other.id])
+        XCTAssertEqual(model.panel, .game(game))
+        XCTAssertTrue(model.gamePagePresentation(for: game) === page, "the open page's state was replaced")
+
+        model.shelfReloaded(gameIDs: [other.id])
+        XCTAssertNil(model.panel, "the page of a game that has left the shelf is still open")
+        XCTAssertFalse(model.isPresented)
+
+        model.panel = .settings
+        model.shelfReloaded(gameIDs: [])
+        XCTAssertEqual(model.panel, .settings)
+    }
 }
