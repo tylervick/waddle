@@ -71,6 +71,7 @@ final class ShelfPanelModel {
             cancelStrayColumnClose()
             cancelColumnReturn()
             takenDownAt = nil
+            if newValue != nil { opening += 1 }
             forgetPresentation(of: content, replacedBy: newValue)
             content = newValue
             if isSplit {
@@ -80,6 +81,12 @@ final class ShelfPanelModel {
             }
         }
     }
+
+    /// Counts the times a panel has been opened, so that word of a sheet's
+    /// dismissal can say which opening it is about
+    /// (`sheetDismissedByPlayer`). Not observed: it only ever changes with
+    /// `content`, which is.
+    @ObservationIgnored private(set) var opening = 0
 
     // MARK: Two halves (issue #429)
 
@@ -326,6 +333,7 @@ final class ShelfPanelModel {
         if !split, !wasOpen, let resting = restingGame,
            gamePagePresentations[resting.id]?.isAwaitingAnAnswer == true {
             content = .game(resting)
+            opening += 1
             wasOpen = true
         }
         holdPresentationsAcrossSwap()
@@ -470,8 +478,10 @@ final class ShelfPanelModel {
     // MARK: A window that changes width class (issue #520)
 
     /// The inspector's own `false` while a panel is open on a whole
-    /// launcher: SwiftUI taking the panel down, never the player, who
-    /// closes it through Done (`panel = nil`).
+    /// launcher: SwiftUI taking the panel down. The player closes it through
+    /// Done (`panel = nil`), or on a compact window by swiping its sheet
+    /// away, which writes `false` here too and is told apart by UIKit
+    /// (`sheetDismissedByPlayer`).
     ///
     /// It is a change of tree, as a fold is, and needs the same two things.
     /// What the panel had presented goes down with the old tree and writes
@@ -498,6 +508,38 @@ final class ShelfPanelModel {
         } else {
             takenDownAt = ContinuousClock.now
         }
+    }
+
+    /// The player has dismissed the inspector's sheet on a compact window: a
+    /// swipe down, or the accessibility escape. That closes the panel, as
+    /// Done does (issue #579).
+    ///
+    /// The inspector reports it as one more `false`, which
+    /// `systemSetPresented` has to take for the system's own and keeps
+    /// `content` for. So a page the player had swiped away came back as the
+    /// column whenever the window next became regular width (an iPad window
+    /// widened, seen 2026-11-29), with whatever had become stale meanwhile.
+    /// The write itself cannot say whose it is. UIKit can: it calls
+    /// `presentationControllerDidDismiss` for a dismissal the player made
+    /// and never for one made in code, which is what a fold, a turn and a
+    /// widened window are. `PanelSheetDismissal` listens for it and calls
+    /// this. It comes after the inspector's `false`, which is written when
+    /// the swipe is let go; UIKit reports once the sheet has gone (1.6 s
+    /// later on an iPhone 18 Pro Max simulator). Either order closes the
+    /// panel.
+    ///
+    /// `opening` is the model's `opening` as it was when the dismissed
+    /// sheet went up. The report trails the swipe, so the player can have
+    /// opened a panel again before it lands (the window made regular, a
+    /// tile's Details), and a report about the sheet that went must not
+    /// close the panel that is up now: one from an earlier opening closes
+    /// nothing.
+    ///
+    /// In two halves there is no inspector's sheet, and a report that
+    /// arrives late from one that was up before the bend closes nothing.
+    func sheetDismissedByPlayer(opening reported: Int) {
+        guard !isSplit, content != nil, reported == opening else { return }
+        panel = nil
     }
 
     private func widthClassChanged() {
@@ -614,6 +656,25 @@ struct ShelfPanelView: View {
                             Button("Done") { model.panel = nil }
                                 .accessibilityIdentifier("panelDoneButton")
                         }
+                        #if DEBUG
+                        // Test-only seam, same WADDLE_* family as the
+                        // others: writes the inspector's `false` as the
+                        // system does when it takes the panel down and
+                        // nothing brings it back, so the panel is kept out
+                        // of sight. No gesture a UI test can make on an
+                        // iPad or an iPhone simulator does that any more: a
+                        // swipe is now the player's close (issue #579), and
+                        // every other `false` there is paired with a change
+                        // of width class or followed by SwiftUI's own
+                        // `true`. `KeptPanelTests` presses it. Never set in
+                        // production.
+                        if ProcessInfo.processInfo.environment["WADDLE_TEST_PANEL_TAKE_DOWN"] != nil {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Take Down") { model.systemSetPresented(false) }
+                                    .accessibilityIdentifier("panelTakeDownButton")
+                            }
+                        }
+                        #endif
                     }
             }
             // A different game is a different page, not the same page with
@@ -627,6 +688,11 @@ struct ShelfPanelView: View {
         }
         }
         .environment(\.panelHost, model.columnHost)
+        // Tells the model when the player swipes the compact sheet away
+        // (issue #579). Nothing to listen to while the panel is a column.
+        .background {
+            PanelSheetDismissal(opening: model.opening) { model.sheetDismissedByPlayer(opening: $0) }
+        }
     }
 }
 
