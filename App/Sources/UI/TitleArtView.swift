@@ -59,7 +59,11 @@ struct TitleArtView: View {
             // the art aspect-corrected rather than filling with it; see
             // `PlayableTileLayout`.
             .clipped()
-        .task(id: game.id) {
+        // The base too: art falls back to the base's when the map set has
+        // none, and an import can change a game's base under a drawn tile
+        // (issue #575). Not read from a game the store has let go of, which
+        // traps (`Game.isGone`, issue #574).
+        .task(id: [game.id, game.isGone ? nil : game.baseID]) {
             // Recycled tiles reuse this view for a new item; drop the previous
             // item's art immediately so it never lingers (or stays forever when
             // the new item has no candidates) -- fall back to the flat tile

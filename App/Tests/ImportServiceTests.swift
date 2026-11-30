@@ -77,6 +77,112 @@ final class ImportServiceTests: XCTestCase {
         XCTAssertEqual(try library.allWADs().count, 1)
     }
 
+    // MARK: a real IWAD imported after a map set (#575)
+
+    /// The report's order: a doom1 map set with only the app's Freedoom on
+    /// the shelf, then the player's own doom1 IWAD. Stand-in files.
+    func testAnIWADImportedAfterAMapSetTakesItOffFreedoomAndTheNoticeSaysSo() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(at: [try write("sigil.wad", makeWAD(magic: "PWAD", lumps: ["E5M1"]))],
+                                       from: .picker)
+        let game = try XCTUnwrap(try library.games().first { $0.name == "sigil" })
+        let freedoom1 = try XCTUnwrap(try library.allWADs().first { $0.filename == "freedoom1.wad" })
+        XCTAssertEqual(game.baseID, freedoom1.id)
+
+        let outcome = await importer.importFiles(
+            at: [try write("mydoom.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E2M1", "E3M1"]))], from: .picker)
+        let doom = try XCTUnwrap(try library.allWADs().first { $0.filename == "mydoom.wad" })
+        XCTAssertEqual(game.baseID, doom.id)
+        XCTAssertEqual(outcome.switched, [BaseSwitch(game: "sigil", from: "Freedoom Phase 1", to: "mydoom")])
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added mydoom · sigil now uses mydoom instead of Freedoom Phase 1. You can change it on its page.")
+    }
+
+    /// The other order gives the same game, and has nothing to announce.
+    func testAMapSetImportedAfterItsIWADMovesNothing() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(
+            at: [try write("mydoom.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E2M1", "E3M1"]))], from: .picker)
+        let outcome = await importer.importFiles(
+            at: [try write("sigil.wad", makeWAD(magic: "PWAD", lumps: ["E5M1"]))], from: .picker)
+        XCTAssertEqual(outcome.switched, [])
+        XCTAssertEqual(ImportNotices.summary(of: outcome), "Added sigil")
+    }
+
+    /// The shareware episode is an IWAD of the family, but the engine ends a
+    /// session that loads any other file with it ("You cannot -file with the
+    /// shareware version"), so a game that plays on Freedoom is never moved
+    /// onto it. The engine's own test: `E1M1`, and no `E3M1` or `E4M1`.
+    func testTheSharewareEpisodeNeverTakesAMapSetOffFreedoom() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(at: [try write("sigil.wad", makeWAD(magic: "PWAD", lumps: ["E5M1"]))],
+                                       from: .picker)
+        let game = try XCTUnwrap(try library.games().first { $0.name == "sigil" })
+        let freedoom1 = try XCTUnwrap(try library.allWADs().first { $0.filename == "freedoom1.wad" })
+
+        let shareware = await importer.importFiles(
+            at: [try write("doom1.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E1M2"]))], from: .picker)
+        XCTAssertEqual(game.baseID, freedoom1.id)
+        XCTAssertEqual(shareware.switched, [])
+        XCTAssertEqual(ImportNotices.summary(of: shareware), "Added doom1")
+
+        // The registered game arrives: it is chosen, and shareware never is,
+        // though both are the player's own IWADs of the family.
+        let registered = await importer.importFiles(
+            at: [try write("doom.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E2M1", "E3M1"]))], from: .picker)
+        let doom = try XCTUnwrap(try library.allWADs().first { $0.filename == "doom.wad" })
+        XCTAssertEqual(game.baseID, doom.id)
+        XCTAssertEqual(registered.switched, [BaseSwitch(game: "sigil", from: "Freedoom Phase 1", to: "doom")])
+    }
+
+    /// A game with saves is left on its base by the real import path too, and
+    /// the notice says why and where to change it.
+    func testAnIWADImportedAfterAMapSetWithSavesLeavesItAndTheNoticeSaysSo() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(at: [try write("sigil.wad", makeWAD(magic: "PWAD", lumps: ["E5M1"]))],
+                                       from: .picker)
+        let game = try XCTUnwrap(try library.games().first { $0.name == "sigil" })
+        let freedoom1 = try XCTUnwrap(try library.allWADs().first { $0.filename == "freedoom1.wad" })
+        let saves = LibraryService.savesDirectory(forGameID: game.id)
+        try FileManager.default.createDirectory(at: saves, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: saves) }
+        try Data("save".utf8).write(to: saves.appendingPathComponent("woofsav0.dsg"))
+
+        let outcome = await importer.importFiles(
+            at: [try write("mydoom.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E2M1", "E3M1"]))], from: .picker)
+        XCTAssertEqual(game.baseID, freedoom1.id)
+        XCTAssertEqual(outcome.switched, [])
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added mydoom · sigil has saves, so it still uses Freedoom Phase 1. You can change its base on its page.")
+    }
+
+    /// Two IWADs of one family in one batch, through the real import path:
+    /// each finds the kept games still on Freedoom, and the notice names each
+    /// of them once.
+    func testTwoIWADsOfOneFamilyInOneBatchNameAKeptGameOnce() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(at: [try write("sunlust.wad", makeWAD(magic: "PWAD", lumps: ["MAP01"])),
+                                            try write("valiant.wad", makeWAD(magic: "PWAD", lumps: ["MAP01", "MAP02"]))],
+                                       from: .picker)
+        let saved = try XCTUnwrap(try library.games().first { $0.name == "sunlust" })
+        let playing = try XCTUnwrap(try library.games().first { $0.name == "valiant" })
+        let saves = LibraryService.savesDirectory(forGameID: saved.id)
+        try FileManager.default.createDirectory(at: saves, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: saves) }
+        try Data("save".utf8).write(to: saves.appendingPathComponent("woofsav0.dsg"))
+        library.gameInSession = playing.id
+
+        let outcome = await importer.importFiles(
+            at: [try write("doom2.wad", makeWAD(magic: "IWAD", lumps: ["MAP01"])),
+                 try write("tnt.wad", makeWAD(magic: "IWAD", lumps: ["MAP01", "MAP02", "MAP03"]))], from: .picker)
+        XCTAssertEqual(outcome.keptForSaves.count, 2, "precondition: each IWAD reported it")
+        XCTAssertEqual(outcome.keptForSession.count, 2, "precondition: each IWAD reported it")
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Added doom2, tnt · valiant was being played, so it still uses Freedoom Phase 2. "
+            + "You can change its base on its page. · sunlust has saves, so it still uses Freedoom Phase 2. "
+            + "You can change its base on its page.")
+    }
+
     func testImportCategorizesGamesAddOnsAndUnpaired() async throws {
         try library.seedBundledContentIfNeeded()
         let mapSet = try write("sunlust.wad", makeWAD(magic: "PWAD", lumps: ["MAP01", "THINGS"]))   // doom2 family

@@ -17,6 +17,12 @@ final class Game {
     /// An IWAD `WADFile`; `nil` means unpaired — the tile shows "Needs a base
     /// game" (plan 2) and the launcher refuses with `LaunchArgumentsError.missingBase`.
     var baseID: UUID?
+    /// Who gave the game its base (`BasePairing`), which decides whether a
+    /// real IWAD imported later may take it off the app's Freedoom (spec
+    /// §4.1, issue #575). `nil` is a row from before this was recorded, or
+    /// a base game: see `LibraryService.switchMapSetsOffFreedoom`.
+    /// Optional with no default so existing stores migrate lightweight.
+    var basePairingRaw: String?
     /// Every non-base file, in engine load order. Each entry's role comes from
     /// its `WADFile.role`; argument building emits `-file` for WADs and `-deh`
     /// for patches, each group in this order.
@@ -33,7 +39,8 @@ final class Game {
     init(id: UUID = UUID(), name: String, baseID: UUID?, fileIDs: [UUID] = [],
          complevel: String? = nil, schemeOverrideRaw: String? = nil,
          isHidden: Bool = false, lastPlayed: Date? = nil,
-         createdAt: Date = .now, isBaseGame: Bool = false) {
+         createdAt: Date = .now, isBaseGame: Bool = false,
+         basePairing: BasePairing? = nil) {
         self.id = id
         self.name = name
         self.baseID = baseID
@@ -44,12 +51,26 @@ final class Game {
         self.lastPlayed = lastPlayed
         self.createdAt = createdAt
         self.isBaseGame = isBaseGame
+        self.basePairingRaw = basePairing?.rawValue
+    }
+
+    var basePairing: BasePairing? {
+        get { basePairingRaw.flatMap(BasePairing.init(rawValue:)) }
+        set { basePairingRaw = newValue?.rawValue }
     }
 
     /// The IWAD's own game, sharing the IWAD's id. Not inserted — callers do that.
     static func baseGame(for iwad: WADFile) -> Game {
         Game(id: iwad.id, name: iwad.displayName, baseID: iwad.id, isBaseGame: true)
     }
+}
+
+/// Who gave a game its base. Only a base the app chose is the app's to change.
+enum BasePairing: String {
+    /// Import's own rule chose it (`Pairing.chooseBase`).
+    case app
+    /// The player chose it on the game's page. Never changed for them.
+    case player
 }
 
 extension Game {

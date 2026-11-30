@@ -15,12 +15,21 @@ enum Pairing {
         /// `LibraryService.cameWithTheApp`): no longer bundled, but still the
         /// app's Freedoom, not an IWAD the player brought.
         var cameWithTheApp: Bool = false
+
+        /// An IWAD the player brought, as against the app's Freedoom.
+        ///
+        /// Draft pull request 565 renames `cameWithTheApp` to `isFreedoom`
+        /// (known by content hash once no build bundles Freedoom). What the
+        /// two changes need of each other when they meet is listed in a
+        /// comment on that pull request and in the description of 580.
+        var isThePlayersOwn: Bool { !file.isBundled && !cameWithTheApp }
     }
 
     /// Same family only; a base whose file is present beats one whose file is
     /// missing; then an imported IWAD beats bundled Freedoom; among several
     /// imported, the most recently played, then by title. `.unknown` never
-    /// pairs. Runs once at import and is never revisited.
+    /// pairs. Runs at import; afterwards only
+    /// `switchesOffFreedoom` revisits it, when a real IWAD arrives.
     ///
     /// A missing base is still chosen when it is the family's only one: the
     /// row survives so it can be restored, and the map set then plays.
@@ -29,7 +38,7 @@ enum Pairing {
         let sameFamily = candidates.filter { $0.file.gameFamily == family }
         let present = sameFamily.filter(\.fileIsPresent)
         let matching = present.isEmpty ? sameFamily : present
-        let imported = matching.filter { !$0.file.isBundled && !$0.cameWithTheApp }
+        let imported = matching.filter(\.isThePlayersOwn)
         let pool = imported.isEmpty ? matching : imported
         return pool.sorted { lhs, rhs in
             switch (lhs.lastPlayed, rhs.lastPlayed) {
@@ -39,5 +48,23 @@ enum Pairing {
             default: return lhs.file.displayName.localizedStandardCompare(rhs.file.displayName) == .orderedAscending
             }
         }.first?.file
+    }
+
+    /// Whether a game the app's Freedoom is the base of moves to a real IWAD
+    /// of its family that has just arrived (spec §4.1, issue #575; the
+    /// owner's decision of 2026-11-29).
+    ///
+    /// A base the app chose moves; a base the player chose never does. A row
+    /// from before the choice was recorded (`nil`) moves only when the
+    /// player had no IWAD of their own in the family until now: Freedoom was
+    /// then the family's only base, so it cannot have been picked over a
+    /// real one. With an IWAD of theirs already there, Freedoom may have
+    /// been their choice, and it is left alone.
+    static func switchesOffFreedoom(pairing: BasePairing?, playerHadOwnBaseOfFamily: Bool) -> Bool {
+        switch pairing {
+        case .app?: return true
+        case .player?: return false
+        case nil: return !playerHadOwnBaseOfFamily
+        }
     }
 }

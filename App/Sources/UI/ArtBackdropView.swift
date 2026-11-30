@@ -44,7 +44,11 @@ struct ArtBackdropView: View {
         // under the bars, and the keyboard's region is not part of that.
         .ignoresSafeArea(.container)
         .accessibilityHidden(true)
-        .task(id: game.id) {
+        // The base too: art falls back to the base's when the map set has
+        // none, and an import can change a game's base under a drawn tile
+        // (issue #575). Not read from a game the store has let go of, which
+        // traps (`Game.isGone`, issue #574).
+        .task(id: [game.id, game.isGone ? nil : game.baseID]) {
             image = nil
             guard let (urls, cacheKey) = WADArtwork.candidates(for: game, library: library) else { return }
             let loaded = await WADArtwork.titleImage(candidates: urls, cacheKey: cacheKey)

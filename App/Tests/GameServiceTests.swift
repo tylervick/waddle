@@ -472,23 +472,240 @@ final class GameServiceTests: XCTestCase {
         XCTAssertTrue(try service.shelfGames().contains { $0.id == game.id }, "it is a tile")
     }
 
-    func testImportingAMapSetPrefersAnImportedBaseAndIsNeverRePaired() throws {
-        try service.seedBundledContentIfNeeded()
-        let map = try service.registerImported(filename: "sunlust.wad", sha1: "s",
+    // MARK: A real IWAD arriving later (spec §4.1, issue #575)
+
+    /// A doom2 map set, imported with only the app's Freedoom to pair with.
+    private func mapSetOnFreedoom(_ name: String = "sunlust.wad") throws -> Game {
+        let map = try service.registerImported(filename: name, sha1: UUID().uuidString,
                                                kind: WADKind.pwad.rawValue, family: GameFamily.doom2.rawValue,
                                                hasMaps: true)
-        let pairedToFreedoom = try XCTUnwrap(try service.gamesUsing(fileID: map.id).first).baseID
-        // Now the real thing arrives. The existing game stays where it is (spec §4.1)…
-        // It needs bytes on disk: a base whose file is missing never beats a
-        // present one (issue #503).
-        try Data(repeating: 0xAB, count: 16).write(to: tmp.appendingPathComponent("doom2.wad"))
-        let doom2 = try service.registerImported(filename: "doom2.wad", sha1: "d",
-                                                 kind: WADKind.iwad.rawValue, family: GameFamily.doom2.rawValue, hasMaps: true)
-        XCTAssertEqual(try service.gamesUsing(fileID: map.id).first?.baseID, pairedToFreedoom, "no silent re-pairing")
-        // …but a map set imported from now on prefers it.
+        return try XCTUnwrap(try service.gamesUsing(fileID: map.id).first)
+    }
+
+    /// An IWAD of the player's own, with bytes on disk: a base whose file is
+    /// missing never beats a present one (issue #503).
+    private func arrive(_ name: String, family: GameFamily = .doom2,
+                        bases: inout BaseSwitches) throws -> WADFile {
+        try Data(repeating: 0xAB, count: 16).write(to: tmp.appendingPathComponent(name))
+        return try service.registerImported(filename: name, sha1: UUID().uuidString,
+                                            kind: WADKind.iwad.rawValue, family: family.rawValue,
+                                            hasMaps: true, bases: &bases)
+    }
+
+    private func freedoom2() throws -> WADFile {
+        try XCTUnwrap(try service.allWADs().first { $0.filename == "freedoom2.wad" })
+    }
+
+    func testAMapSetTheAppPutOnFreedoomMovesToAnImportedBaseThatArrivesLater() throws {
+        try service.seedBundledContentIfNeeded()
+        let game = try mapSetOnFreedoom()
+        XCTAssertEqual(game.baseID, try freedoom2().id)
+        XCTAssertEqual(game.basePairing, .app, "the app chose it, and says so")
+        // Now the real thing arrives, and the game moves to it (spec §4.1)…
+        var bases = BaseSwitches()
+        let doom2 = try arrive("doom2.wad", bases: &bases)
+        XCTAssertEqual(game.baseID, doom2.id)
+        XCTAssertEqual(bases.switched, [BaseSwitch(game: "sunlust", from: "Freedoom Phase 2", to: "doom2")])
+        XCTAssertEqual(game.basePairing, .app, "still the app's choice, so a better one can move it again")
+        // …and a map set imported from now on prefers it too.
         let later = try service.registerImported(filename: "valiant.wad", sha1: "v",
                                                  kind: WADKind.pwad.rawValue, family: GameFamily.doom2.rawValue, hasMaps: true)
         XCTAssertEqual(try service.gamesUsing(fileID: later.id).first?.baseID, doom2.id)
+    }
+
+    func testEveryMapSetTheAppPutOnFreedoomMoves() throws {
+        try service.seedBundledContentIfNeeded()
+        let first = try mapSetOnFreedoom("sunlust.wad")
+        let second = try mapSetOnFreedoom("valiant.wad")
+        var bases = BaseSwitches()
+        let doom2 = try arrive("doom2.wad", bases: &bases)
+        XCTAssertEqual(first.baseID, doom2.id)
+        XCTAssertEqual(second.baseID, doom2.id)
+        XCTAssertEqual(Set(bases.switched.map(\.game)), ["sunlust", "valiant"])
+    }
+
+    func testABaseThePlayerChoseIsNeverChanged() throws {
+        try service.seedBundledContentIfNeeded()
+        let game = try mapSetOnFreedoom()
+        // Chosen by hand on the game's page: Freedoom again, but theirs now.
+        let freedoom = try freedoom2().id
+        try service.setBase(game, baseID: freedoom)
+        XCTAssertEqual(game.basePairing, .player)
+        var bases = BaseSwitches()
+        _ = try arrive("doom2.wad", bases: &bases)
+        XCTAssertEqual(game.baseID, freedoom)
+        XCTAssertEqual(bases, BaseSwitches())
+    }
+
+    func testAnIWADOfTheOtherFamilyMovesNothing() throws {
+        try service.seedBundledContentIfNeeded()
+        let game = try mapSetOnFreedoom()
+        let freedoom = try freedoom2().id
+        var bases = BaseSwitches()
+        _ = try arrive("doom.wad", family: .doom1, bases: &bases)
+        XCTAssertEqual(game.baseID, freedoom)
+        XCTAssertEqual(bases, BaseSwitches())
+    }
+
+    func testAGameOnAnImportedBaseAndTheBaseGamesStayWhereTheyAre() throws {
+        try service.seedBundledContentIfNeeded()
+        var bases = BaseSwitches()
+        let tnt = try arrive("tnt.wad", bases: &bases)
+        let game = try mapSetOnFreedoom()
+        XCTAssertEqual(game.baseID, tnt.id, "an imported base is preferred at import")
+        let freedoom = try freedoom2()
+        _ = try arrive("doom2.wad", bases: &bases)
+        XCTAssertEqual(game.baseID, tnt.id)
+        XCTAssertEqual(try service.game(id: freedoom.id)?.baseID, freedoom.id, "a base game is its IWAD")
+        XCTAssertEqual(bases, BaseSwitches())
+    }
+
+    /// A game from before the choice was recorded: Freedoom was the family's
+    /// only base until now, so it cannot have been picked over a real one.
+    func testAGameFromBeforeTheChoiceWasRecordedMovesWhenFreedoomWasTheOnlyBase() throws {
+        try service.seedBundledContentIfNeeded()
+        let game = try mapSetOnFreedoom()
+        game.basePairing = nil
+        try service.saveChanges()
+        var bases = BaseSwitches()
+        let doom2 = try arrive("doom2.wad", bases: &bases)
+        XCTAssertEqual(game.baseID, doom2.id)
+        XCTAssertEqual(bases.switched.map(\.game), ["sunlust"])
+        XCTAssertEqual(game.basePairing, .app)
+    }
+
+    /// …and with an IWAD of the player's already there, Freedoom may have
+    /// been their choice, so it is left alone.
+    func testAGameFromBeforeTheChoiceWasRecordedStaysWhenThePlayerAlreadyHadABase() throws {
+        try service.seedBundledContentIfNeeded()
+        let game = try mapSetOnFreedoom()
+        let freedoom = try freedoom2().id
+        game.basePairing = nil
+        try service.saveChanges()
+        // The store's state on an old build: an IWAD of theirs beside a game
+        // still on Freedoom. (Registered with no file, so nothing moves yet.)
+        let tnt = try service.registerImported(filename: "tnt.wad", sha1: "t", kind: WADKind.iwad.rawValue,
+                                               family: GameFamily.doom2.rawValue, hasMaps: true)
+        try Data(repeating: 0xAB, count: 16).write(to: tmp.appendingPathComponent("tnt.wad"))
+        XCTAssertEqual(game.baseID, freedoom)
+        var bases = BaseSwitches()
+        _ = try arrive("doom2.wad", bases: &bases)
+        XCTAssertEqual(game.baseID, freedoom)
+        XCTAssertEqual(bases, BaseSwitches())
+        _ = tnt
+    }
+
+    /// Counted by rows, not by files on disk: the player's own IWAD whose
+    /// file has gone missing was still theirs to choose Freedoom over.
+    func testAGameFromBeforeTheChoiceWasRecordedStaysWhenThePlayersOwnIWADHasLostItsFile() throws {
+        try service.seedBundledContentIfNeeded()
+        // doom2's row, with no file behind it.
+        let doom2 = try service.registerImported(filename: "doom2.wad", sha1: "d", kind: WADKind.iwad.rawValue,
+                                                 family: GameFamily.doom2.rawValue, hasMaps: true)
+        let game = try mapSetOnFreedoom()
+        let freedoom = try freedoom2().id
+        game.basePairing = nil
+        try service.saveChanges()
+        // Another IWAD of the family arrives…
+        var bases = BaseSwitches()
+        _ = try arrive("tnt.wad", bases: &bases)
+        XCTAssertEqual(game.baseID, freedoom)
+        XCTAssertEqual(bases, BaseSwitches())
+        // …and so does the lost one itself: its row says they had it before.
+        try Data(repeating: 0xAB, count: 16).write(to: tmp.appendingPathComponent("doom2 2.wad"))
+        XCTAssertEqual(try service.repairFilename(of: doom2, to: "doom2 2.wad", hasMaps: true), BaseSwitches())
+        XCTAssertEqual(game.baseID, freedoom)
+    }
+
+    /// A save holds the numbers of its IWAD's flats and textures, so the
+    /// page asks before a base change on a game that has saves. An import
+    /// does not go round that: the game stays, and the notice says so.
+    func testAGameWithSavesIsNotMovedAndIsReportedAsKept() throws {
+        try service.seedBundledContentIfNeeded()
+        let saved = try mapSetOnFreedoom("sunlust.wad")
+        let fresh = try mapSetOnFreedoom("valiant.wad")
+        let freedoom = try freedoom2().id
+        _ = try writeSave(forKey: saved.id)
+        var bases = BaseSwitches()
+        let doom2 = try arrive("doom2.wad", bases: &bases)
+        XCTAssertEqual(saved.baseID, freedoom)
+        XCTAssertEqual(saved.basePairing, .app, "still the app's choice: nobody chose it")
+        XCTAssertEqual(fresh.baseID, doom2.id)
+        XCTAssertEqual(bases.keptForSaves, [BaseSwitch(game: "sunlust", from: "Freedoom Phase 2", to: "doom2")])
+        XCTAssertEqual(bases.switched, [BaseSwitch(game: "valiant", from: "Freedoom Phase 2", to: "doom2")])
+    }
+
+    /// An import can run while a game is being played (adoption on return
+    /// from the background, Open In). The engine has the old base loaded,
+    /// and the game may write its first save before the session ends.
+    func testTheGameBeingPlayedIsNotMovedAndIsReportedApart() throws {
+        try service.seedBundledContentIfNeeded()
+        let playing = try mapSetOnFreedoom("sunlust.wad")
+        let other = try mapSetOnFreedoom("valiant.wad")
+        let freedoom = try freedoom2().id
+        service.gameInSession = playing.id
+        var bases = BaseSwitches()
+        let doom2 = try arrive("doom2.wad", bases: &bases)
+        XCTAssertEqual(playing.baseID, freedoom)
+        XCTAssertEqual(playing.basePairing, .app)
+        XCTAssertEqual(other.baseID, doom2.id)
+        XCTAssertEqual(bases.keptForSession, [BaseSwitch(game: "sunlust", from: "Freedoom Phase 2", to: "doom2")])
+        XCTAssertEqual(bases.switched, [BaseSwitch(game: "valiant", from: "Freedoom Phase 2", to: "doom2")])
+        XCTAssertEqual(bases.keptForSaves, [])
+    }
+
+    /// A switch is saved and announced, or it did not happen. If its save
+    /// fails, the import still stands, nothing is reported as moved, and no
+    /// later save persists a move nobody was told about.
+    func testASwitchThatCannotBeSavedLeavesEveryGameAsItWas() throws {
+        try service.seedBundledContentIfNeeded()
+        let first = try mapSetOnFreedoom("sunlust.wad")
+        let second = try mapSetOnFreedoom("valiant.wad")
+        let freedoom = try freedoom2().id
+        struct SaveFailed: Error {}
+        service.beforeSavingSwitches = { throw SaveFailed() }
+        var bases = BaseSwitches()
+        let doom2 = try arrive("doom2.wad", bases: &bases)
+        XCTAssertNotNil(try service.game(id: doom2.id), "the IWAD is registered all the same")
+        XCTAssertEqual(bases, BaseSwitches())
+        try service.saveChanges()
+        for game in [first, second] {
+            XCTAssertEqual(game.baseID, freedoom)
+            XCTAssertEqual(game.basePairing, .app)
+            XCTAssertEqual(try service.game(id: game.id)?.baseID, freedoom)
+        }
+        // And with the fault gone, the next IWAD of theirs moves them.
+        service.beforeSavingSwitches = nil
+        _ = try arrive("tnt.wad", bases: &bases)
+        XCTAssertEqual(Set(bases.switched.map(\.game)), ["sunlust", "valiant"])
+        XCTAssertEqual(first.baseID, doom2.id, "the base import would choose: by title, neither played")
+    }
+
+    func testADuplicateKeepsWhoChoseItsBaseUnlessItIsHowThePlayerChoseAnother() throws {
+        try service.seedBundledContentIfNeeded()
+        let game = try mapSetOnFreedoom()
+        let plain = try service.duplicate(game)
+        let edited = try service.duplicate(game, applying: .base(try freedoom2().id))
+        XCTAssertEqual(plain.basePairing, .app)
+        XCTAssertEqual(edited.basePairing, .player)
+        var bases = BaseSwitches()
+        let doom2 = try arrive("doom2.wad", bases: &bases)
+        XCTAssertEqual(plain.baseID, doom2.id)
+        XCTAssertEqual(edited.baseID, try freedoom2().id)
+    }
+
+    /// A base whose file went missing and is imported again has arrived too.
+    func testARestoredBaseTakesMapSetsOffFreedoom() throws {
+        try service.seedBundledContentIfNeeded()
+        // doom2's row, with no file behind it: Freedoom, present, is preferred.
+        let doom2 = try service.registerImported(filename: "doom2.wad", sha1: "d", kind: WADKind.iwad.rawValue,
+                                                 family: GameFamily.doom2.rawValue, hasMaps: true)
+        let game = try mapSetOnFreedoom()
+        XCTAssertEqual(game.baseID, try freedoom2().id)
+        try Data(repeating: 0xAB, count: 16).write(to: tmp.appendingPathComponent("doom2 2.wad"))
+        let switched = try service.repairFilename(of: doom2, to: "doom2 2.wad", hasMaps: true).switched
+        XCTAssertEqual(game.baseID, doom2.id)
+        XCTAssertEqual(switched.map(\.game), ["sunlust"])
     }
 
     func testImportingAMapSetOfUnknownFamilyCreatesAnUnpairedGame() throws {
