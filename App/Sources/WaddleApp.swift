@@ -11,6 +11,9 @@ struct WaddleApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isAdopting = false
     @State private var adoptionQueued = false
+    /// What the one-time pass moved (`runLaunchPass`), until an adoption
+    /// pass has announced it.
+    @State private var unannouncedSwitches = BaseSwitches()
 
     init() {
         // The canvas boots this app only as a host for #Preview content; its
@@ -70,6 +73,9 @@ struct WaddleApp: App {
                 // And the record of Freedoom rows copied out of the bundle
                 // (issue #562): the rows it names are gone with the store.
                 UserDefaults.standard.removeObject(forKey: LibraryService.providedFreedoomKey)
+                // And the one-time pass over an existing library (issue
+                // #587), so a reset launch settles it as a new install does.
+                UserDefaults.standard.removeObject(forKey: LibraryService.didSwitchExistingMapSetsKey)
             }
             #endif
 
@@ -95,7 +101,11 @@ struct WaddleApp: App {
             // Before the migration and the seeder, which fill the library on
             // every launch: asked after them, a new install would look like
             // an existing one.
-            TouchControlScheme.settleStoredScheme(isExistingInstall: try library.isExistingInstall())
+            let isExistingInstall = try library.isExistingInstall()
+            TouchControlScheme.settleStoredScheme(isExistingInstall: isExistingInstall)
+            // A new install has nothing an earlier build paired, so the
+            // one-time pass (`runLaunchPass`, issue #587) never runs on it.
+            if !isExistingInstall { library.skipSwitchingExistingMapSets() }
             // The migration and the seeder are interchangeable for bundled
             // rows — see each method's doc comment: both build the same
             // `Game.baseGame(for:)` under the same guard. The order that is
@@ -210,7 +220,7 @@ struct WaddleApp: App {
             // scene — same environment, one window either way.
             if let container, let library, let importer {
                 ContentView(library: library, importer: importer)
-                    .task { await runAdoption() }
+                    .task { await runLaunchPass() }
                     // Issue #562: copies the bundled Freedoom into the
                     // library, off the main thread, so a later build without
                     // it (#505) leaves the player's games and saves as they
@@ -265,7 +275,25 @@ struct WaddleApp: App {
         defer { isAdopting = false }
         repeat {
             adoptionQueued = false
-            await importer.adoptLooseFiles()
+            let moved = unannouncedSwitches
+            unannouncedSwitches = BaseSwitches()
+            await importer.adoptLooseFiles(alsoReporting: moved)
         } while adoptionQueued
+    }
+
+    /// What a launch does once the first frame is up: the one-time pass over
+    /// a library an earlier build left with map sets on the app's Freedoom
+    /// beside the player's own IWAD (issue #587), then the launch's adoption
+    /// pass, which says what the pass moved in its notice and refreshes the
+    /// shelf. On every launch after the first with this build, and on a new
+    /// install, the pass reads one flag and returns. A second window's call
+    /// returns at once too.
+    @MainActor
+    private func runLaunchPass() async {
+        if let library {
+            let moved = await library.switchExistingMapSetsOffFreedoom()
+            unannouncedSwitches += moved
+        }
+        await runAdoption()
     }
 }

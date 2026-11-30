@@ -437,8 +437,12 @@ final class LibraryService {
     /// picker's list (spec §3.2); whether the IWAD's own game is hidden is a
     /// shelf matter and does not remove it from here.
     func baseGames() throws -> [WADFile] {
-        try allWADs()
-            .filter { $0.kindRaw == WADKind.iwad.rawValue }
+        // Only the IWAD rows are fetched: the one-time pass over an existing
+        // library asks this once per chunk of games (issue #587).
+        let iwad = WADKind.iwad.rawValue
+        return try context.fetch(FetchDescriptor<WADFile>(
+            predicate: #Predicate { $0.kindRaw == iwad },
+            sortBy: [SortDescriptor(\.importDate, order: .reverse)]))
             .sorted { (cameWithTheApp($0) ? 0 : 1, $0.displayName) < (cameWithTheApp($1) ? 0 : 1, $1.displayName) }
     }
 
@@ -773,8 +777,7 @@ final class LibraryService {
         let family = arrived.gameFamily
         guard arrived.role == .base, family != .unknown else { return BaseSwitches() }
         let candidates = try pairingCandidates()
-        func candidate(_ id: UUID?) -> Pairing.Candidate? { candidates.first { $0.file.id == id } }
-        guard let arrivedCandidate = candidate(arrived.id),
+        guard let arrivedCandidate = candidates.first(where: { $0.file.id == arrived.id }),
               arrivedCandidate.isThePlayersOwn, arrivedCandidate.fileIsPresent
         else { return BaseSwitches() }
         // Rows, not files on disk: an IWAD of theirs whose file has gone
@@ -782,11 +785,43 @@ final class LibraryService {
         let playerHadOwnBase = restored || candidates.contains {
             $0.file.id != arrived.id && $0.file.gameFamily == family && $0.isThePlayersOwn
         }
+        // Every file row, fetched once and only if a game gets that far.
+        var fetchedFiles: [UUID: WADFile]?
+        func file(_ id: UUID) throws -> WADFile? {
+            if fetchedFiles == nil {
+                fetchedFiles = Dictionary(try allWADs().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            }
+            return fetchedFiles?[id]
+        }
+        return try switchMapSetsOffFreedoom(
+            ofFamily: family, among: try games(), candidates: candidates, file: file,
+            refuses: refusesMapSets, hasSaves: { !self.saveSlots(forKey: $0.id).isEmpty },
+            playerHadOwnBase: { _ in playerHadOwnBase })
+    }
+
+    /// The switch itself, for one family, over `games`: the one place a game
+    /// is taken off the app's Freedoom, whether an IWAD has just arrived
+    /// (above, over every game) or the library is being put right once after
+    /// an update (`switchExistingMapSetsOffFreedoom`, a few games at a time).
+    /// The rules are the same for both. They differ in what they know about
+    /// a game with no recorded pairing, which is `playerHadOwnBase` (whether
+    /// the player had an IWAD of their own in the family to choose Freedoom
+    /// over), and in where the file reads happen: `file` looks up a file
+    /// row, `refuses` is `refusesMapSets` and `hasSaves` is whether
+    /// `saveSlots` is not empty, each asked live or answered from a read
+    /// made beforehand off the main actor.
+    private func switchMapSetsOffFreedoom(ofFamily family: GameFamily, among games: [Game],
+                                          candidates: [Pairing.Candidate],
+                                          file: (UUID) throws -> WADFile?,
+                                          refuses: (WADFile) -> Bool,
+                                          hasSaves: (Game) -> Bool,
+                                          playerHadOwnBase: (Game) -> Bool) throws -> BaseSwitches {
+        func candidate(_ id: UUID?) -> Pairing.Candidate? { candidates.first { $0.file.id == id } }
         // Decided once, and only when a game is about to move: it reads a file.
         var decidedBase: WADFile??
         func newBase() -> WADFile? {
             if let decidedBase { return decidedBase }
-            let able = candidates.filter { $0.isThePlayersOwn && $0.fileIsPresent && !refusesMapSets($0.file) }
+            let able = candidates.filter { $0.isThePlayersOwn && $0.fileIsPresent && !refuses($0.file) }
             let chosen = Pairing.chooseBase(forFamily: family, among: able)
             decidedBase = .some(chosen)
             return chosen
@@ -795,13 +830,13 @@ final class LibraryService {
         // failure here leaves every game as it was.
         var result = BaseSwitches()
         var moves: [(game: Game, oldBase: UUID?, oldPairing: BasePairing?, newBase: UUID)] = []
-        for game in try games() where !game.isBaseGame {
+        for game in games where !game.isBaseGame {
             guard let oldBase = candidate(game.baseID), !oldBase.isThePlayersOwn,
                   oldBase.file.gameFamily == family,
                   Pairing.switchesOffFreedoom(pairing: game.basePairing,
-                                              playerHadOwnBaseOfFamily: playerHadOwnBase)
+                                              playerHadOwnBaseOfFamily: playerHadOwnBase(game))
             else { continue }
-            let mapSet = try game.fileIDs.lazy.compactMap { try self.wad(id: $0) }.first { $0.role == .mapSet }
+            let mapSet = try game.fileIDs.lazy.compactMap { try file($0) }.first { $0.role == .mapSet }
             guard let mapSet, mapSet.gameFamily == family, let newBase = newBase() else { continue }
             let change = BaseSwitch(game: game.name, from: oldBase.file.displayName, to: newBase.displayName)
             // The game being played: the engine has its old base loaded, and
@@ -810,13 +845,16 @@ final class LibraryService {
                 result.keptForSession.append(change)
                 continue
             }
-            guard saveSlots(forKey: game.id).isEmpty else {
+            guard !hasSaves(game) else {
                 result.keptForSaves.append(change)
                 continue
             }
             moves.append((game, game.baseID, game.basePairing, newBase.id))
             result.switched.append(change)
         }
+        // Nothing to move is nothing to save: the pass over an existing
+        // library comes through here once for every few games.
+        guard !moves.isEmpty else { return result }
         for move in moves {
             move.game.baseID = move.newBase
             move.game.basePairing = .app
@@ -841,7 +879,14 @@ final class LibraryService {
     /// it around the session; `switchMapSetsOffFreedoom` leaves that game's
     /// base alone. An import can run meanwhile: adoption runs whenever the
     /// app returns from the background, and Open In at any time.
-    var gameInSession: UUID?
+    var gameInSession: UUID? {
+        didSet { sessionChanges += 1 }
+    }
+
+    /// Counts sessions starting and ending. Saves are written by a session,
+    /// so a read of the saves folders made off the main actor is still good
+    /// when this has not moved (`switchExistingMapSetsOffFreedoom`).
+    private var sessionChanges = 0
 
     /// Test-only: runs just before a switch is saved, so a test can make
     /// that save fail. Never set by the app.
@@ -855,10 +900,133 @@ final class LibraryService {
     /// game then stays on the Freedoom it plays on.
     func refusesMapSets(_ iwad: WADFile) -> Bool {
         guard iwad.gameFamily == .doom1 else { return false }
-        guard let data = try? Data(contentsOf: fileURL(for: iwad), options: .mappedIfSafe),
+        return Self.isSharewareShaped(at: fileURL(for: iwad))
+    }
+
+    /// `refusesMapSets` for a Doom IWAD at `url`, off the main actor.
+    nonisolated static func isSharewareShaped(at url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
               let parsed = try? WADParser.parse(data) else { return true }
         return !parsed.lumpNames.contains { $0.uppercased() == "E3M1" || $0.uppercased() == "E4M1" }
     }
+
+    /// `UserDefaults` key: the one-time pass over an existing library
+    /// (`switchExistingMapSetsOffFreedoom`) has run, or this install never
+    /// needed it. `WaddleApp` clears it under `WADDLE_RESET_STORE`.
+    static let didSwitchExistingMapSetsKey = "didSwitchExistingMapSetsOffFreedoom"
+
+    private var isSwitchingExistingMapSets = false
+
+    /// A new install has no library from an earlier build to put right, so
+    /// the one-time pass is marked done before it can run: whatever this
+    /// install imports later is import's to pair. `WaddleApp` calls it when
+    /// `isExistingInstall()` says no.
+    func skipSwitchingExistingMapSets() {
+        defaults.set(true, forKey: Self.didSwitchExistingMapSetsKey)
+    }
+
+    /// One-time pass, at the first launch of a build that has it (spec §4.1;
+    /// issue #587, the owner's decision of 2026-11-29): a library that an
+    /// earlier build left with map sets on the app's Freedoom beside an IWAD
+    /// of the player's own is put right as if that IWAD had just arrived.
+    /// The switch acts only at import, and such a library has no import
+    /// coming.
+    ///
+    /// Every rule is `switchMapSetsOffFreedoom`'s, through the same code:
+    /// only a game the app paired, never a base the player chose, never a
+    /// game with saves (reported as kept) or the one being played, never
+    /// onto the shareware episode, saved and announced or not at all.
+    ///
+    /// A game with no recorded pairing, which is every game an earlier build
+    /// made, is read as at import: it moves only if Freedoom was its family's
+    /// only base when it was paired, so it cannot have been chosen over a
+    /// real IWAD. An import knows that from the library as it finds it. Here
+    /// the IWAD is already in the library, so the question is asked of the
+    /// dates instead: the game was made (`Game.createdAt`) before the first
+    /// of the player's own IWADs of the family was imported
+    /// (`WADFile.importDate`), counting an IWAD whose file has gone missing.
+    /// A game made after that was paired with their IWAD by import, so if it
+    /// is on Freedoom now, somebody put it there. What the dates cannot
+    /// show: a game from before the IWAD whose base the player changed to
+    /// the IWAD and back to Freedoom on an earlier build. It moves, unless
+    /// it has saves.
+    ///
+    /// Not on the launch path, and never long on the main thread: the caller
+    /// awaits it after the first frame, and it takes the games
+    /// `switchChunkSize` at a time. For each chunk the saves folders are
+    /// read detached, which also hands the main thread back between chunks,
+    /// and then the switch runs over those games on the main actor with no
+    /// suspension from the first read of a row to the save, so no import, no
+    /// edit and no session can come between. What does change between
+    /// chunks is read again for each one: the IWADs, which game is being
+    /// played, and whether a game is still there. The one read of a WAD file
+    /// (`isSharewareShaped`) runs detached, once, before the first chunk.
+    ///
+    /// Returns what it did, for the caller to announce. Runs once: the flag
+    /// is set when the pass has gone through every game, whether or not
+    /// anything moved, and a game it left where it was is not looked at
+    /// again. A pass that could not read or save the library stops there,
+    /// reports what it had saved, and is tried again at the next launch. So
+    /// is one the app was closed in the middle of, and the chunks that one
+    /// had saved are then not announced: the notice is made at the end.
+    func switchExistingMapSetsOffFreedoom() async -> BaseSwitches {
+        guard !defaults.bool(forKey: Self.didSwitchExistingMapSetsKey),
+              !isSwitchingExistingMapSets else { return BaseSwitches() }
+        isSwitchingExistingMapSets = true
+        defer { isSwitchingExistingMapSets = false }
+        var result = BaseSwitches()
+        do {
+            let doomIWADs = try pairingCandidates()
+                .filter { $0.isThePlayersOwn && $0.file.gameFamily == .doom1 }
+                .map { (id: $0.file.id, url: fileURL(for: $0.file)) }
+            let sharewareShaped = await Task.detached {
+                Dictionary(doomIWADs.map { ($0.id, Self.isSharewareShaped(at: $0.url)) },
+                           uniquingKeysWith: { first, _ in first })
+            }.value
+            var rest = try games()[...]
+            while !rest.isEmpty {
+                let chunk = Array(rest.prefix(Self.switchChunkSize))
+                rest = rest.dropFirst(Self.switchChunkSize)
+                let ids = chunk.filter { !$0.isGone && !$0.isBaseGame }.map(\.id)
+                guard !ids.isEmpty else { continue }
+                // Read again if a session started or ended meanwhile: it may
+                // have written a game's first save after its folder was read.
+                var withSaves: Set<UUID> = []
+                var sessionsBefore: Int
+                repeat {
+                    sessionsBefore = sessionChanges
+                    withSaves = await Task.detached {
+                        Set(ids.filter { !Self.saveSlots(forGameID: $0).isEmpty })
+                    }.value
+                } while sessionsBefore != sessionChanges
+                // No suspension from here to the end of the chunk.
+                let present = chunk.filter { !$0.isGone }
+                let candidates = try pairingCandidates()
+                for family in [GameFamily.doom1, .doom2] {
+                    let firstOwnImport = candidates
+                        .filter { $0.file.gameFamily == family && $0.isThePlayersOwn }
+                        .map(\.file.importDate).min()
+                    guard let firstOwnImport else { continue }
+                    result += try switchMapSetsOffFreedoom(
+                        ofFamily: family, among: present, candidates: candidates, file: wad(id:),
+                        // An IWAD imported since the files were read is not
+                        // among the answers, and is read here.
+                        refuses: { sharewareShaped[$0.id] ?? self.refusesMapSets($0) },
+                        hasSaves: { withSaves.contains($0.id) },
+                        playerHadOwnBase: { $0.createdAt >= firstOwnImport })
+                }
+            }
+            defaults.set(true, forKey: Self.didSwitchExistingMapSetsKey)
+        } catch {
+            Self.log.error("Switching an existing library's map sets off Freedoom stopped; the next launch tries again: \(String(describing: error), privacy: .public)")
+        }
+        return result
+    }
+
+    /// How many games the one-time pass takes between two returns of the
+    /// main thread. Measured 2026-11-29 on an iPhone 18 Pro simulator: about
+    /// 0.2 ms a game that moves, so a few milliseconds a chunk.
+    nonisolated static let switchChunkSize = 32
 
     /// Turns a map-set file into its own game, paired on arrival (spec §3.5, §4.1).
     /// The one construction shared by every site that adopts a map set: fresh
@@ -1031,7 +1199,12 @@ final class LibraryService {
     /// (not throwing) if the directory is missing or unreadable -- a brand
     /// new item simply has no saves yet.
     func saveSlots(forKey id: UUID) -> [SaveSlot] {
-        let dir = Self.savesDirectory(forGameID: id)
+        Self.saveSlots(forGameID: id)
+    }
+
+    /// `saveSlots(forKey:)`, off the main actor.
+    nonisolated static func saveSlots(forGameID id: UUID) -> [SaveSlot] {
+        let dir = savesDirectory(forGameID: id)
         guard let files = try? FileManager.default.contentsOfDirectory(
             at: dir, includingPropertiesForKeys: [.contentModificationDateKey],
             options: [.skipsHiddenFiles]) else { return [] }

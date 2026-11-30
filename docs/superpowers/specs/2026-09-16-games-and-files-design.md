@@ -183,9 +183,9 @@ A new map set pairs with an installed IWAD of its family
 imported IWAD over bundled Freedoom, and among several imported ones the
 most recently played. No match → unpaired.
 
-Pairing is revisited in one case only (owner's decision, 2026-11-29, issue
-#575; it replaces "once at import and never revisited"): when an IWAD of the
-player's own arrives, each map set of its family that **the app** had put on
+Pairing is revisited in one case, at two moments (owner's decisions,
+2026-11-29, issues #575 and #587; they replace "once at import and never
+revisited"). The first: when an IWAD of the player's own arrives, each map set of its family that **the app** had put on
 the app's Freedoom moves to the base import would choose for it now, and the
 import notice says so, naming the game and both bases: "SIGIL now uses The
 Ultimate DOOM instead of Freedoom Phase 1. You can change it on its page."
@@ -218,6 +218,32 @@ What does not move:
 
 A switch is saved and announced together, or it does not happen: if it
 cannot be saved, every game is put back as it was and the import stands.
+
+The second moment is once, at the first launch of a build that has it, on an
+install an earlier build has run on (issue #587). A library that earlier
+build left with a map set on the app's Freedoom beside the player's own IWAD
+has no import coming, so the switch would never reach it. One pass
+(`LibraryService.switchExistingMapSetsOffFreedoom`) puts every game through
+the same switch, by the same code and under every rule above, and the
+launch's notice says what moved and what stayed in the same sentences. Then
+it is done for good: a game it left where it was (it had saves, say) is not
+looked at again at a later launch, only by a later import. A new install is
+marked done at its first launch and never passed over.
+
+No game from an earlier build has a record of who chose its base. The pass
+reads such a game as an import does, by whether Freedoom was the family's
+only base when it was paired; with no arriving IWAD to mark that moment, it
+asks the dates: the game moves if it was made (`Game.createdAt`) before the
+first of the player's own IWADs of its family was imported
+(`WADFile.importDate`, counting an IWAD whose file has gone missing). A game
+made after that was paired with their IWAD by import, so on Freedoom it was
+put there by hand, and it stays. What the dates cannot show is a game from
+before the IWAD whose base the player changed to the IWAD and back to
+Freedoom; it moves unless it has saves, and the notice names it.
+
+The pass is not on the launch path. It runs after the first frame, reads the
+one WAD file it needs (the shareware test) off the main thread, and on every
+later launch reads a flag and returns.
 
 ### 4.2 Naming
 
@@ -291,6 +317,10 @@ seeder: every non-bundled map set no game loads gets a paired game once, so
 files imported before pairing existed become tiles. The launch order is now
 `migrateToGames` → `seedBundledContentIfNeeded` → `adoptOrphanMapSets`.
 
+A third flagged step runs once after launch, not in that order and not
+before the first frame: the pass that takes an existing library's map sets
+off the app's Freedoom (§4.1, issue #587).
+
 ## 6. Testing
 
 Hermetic unit tests, all under `WaddleTests`:
@@ -298,7 +328,8 @@ Hermetic unit tests, all under `WaddleTests`:
 - **Roles**: IWAD → base; PWAD+maps → map set; PWAD−maps and DEH → add-on.
 - **Pairing**: family match; imported-over-bundled; most-recent among
   several; unknown family and no installed base → unpaired; revisited on a
-  later import only for a game the app put on Freedoom (§4.1).
+  later import only for a game the app put on Freedoom (§4.1), and once
+  for a library an earlier build left that way (`ExistingLibrarySwitchTests`).
 - **Migration**: one Game per IWAD row with the old id; `hasMaps` filled
   from present files; missing files tolerated; flag makes it run once;
   no-op on fresh store.
@@ -322,7 +353,7 @@ see `docs/learnings/ui-tests-pin-user-facing-strings.md`.
 ## 7. Out of scope
 
 - Automatic re-pairing when a better base is imported, other than off the
-  app's Freedoom (§4.1).
+  app's Freedoom, at import or in the one pass after updating (§4.1).
 - Guessing which family a map-less add-on belongs to.
 - Any change inside the engine session.
 - Per-game control *feel* (still deferred from the 2026-07-23 spec).
