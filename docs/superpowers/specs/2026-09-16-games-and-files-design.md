@@ -137,7 +137,11 @@ Edit mode, no Save/Cancel. The page is pushed into the shelf's navigation stack,
 
 **Change-with-saves confirmation.** When a game has at least one save and
 the player changes its base or its file list, a confirmation offers
-**Duplicate Instead** (default), **Change Anyway**, and **Cancel**.
+**Duplicate Instead** (default), **Change Anyway**, and **Cancel**. Its
+message is "After this change they may load with the wrong floors, ceilings
+and walls, or fail to load. Saving again does not fix them, but changing back
+does." (issue #585: what a run showed the engine does with such a save,
+`docs/learnings/a-save-names-its-surfaces-by-number.md`).
 Duplicate Instead copies the game with the pending change applied, named
 "<name> copy", and leaves the original and its saves alone. Rename, compat
 and touch layout never trigger it.
