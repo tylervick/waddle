@@ -991,6 +991,44 @@ void R_InitFlats(void)
 }
 
 //
+// R_SavedFlatNum, R_SavedTextureNum
+//
+// A savegame names every floor, ceiling and wall picture by its index in
+// the flat and texture tables of the WADs it was made with, and nothing
+// about a save ties it to those tables: G_Signature() sums the map's own
+// lumps, so a PWAD's map passes under any IWAD. Loaded under WADs with
+// smaller tables, such an index is past the end of them and the renderer
+// reads texturewidth[] or flattranslation[] with it. The loaders pass every
+// such number through here and keep what the level has when it is not one
+// this game has. Take the number as an int, before it is narrowed to the
+// short it is stored in, or 65536 + n comes back as n.
+//
+
+int R_SavedFlatNum(int num, int fallback)
+{
+  if (num >= 0 && num < numflats)
+  {
+    return num;
+  }
+
+  I_Printf(VB_DEBUG, "R_SavedFlatNum: flat %d is not one of %d, keeping %d",
+           num, numflats, fallback);
+  return fallback;
+}
+
+int R_SavedTextureNum(int num, int fallback)
+{
+  if (num >= 0 && num < numtextures)
+  {
+    return num;
+  }
+
+  I_Printf(VB_DEBUG, "R_SavedTextureNum: texture %d is not one of %d, keeping %d",
+           num, numtextures, fallback);
+  return fallback;
+}
+
+//
 // R_InitSpriteLumps
 // Finds the width and hoffset of all sprites in the wad,
 // so the sprite does not need to be cached completely

@@ -646,7 +646,7 @@ static void saveg_read_ceiling_t(ceiling_t *str)
     str->oldspecial = saveg_read32();
 
     // short texture;
-    str->texture = saveg_read16();
+    str->texture = R_SavedFlatNum(saveg_read16(), str->sector->ceilingpic);
 
     // pad
     saveg_read16();
@@ -736,7 +736,7 @@ static void saveg_read_floormove_t(floormove_t *str)
     str->oldspecial = saveg_read32();
 
     // short texture;
-    str->texture = saveg_read16();
+    str->texture = R_SavedFlatNum(saveg_read16(), str->sector->floorpic);
 
     // pad
     saveg_read16();
@@ -1024,7 +1024,8 @@ static void saveg_read_button_t(button_t *str)
     str->where = (bwhere_e)saveg_read32();
 
     // int btexture
-    str->btexture = saveg_read32();
+    str->btexture =
+        P_SavedButtonTexture(str->line, str->where, saveg_read32());
 
     // int btimer
     str->btimer = saveg_read32();
@@ -1121,9 +1122,14 @@ void P_UnArchiveWorld(void)
                 si->oldtextureoffset = si->textureoffset;
                 si->oldrowoffset = si->rowoffset;
 
-                si->toptexture = saveg_read16();
-                si->bottomtexture = saveg_read16();
-                si->midtexture = saveg_read16();
+                // the same guard as the flats above, for texturewidth[] and
+                // the other per-texture tables
+                si->toptexture =
+                    R_SavedTextureNum(saveg_read16(), si->toptexture);
+                si->bottomtexture =
+                    R_SavedTextureNum(saveg_read16(), si->bottomtexture);
+                si->midtexture =
+                    R_SavedTextureNum(saveg_read16(), si->midtexture);
             }
         }
     }

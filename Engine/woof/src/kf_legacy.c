@@ -52,6 +52,7 @@
 #include "p_setup.h"
 #include "p_spec.h"
 #include "p_tick.h"
+#include "r_data.h"
 #include "r_defs.h"
 #include "r_state.h"
 
@@ -470,7 +471,8 @@ static void read_ceiling_t(ceiling_t *str, thinker_class_t tc)
     str->crush = read32();
     str->newspecial = read32();
     str->oldspecial = read32();
-    str->texture = read16();
+    str->texture = R_SavedFlatNum(read16(),
+                                  str->sector ? str->sector->ceilingpic : 0);
     str->direction = read32();
     str->tag = read32();
     str->olddirection = read32();
@@ -500,7 +502,8 @@ static void read_floormove_t(floormove_t *str, thinker_class_t tc)
     str->direction = read32();
     str->newspecial = read32();
     str->oldspecial = read32();
-    str->texture = read16();
+    str->texture = R_SavedFlatNum(read16(),
+                                  str->sector ? str->sector->floorpic : 0);
     str->floordestheight = read32();
     str->speed = read32();
 }
@@ -650,7 +653,7 @@ static void read_button_t(button_t *str)
 {
     readp_index(str->line, lines);
     str->where = read_enum();
-    str->btexture = read32();
+    str->btexture = P_SavedButtonTexture(str->line, str->where, read32());
     str->btimer = read32();
 }
 
@@ -673,13 +676,15 @@ static void read_divline_t(divline_t *str)
     str->dy = read32();
 }
 
-static void read_partial_side_t(partial_side_t *str)
+// side is the level's own, read before UnArchiveWorld() changes it: what a
+// texture number this game does not have falls back to (issue #594).
+static void read_partial_side_t(partial_side_t *str, const side_t *side)
 {
     str->textureoffset = read32();
     str->rowoffset = read32();
-    str->toptexture = read16();
-    str->bottomtexture = read16();
-    str->midtexture = read16();
+    str->toptexture = R_SavedTextureNum(read16(), side->toptexture);
+    str->bottomtexture = R_SavedTextureNum(read16(), side->bottomtexture);
+    str->midtexture = R_SavedTextureNum(read16(), side->midtexture);
 }
 
 static void UnArchiveDirty(void)
@@ -709,7 +714,7 @@ static void UnArchiveDirty(void)
     {
         ds->side = sides + read32();
         ds->side->dirty = true;
-        read_partial_side_t(&ds->clean_side);
+        read_partial_side_t(&ds->clean_side, ds->side);
     }
 }
 
@@ -750,8 +755,10 @@ static void UnArchiveWorld(void)
         sector->floor_rotation = read32();
         sector->ceiling_rotation = read32();
         sector->tint = read32();
-        sector->floorpic = read16();
-        sector->ceilingpic = read16();
+        // A number this game has no flat for keeps the level's own, as
+        // p_saveg.c does (R_SavedFlatNum, issue #594).
+        sector->floorpic = R_SavedFlatNum(read16(), sector->floorpic);
+        sector->ceilingpic = R_SavedFlatNum(read16(), sector->ceilingpic);
         sector->lightlevel = read16();
         sector->special = read16();
         sector->tag = read16();
@@ -777,9 +784,12 @@ static void UnArchiveWorld(void)
                 // fractions
                 side->textureoffset = read32();
                 side->rowoffset = read32();
-                side->toptexture = read16();
-                side->bottomtexture = read16();
-                side->midtexture = read16();
+                side->toptexture =
+                    R_SavedTextureNum(read16(), side->toptexture);
+                side->bottomtexture =
+                    R_SavedTextureNum(read16(), side->bottomtexture);
+                side->midtexture =
+                    R_SavedTextureNum(read16(), side->midtexture);
             }
         }
     }
