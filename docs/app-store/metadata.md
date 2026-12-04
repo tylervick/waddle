@@ -119,7 +119,7 @@ chars).
 
 ## 3. Promotional text (170 chars max)
 
-**Canonical text: [`listing/promotional-text.txt`](listing/promotional-text.txt)** (165 chars; the #505 draft is 170).
+**Canonical text: [`listing/promotional-text.txt`](listing/promotional-text.txt)** (126 chars as drafted for #505; the line live before it is 165).
 
 **Entered for the first time 2026-09-16, with version 1.1.** The field was
 empty on the live record through all of 1.0 — this section drafted it and
@@ -144,8 +144,8 @@ workflow.** One paragraph goes and two change:
   "Start with Freedoom, free" in its place (the two games as one 24 MB
   download behind Get); the owner had the whole paragraph taken out on
   2026-12-04. The description now says nothing about how Freedoom is got
-  beyond the closing paragraph's "a free download"; the promotional text
-  (§3) and the review notes (§11) still name the Get tile.
+  beyond the closing paragraph's "a free download"; only the review
+  notes (§11) name the Get tile.
 - The closing paragraph's "Only the freely licensed Freedoom data is bundled"
   becomes "Waddle includes no game data. Freedoom is a free download from
   the Freedoom project's own release". "Data", not "content": the app still
@@ -157,10 +157,14 @@ workflow.** One paragraph goes and two change:
   lands unpaired and is paired when its base arrives (Get Freedoom, or an
   import), so "already" was not true in that order.
 
-The promotional text (§3) changes with it: "Freedoom out of the box" becomes
-"Get Freedoom free in one tap" (170 characters, the limit). It must not go live before
-that release does: promotional text is editable without a review, and while
-the store's build still bundles Freedoom the old line is the true one.
+The promotional text (§3) changes with it: the opener "Freedoom out of the
+box" is replaced by "Play the WADs you own." and the rest stands (126
+characters of 170). The first draft opened "Get Freedoom free in one tap -
+or import the WADs you already own."; the owner asked on 2026-12-04 for
+something generic that does not name Freedoom. The new line is true of the
+build that still bundles Freedoom too, so unlike the first draft it would
+mislead nobody if it went live early; it is still entered only when the
+owner dispatches the listing workflow.
 
 **Revised 2026-09-23 for version 1.2.** The Games and Files rework
 (`docs/superpowers/specs/2026-09-16-games-and-files-design.md`) removed
