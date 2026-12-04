@@ -2,8 +2,6 @@ Play the classic-Doom-engine games you own, anywhere.
 
 Waddle is a WAD player for iPhone and iPad: a game library and touch controls built around Woof! - the modern continuation of the Boom and MBF ports that faithfully preserves original gameplay while supporting today's mods, up through the MBF21 standard.
 
-Start with Freedoom, free. Waddle offers Freedoom Phase 1 and Phase 2 - two complete, freely licensed games built by the Freedoom project for this engine family - as one 24 MB download. Tap Get on your shelf, then tap and play - nothing to configure.
-
 Bring your own WADs. Import WAD files you own from the Files app, iCloud Drive, or the share sheet - commercial IWADs you've purchased, or any of thousands of community-made maps and megawads. Zip archives and DeHackEd patches are supported.
 
 Every map set is a game. Import a megawad and it lands on your shelf as its own game, paired with the right base game. Add-ons and DeHackEd patches attach to any game from its page, where you also set the load order and compatibility level (vanilla, Boom, MBF, MBF21 - or auto) and find its saves, which are kept per game.

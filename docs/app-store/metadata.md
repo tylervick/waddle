@@ -137,12 +137,15 @@ editable **without** a review, so it can be changed between releases.
 
 **DRAFT for the release that stops bundling Freedoom (#505), for the owner's
 approval; nothing is uploaded until the owner dispatches the listing
-workflow.** Two paragraphs change, because both said Freedoom is bundled:
+workflow.** One paragraph goes and two change:
 
-- **"Ready to play out of the box"** becomes **"Start with Freedoom, free"**:
-  the app offers the two games as one 24 MB download, behind one tap on Get.
-  It states the size, as the tile does, so the listing does not promise
-  "out of the box" for something that needs a download first.
+- **"Ready to play out of the box"** is removed, and nothing replaces it.
+  It said Freedoom is bundled, which stops being true. The first draft put
+  "Start with Freedoom, free" in its place (the two games as one 24 MB
+  download behind Get); the owner had the whole paragraph taken out on
+  2026-12-04. The description now says nothing about how Freedoom is got
+  beyond the closing paragraph's "a free download"; the promotional text
+  (§3) and the review notes (§11) still name the Get tile.
 - The closing paragraph's "Only the freely licensed Freedoom data is bundled"
   becomes "Waddle includes no game data. Freedoom is a free download from
   the Freedoom project's own release". "Data", not "content": the app still
