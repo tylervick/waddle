@@ -29,14 +29,24 @@ every time, and "it loaded" on one run says nothing.
 
 ## What the test does instead
 
-It writes 30000 over every wall texture, or every flat, in a good save. That
-is far enough past every table that the read is never survivable: with the
-wall guard removed both wall cases crashed with the issue's own stack
-(`R_GetColumn + 28` from `R_RenderSegLoop + 1460`), and with the flat guard
-removed both flat cases crashed in `V_CacheFlatNum` from `do_draw_plane`,
-each on the first try. Every number is
-overwritten rather than one, because a wall the player is not looking at is
-never drawn.
+It writes 30000 over every wall texture, or every flat, in a good save, so
+the read lands far from the tables and nearly always fails. Nearly, not
+always. With the guards removed (2026-11-30 and again 2026-12-04):
+
+- **Walls, current format:** crashed every run, with the issue's own stack
+  (`R_GetColumn` from `R_RenderSegLoop + 1460`).
+- **Walls, Waddle 1.3 format:** crashed in two runs of three on 2026-12-04;
+  the third loaded and played on. The renderer reads
+  `texturetranslation[30000]` before `R_GetColumn`, and when the heap there
+  holds a small number it draws that texture instead.
+- **Flats:** the current format ended in `I_Error` (`6572 >= numlumps`) on
+  2026-12-04 and crashed in `V_CacheFlatNum` from `do_draw_plane` on
+  2026-11-30; the 1.3 format crashed. The test fails on both, because it asserts
+  the outcome rather than the absence of a crash.
+
+Every number is overwritten rather than one, because a wall the player is not
+looking at is never drawn. A test that passes with a guard removed has not
+proved the guard is unneeded: re-run it before concluding anything.
 
 ## Rules
 
