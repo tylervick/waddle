@@ -254,21 +254,22 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     name: ${{ matrix.name }}
     runs-on: xcode-27
-    # A shard is about half a leg. The longest measured full legs before the
-    # split (issue #599) were the iPad's: 123.8 to 131.0 minutes, of which
-    # 16.0 to 17.3 settling the simulator and 104.4 to 109.6 in `Run UI
-    # tests`, about 8 of that the build a shard no longer does. The iPad's
-    # tests sum to 98.9 minutes and the list splits them 49.4 / 49.4, so a
-    # shard expects about 70 and the limit leaves room for a slow runner and
-    # about twenty more minutes of tests before it needs a rebalance, not a
-    # raise. It used to be 180 for a whole leg (#590), which let a hung test
-    # hold a runner for three hours.
+    # Sized from the longest shard, the iPad's first. Before the split
+    # (issue #599) the iPad's full legs took 123.8 to 131.0 minutes: 16.0 to
+    # 17.3 settling the simulator, 104.4 to 109.6 in `Run UI tests`, about 8
+    # of that the build a shard no longer does. The shard list cuts the
+    # class order after PlayTabTests (its header says why the cut cannot
+    # follow time alone), which leaves the iPad's first shard 59.3 of the
+    # 98.9 minutes of tests: with the slowest settle seen, about 85 minutes
+    # of job. 110 leaves room for a slow runner and some growth; past that,
+    # move the cut rather than the limit. It used to be 180 for a whole leg
+    # (#590), which let a hung test hold a runner for three hours.
     #
     # A pull request's smoke job (34.6 to 65.3 minutes over 44 runs) and a
     # filtered dispatch keep 120: they build in the job. A dispatch filtered
     # to all of WaddleUITests is one job and does not fit; leave the filter
     # blank for the whole suite, which runs in shards.
-    timeout-minutes: ${{ matrix.kind == 'full' && 100 || 120 }}
+    timeout-minutes: ${{ matrix.kind == 'full' && 110 || 120 }}
     strategy:
       # Each job's verdict is its own: a red shard or leg must not cancel the
       # others, or a device-specific failure would hide behind it.

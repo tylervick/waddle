@@ -26,6 +26,15 @@
 #   5. A `none` class that ui-tests.yml does not -skip-testing. `none` is a
 #      claim that CI never runs the class; the skip is what makes it true.
 #   6. A line Scripts/ui-test-shards.sh cannot parse.
+#   7. A shard that is not one contiguous run of the classes in the order
+#      xcodebuild runs them (byte order of the name), with shard numbers
+#      rising along it. Many classes launch without WADDLE_RESET_STORE and
+#      start from the store the class before them left; a layout balanced by
+#      time alone gave OversizedDiskIconTests a different predecessor from
+#      main's, and 64 tests in that shard failed (run 47433922913). In
+#      contiguous slices every class follows the class it follows on main,
+#      except a shard's first, which starts on a fresh simulator as a whole
+#      leg's first class does.
 #
 # There is no skip path: every input is a tracked file in this repository.
 set -euo pipefail
@@ -118,6 +127,20 @@ while read -r shard c; do
         err "$c is marked none, but $WORKFLOW_FILE has no -skip-testing:WaddleUITests/$c line, so a filtered run would include it"
     fi
 done < "$TMP/entries"
+
+# Rule 7. `sort` under LC_ALL=C is byte order, which is the order XCTest
+# runs the classes of a bundle in.
+prev_shard=""
+prev_class=""
+while IFS= read -r c; do
+    shard="$(awk -v c="$c" '$2 == c && $1 != "none" { print $1; exit }' "$TMP/entries")"
+    [ -n "$shard" ] || continue
+    if [ -n "$prev_shard" ] && [ "$shard" -lt "$prev_shard" ]; then
+        err "$c is in shard $shard but runs after $prev_class in shard $prev_shard: each shard must be one contiguous run of the class order, in shard order"
+    fi
+    prev_shard="$shard"
+    prev_class="$c"
+done < <(LC_ALL=C sort "$TMP/classes")
 
 if [ "$violations" -ne 0 ]; then
     echo "check-ui-test-shards: $violations problem(s)" >&2

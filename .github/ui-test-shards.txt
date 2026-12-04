@@ -3,52 +3,66 @@
 # One line per test class declared in App/UITests: `<shard> <class>`, where
 # <shard> is a shard number (1, 2, ...) or `none` for a class CI never runs.
 # Scripts/check-ui-test-shards.sh refuses a class in no line or in two, a line
-# naming no class, a gap in the shard numbers, and a `none` class that
+# naming no class, a gap in the shard numbers, a shard that is not one
+# contiguous run of the class order (below), and a `none` class that
 # ui-tests.yml does not skip. .github/workflows/ui-tests.yml reads the shard
 # count from this file, so adding a shard here adds a job to every full leg.
 #
 # A pull request's smoke run and a dispatch with `only_testing` ignore this
 # file; they run their own filter in one job, as before.
 #
-# Balanced from the mean per-class time (seconds, iPhone / iPad) in the full
-# runs on main of 2026-12-03 and 12-04 (jobs 144063742740, 144125826087,
-# 144716203863 on the phone; 144063742371, 144125825381, 144716204601,
-# 145173792321 on the iPad), minimising the longer shard of either leg:
+# Each shard is a CONTIGUOUS run of the classes in the order xcodebuild runs
+# them (byte order of the class name), and the check refuses any other
+# layout. The classes are not independent: many launch without
+# WADDLE_RESET_STORE and start from whatever store the class before them
+# left. On main LegacySaveLoadTests is always followed by
+# MenuStateAcrossSessionsTests, which resets it; a layout balanced by time
+# alone put OversizedDiskIconTests straight after it, and 64 tests in that
+# shard failed on a shelf with no Freedoom tile (run 47433922913, job
+# 145395486394). In contiguous slices every class follows the same class as
+# on main, except the first of a shard, which starts on a fresh simulator
+# the way the first class of a whole leg does.
 #
-#   shard 1: iPhone 2173 s (36.2 min), iPad 2966 s (49.4 min)
-#   shard 2: iPhone 2552 s (42.5 min), iPad 2966 s (49.4 min)
+# That leaves one sensible cut, after PlayTabTests. From the mean per-class
+# time in the full runs on main of 2026-12-03 and 12-04 (jobs 144063742740,
+# 144125826087, 144716203863 on the phone; 144063742371, 144125825381,
+# 144716204601, 145173792321 on the iPad):
 #
-# When a new class lands, put it in the shard that is shorter on the iPad, and
-# rebalance from a run's numbers when the two drift more than a few minutes
-# apart. PlayTabTests (1144 / 1848) cannot be split by class and sets the floor.
+#   shard 1: iPhone 44.8 min, iPad 59.3 min
+#   shard 2: iPhone 34.0 min, iPad 39.6 min
+#
+# PlayTabTests alone is 19 / 31 minutes and cannot be split by class. A
+# better balance needs the classes to stop depending on each other's store
+# (issue #602); until then, a new class goes where its name
+# sorts, and a cut moves only to another class boundary.
 
-1 PlayTabTests
-1 MenuStateAcrossSessionsTests
-1 GamePageTests
 1 BackgroundSuspendTests
-1 DemoLoopReplayTests
-1 GlobalsDiffProbeTests
 1 CompressedNodesTests
 1 DebugHUDInputTelemetryTests
+1 DemoLoopReplayTests
+1 DuoLayoutSweepTests
+1 EngineErrorAlertDismissalTests
+1 EngineSmokeTests
+1 FilesScreenTests
+1 GamePageTests
+1 GlobalsDiffProbeTests
+1 HalfOpenLayoutTests
+1 HiddenGamesScreenTests
+1 LegacySaveLoadTests
+1 MenuStateAcrossSessionsTests
+1 OversizedDiskIconTests
+1 PlayTabTests
 
-2 TouchControlsTests
+2 QuitGameTests
+2 ScreenshotCaptureTests
 2 SessionStartStateTests
 2 SetupScreenOverlapTests
-2 TouchMenuTests
-2 TouchLayoutEditorTests
-2 SoftKeyboardTests
-2 UnrecognizedIWADTests
-2 HalfOpenLayoutTests
-2 LegacySaveLoadTests
-2 EngineSmokeTests
-2 FilesScreenTests
 2 ShipUITests
-2 QuitGameTests
-2 HiddenGamesScreenTests
-2 OversizedDiskIconTests
-2 EngineErrorAlertDismissalTests
-2 DuoLayoutSweepTests
-2 ScreenshotCaptureTests
+2 SoftKeyboardTests
+2 TouchControlsTests
+2 TouchLayoutEditorTests
+2 TouchMenuTests
+2 UnrecognizedIWADTests
 
 # Needs Scythe, Sunlust and Eviternity II, which are not redistributable; see
 # docs/learnings/simulator-test-hazards.md.

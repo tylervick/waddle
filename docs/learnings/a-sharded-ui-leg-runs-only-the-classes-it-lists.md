@@ -7,7 +7,8 @@ anything. A full leg now runs as shard jobs, each given its classes by
 while every shard stays green: the same way a suite no workflow named ran
 nowhere (`a-suite-no-workflow-names-runs-nowhere.md`).
 
-**`Scripts/check-ui-test-shards.sh` is the check.** It runs in the plan job of
+**`Scripts/check-ui-test-shards.sh` is the check**, for this and for the
+order trap below. It runs in the plan job of
 every UI Tests run and, through its suite, in `ci.yml`'s helper job on every
 pull request. When you add a class to `App/UITests`, add a line for it; tests
 added in an `extension` of an existing class need none.
@@ -32,22 +33,33 @@ added in an `extension` of an existing class need none.
   classes would run everything, and pass. `Scripts/ui-test-shards.sh` refuses
   to print an empty shard, and the check refuses a gap in the numbers.
 
-## Balancing
+## The classes are not independent, so a shard is a slice of their order
 
-A shard's time is its classes' time plus about 15 minutes of simulator
-settling (`ui-test-launch-flakes-and-the-wallpaper-gallery.md`) that every
-shard pays, so more shards stop paying off quickly; and the account runs five
-macOS jobs at once (`a-concurrency-group-holds-one-pending-run.md`), so a push
-that starts more than that just queues. The list's header has the timings it
-was balanced from. To rebalance, take per-class times from a full run:
+Many classes launch without `WADDLE_RESET_STORE` and start from the store the
+class before them left. A first layout, balanced by time alone, gave
+`OversizedDiskIconTests` `LegacySaveLoadTests` as its predecessor instead of
+main's `PlayTabTests`, and 29 tests in that shard failed on a shelf with no
+Freedoom tile (run 47433922913, job 145395486394; issue #602). Nothing in the
+tests said so; every one of them passes on `main`.
+
+So each shard is one contiguous run of the class order (xcodebuild runs a
+bundle's classes in byte order of the name), and the check refuses any other
+layout. Every class then follows the class it follows on `main`, except a
+shard's first, which starts on a fresh simulator as a whole leg's first class
+does. The cost is balance: the only sensible cut, after `PlayTabTests`, gives
+the iPad 59.3 / 39.6 minutes of tests where a time-balanced cut gave 49.4 /
+49.4. Revisit it only once #602 makes the classes independent.
+
+A shard also pays about 15 minutes of simulator settling
+(`ui-test-launch-flakes-and-the-wallpaper-gallery.md`), and the account runs
+five macOS jobs at once (`a-concurrency-group-holds-one-pending-run.md`), so
+more shards stop paying off quickly. To move the cut, take per-class times
+from a full run:
 
 ```bash
 gh api --allow-escape-sequences repos/tylervick/waddle/actions/jobs/<job>/logs |
   grep -A1 -E "Test Suite '[A-Za-z]+Tests' (passed|failed)" |
   grep -oE "Test Suite '[A-Za-z]+'|\([0-9.]+\) seconds"
 ```
-
-`PlayTabTests` alone is about 31 minutes on the iPad and cannot be split by
-class, so it sets the floor of any layout.
 
 **Provenance:** 2026-12-04, issue #599.

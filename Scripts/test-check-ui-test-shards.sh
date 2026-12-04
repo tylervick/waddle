@@ -58,8 +58,8 @@ SWIFT
 # comment line, and a blank one below
 
 1 AlphaTests
-1 GammaTests
-2 BetaTests
+1 BetaTests
+2 GammaTests
 none RealTests
 LIST
     cat > "$1/ui-tests.yml" <<'WF'
@@ -127,7 +127,7 @@ expect_fail "$d" "a line naming a non-test class is refused" "names Walker (shar
 # 6. A gap in the shard numbers is a shard with no classes, which xcodebuild
 #    would run as the whole suite.
 d="$TMP/c6"; make_fixture "$d"
-sed -i.bak 's/^2 BetaTests$/3 BetaTests/' "$d/shards.txt"
+sed -i.bak 's/^2 GammaTests$/3 GammaTests/' "$d/shards.txt"
 expect_fail "$d" "a gap in the shard numbers is refused" "shard 2 has no classes, but shard 3 exists"
 
 # 7. `none` without the workflow's skip is a false claim.
@@ -164,7 +164,7 @@ expect_fail "$d" "sources with no test class fail closed" "found no XCTestCase s
 d="$TMP/c11"; make_fixture "$d"
 [ "$(UI_TEST_SHARDS_FILE="$d/shards.txt" "$READER" count)" = 2 ] || fail "11: count is not 2"
 got="$(UI_TEST_SHARDS_FILE="$d/shards.txt" "$READER" args 1)"
-want="$(printf '%s\n' -only-testing:WaddleUITests/AlphaTests -only-testing:WaddleUITests/GammaTests)"
+want="$(printf '%s\n' -only-testing:WaddleUITests/AlphaTests -only-testing:WaddleUITests/BetaTests)"
 [ "$got" = "$want" ] || fail "11: shard 1 args were: $got"
 if UI_TEST_SHARDS_FILE="$d/shards.txt" "$READER" args 3 > /dev/null 2>&1; then
     fail "11: an empty shard printed arguments, which xcodebuild would read as the whole suite"
@@ -174,8 +174,21 @@ if UI_TEST_SHARDS_FILE="$d/shards.txt" "$READER" args none > /dev/null 2>&1; the
 fi
 pass "the reader prints a shard's classes and refuses an empty shard"
 
-# 12. LIVE: the real shard list covers the real UI test classes.
-"$GUARD" > "$TMP/live" 2>&1 || { cat "$TMP/live" >&2; fail "12: the real .github/ui-test-shards.txt does not cover App/UITests"; }
+# 12. A shard that is not one contiguous run of the class order gives some
+#     class a different predecessor from main's; with classes that inherit
+#     the store the one before them left, that failed 64 tests (run
+#     47433922913). Alpha, Beta, Gamma run in that order: 1, 2, 1 is refused.
+d="$TMP/c12"; make_fixture "$d"
+sed -i.bak -e 's/^1 BetaTests$/2 BetaTests/' -e 's/^2 GammaTests$/1 GammaTests/' "$d/shards.txt"
+expect_fail "$d" "a shard that is not contiguous in the class order is refused" "GammaTests is in shard 1 but runs after BetaTests in shard 2"
+
+# 12b. And shards in the wrong order: 2, 2, 1 is refused too.
+d="$TMP/c12b"; make_fixture "$d"
+sed -i.bak -e 's/^1 AlphaTests$/2 AlphaTests/' -e 's/^1 BetaTests$/2 BetaTests/' -e 's/^2 GammaTests$/1 GammaTests/' "$d/shards.txt"
+expect_fail "$d" "shards out of the class order are refused" "GammaTests is in shard 1 but runs after BetaTests in shard 2"
+
+# 13. LIVE: the real shard list covers the real UI test classes.
+"$GUARD" > "$TMP/live" 2>&1 || { cat "$TMP/live" >&2; fail "13: the real .github/ui-test-shards.txt does not cover App/UITests"; }
 pass "the real shard list covers every real UI test class once"
 
 echo "All check-ui-test-shards tests passed."
