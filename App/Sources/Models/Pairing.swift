@@ -11,30 +11,32 @@ enum Pairing {
         /// app no longer bundles (issue #503), or an import deleted out of
         /// band. Such a base cannot launch until it is restored.
         var fileIsPresent: Bool = true
-        /// True for a bundled Freedoom's copy in the store (issue #562,
-        /// `LibraryService.cameWithTheApp`): no longer bundled, but still the
-        /// app's Freedoom, not an IWAD the player brought.
-        var cameWithTheApp: Bool = false
+        /// True for the Freedoom the app offers (`LibraryService.isFreedoom`):
+        /// bundled by an older build, copied out of its bundle (issue #562),
+        /// or the 0.13.0 release the Get Freedoom tile downloads (#505),
+        /// known by its content now that no build bundles it. Not an IWAD
+        /// the player brought.
+        var isFreedoom: Bool = false
         /// True for an IWAD the engine loads no other file with: the
         /// shareware episode (issue #581). The answer comes from the file's
         /// lumps, so it is handed in (`LibraryService.isSharewareEpisode`).
         var refusesMapSets: Bool = false
 
         /// An IWAD the player brought, as against the app's Freedoom.
-        ///
-        /// Draft pull request 565 renames `cameWithTheApp` to `isFreedoom`
-        /// (known by content hash once no build bundles Freedoom). What the
-        /// two changes need of each other when they meet is listed in a
-        /// comment on that pull request and in the description of 580.
-        var isThePlayersOwn: Bool { !file.isBundled && !cameWithTheApp }
+        var isThePlayersOwn: Bool { !file.isBundled && !isFreedoom }
     }
 
     /// Same family only, and never an IWAD that refuses map sets (the
     /// shareware episode: a game paired with it could not start, so with no
     /// other base the map set is left unpaired); a base whose file is present
-    /// beats one whose file is missing; then an imported IWAD beats bundled Freedoom; among several
-    /// imported, the most recently played, then by title. `.unknown` never
-    /// pairs. Runs at import; afterwards only
+    /// beats one whose file is
+    /// missing; then an IWAD the player brought beats Freedoom, however
+    /// recently Freedoom was played (a map set is made for the commercial
+    /// game's resources, and Freedoom is the stand-in for a player without
+    /// it); among several of the player's, the most recently played, then by
+    /// title. `.unknown` never pairs. Runs at import, and for a map set that
+    /// was waiting for a base when one arrives
+    /// (`LibraryService.pairWaitingMapSets`, #505); afterwards only
     /// `switchesOffFreedoom` revisits it, when a real IWAD arrives.
     ///
     /// A missing base is still chosen when it is the family's only one: the

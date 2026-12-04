@@ -119,7 +119,7 @@ chars).
 
 ## 3. Promotional text (170 chars max)
 
-**Canonical text: [`listing/promotional-text.txt`](listing/promotional-text.txt)** (165 chars).
+**Canonical text: [`listing/promotional-text.txt`](listing/promotional-text.txt)** (126 chars as drafted for #505; the line live before it is 165).
 
 **Entered for the first time 2026-09-16, with version 1.1.** The field was
 empty on the live record through all of 1.0 — this section drafted it and
@@ -134,6 +134,37 @@ editable **without** a review, so it can be changed between releases.
 ## 4. Description
 
 **Canonical text: [`listing/description.txt`](listing/description.txt).** Plain text, exactly as the store shows it: the lead-in phrases that were `**bold**` here are plain sentences there, because the App Store renders no markdown.
+
+**DRAFT for the release that stops bundling Freedoom (#505), for the owner's
+approval; nothing is uploaded until the owner dispatches the listing
+workflow.** One paragraph goes and two change:
+
+- **"Ready to play out of the box"** is removed, and nothing replaces it.
+  It said Freedoom is bundled, which stops being true. The first draft put
+  "Start with Freedoom, free" in its place (the two games as one 24 MB
+  download behind Get); the owner had the whole paragraph taken out on
+  2026-12-04. The description now says nothing about how Freedoom is got
+  beyond the closing paragraph's "a free download"; only the review
+  notes (§11) name the Get tile.
+- The closing paragraph's "Only the freely licensed Freedoom data is bundled"
+  becomes "Waddle includes no game data. Freedoom is a free download from
+  the Freedoom project's own release". "Data", not "content": the app still
+  carries Freedoom's title-screen art (on the Get tile) and the glyphs its
+  icon and wordmark are drawn from, so "no game content" would be untrue.
+- **"Every map set is a game"** loses one word: "already paired with the
+  right base game" becomes "paired with the right base game". On a new
+  install a megawad can now be imported before there is any base game; it
+  lands unpaired and is paired when its base arrives (Get Freedoom, or an
+  import), so "already" was not true in that order.
+
+The promotional text (§3) changes with it: the opener "Freedoom out of the
+box" is replaced by "Play the WADs you own." and the rest stands (126
+characters of 170). The first draft opened "Get Freedoom free in one tap -
+or import the WADs you already own."; the owner asked on 2026-12-04 for
+something generic that does not name Freedoom. The new line is true of the
+build that still bundles Freedoom too, so unlike the first draft it would
+mislead nobody if it went live early; it is still entered only when the
+owner dispatches the listing workflow.
 
 **Revised 2026-09-23 for version 1.2.** The Games and Files rework
 (`docs/superpowers/specs/2026-09-16-games-and-files-design.md`) removed
@@ -329,6 +360,49 @@ follow that posture, and it costs nothing either way: all three of those
 descriptors top out at 13+, so adopting GenZD's answers wholesale would
 not change our result. Only `violenceRealistic` at Frequent would.
 
+### Nothing bundled (#505): the rating stays 13+
+
+**Owner's decision, 2026-11-28: keep 13+.** From the release that removes
+Freedoom from the bundle, the "Waddle can't take Delta's route" bullet above
+no longer holds as written: the app ships no game content, so the 4+ an app
+that ships nothing can claim is open to it. The reasons not to take it, and
+to leave every answer in this section as it is:
+
+- **The rating describes what the app puts in front of a new player.** The
+  first thing on a new install's shelf is a tile with Freedoom's title
+  screen and a Get button, and one tap later the player is in a game with
+  frequent fantasy violence and guns. The app names that game, shows its
+  art and fetches it itself; that it arrives by a 24 MB download and not in
+  the bundle does not change what a parent choosing by the rating gets.
+  Rating for it is the honest answer, and it is the same answer as before,
+  so nothing a player sees on the store page moves.
+- **It keeps Guideline 4.7.5 from attaching.** 4.7 covers apps that "offer
+  to download games", and the Get Freedoom tile is one such offer (see the
+  note below; it offers exactly one, freely licensed, game). 4.7.5 asks
+  such an app to flag software that exceeds its age rating and gate it
+  behind an age mechanism. Rated 13+ for Freedoom, the one game the app
+  offers does not exceed the app's rating, so there is nothing to flag or
+  gate, and `ageAssurance` and `parentalControls` stay No. Rated 4+, the
+  same tile would be an offer of software above the app's rating.
+- **Nothing in the questionnaire changes.** The answers above
+  (`violenceCartoonOrFantasy` Frequent/Intense, `gunsOrOtherWeapons`,
+  `violenceRealistic` Infrequent/Mild, `unrestrictedWebAccess` No) were
+  written from Freedoom's content and still describe it. No answer is
+  re-entered for this release, and the computed rating does not move.
+
+What players import is still not rated for, as before.
+
+**The Get Freedoom tile and 4.7 (#552, #505).** The paragraph below was
+written before the tile existed and lists "an example download such as
+Freedoom's" among the things that cross from "the player brings a file"
+into "the app offers software". The tile is that, on purpose, and is kept
+to the narrowest form of it: one named game, freely licensed, from its
+project's own release, its size shown before the tap, checked against a
+hash the app ships, with no list, no search and no web view. The age
+rating is the part of 4.7 that bears on it, and the bullets above answer
+it. A second offered game, a list of sources, or a browser would re-open
+this.
+
 **The one thing that would genuinely change this analysis** is adding an
 in-app WAD browser or catalog. Guideline 4.7 covers emulator apps that
 "offer to download games", and 4.7.5 then requires the app to flag
@@ -432,10 +506,61 @@ what Guideline 4.2.3(ii) asks of an app that downloads resources it needs.
 How the notes' demo steps change once Freedoom is no longer bundled is
 #505's question 3, not this note's.
 
+**DRAFT 2026-11-28 for the release that stops bundling Freedoom (#505), for
+the owner's approval before anything is uploaded.** Two paragraphs of the
+notes change:
+
+- **The demo steps.** "Tap the Freedoom Phase 1 tile" was true only while
+  the game was in the bundle. A reviewer on a clean device now finds one
+  tile, **Freedoom**, with **Get**; the notes say to tap it first, how much
+  it downloads (about 24 MB, and that the tile shows the size before the
+  tap, which is Guideline 4.2.3(ii)'s wording turned into an instruction),
+  what appears afterwards, and what happens with no network: the tile
+  looks the same until Get is tapped, then reads "You're offline" with a
+  notice, and Get retries (the first draft said "the tile says so", which
+  a reviewer would read as a state visible before any tap). The tile's
+  subtitle is quoted as the app draws it, "Free · 24.1 MB". Guideline 2.1
+  asks for "full access" and whatever "resources … might be needed to
+  review": a reviewer who is not told about the download sees an app with
+  nothing to play. No review attachment is added: the path is two taps and
+  needs nothing the reviewer does not have. If a reviewer's network blocks
+  github.com, the fallback is an attached screen recording
+  (`appStoreReviewAttachments`); none is prepared.
+- **The licensing paragraph** now opens "the app bundles no game data" in
+  place of "only the freely licensed Freedoom game data is bundled", and
+  says the tile is there "while the library lacks Freedoom" (it is also
+  offered when one of the two games has been deleted).
+
+Not in the notes, deliberately: what an updating player sees (their games
+kept with no download, or, for one who skipped a release, their tiles
+marked "Needs download · 24.1 MB" and a tap offering the same download). A
+reviewer installs clean and cannot reach either, and the notes say only what
+they will meet.
+
+Kept as they were, deliberately: the opening product paragraph, and no
+comparison to any other app
+(`docs/learnings/app-review-notes-argue-the-wrong-guideline.md`). The notes
+describe the download as what it is and do not argue a guideline. About
+2,300 of 4,000 characters.
+
 ## 12. Screenshots
 
 Captured by `Scripts/capture-screenshots.sh` into
 `docs/app-store/screenshots/<device>/` (see the script header for how).
+
+**Owed for the release that stops bundling Freedoom (#505): slot 2
+(`02-library.png`), in three of the four sets** (`iphone-6.9`, `ipad-13`,
+`iphone-duo-inner`). It photographs Files, where the two
+Freedoom rows read "28.8 MB · Bundled". From that release they read
+"Imported", so the committed shot shows a label the shipping app no longer
+has. The closed Duo's (`iphone-duo/02-library.png`) was replaced on
+2026-11-28 from #505's own capture run (workflow run 46218801091), which is
+the one set a CI runner can take; it must not be uploaded before that
+release, like the rest of this section's #505 text. `ScreenshotCaptureTests` now installs Freedoom through
+`provideFreedoom()`, as a player who tapped Get has it, so a re-capture
+produces the right label. The other slots show nothing that changes: a
+downloaded Freedoom's tiles, title art and game pages are the same as the
+bundled one's.
 
 **Re-captured 2026-09-23 for version 1.2 — four slots of six.** The Games and
 Files rework shipped after the 1.1 set was taken, and three of its shots
