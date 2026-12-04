@@ -1,0 +1,55 @@
+# Which shard of a full UI Tests leg runs each WaddleUITests class (issue #599).
+#
+# One line per test class declared in App/UITests: `<shard> <class>`, where
+# <shard> is a shard number (1, 2, ...) or `none` for a class CI never runs.
+# Scripts/check-ui-test-shards.sh refuses a class in no line or in two, a line
+# naming no class, a gap in the shard numbers, and a `none` class that
+# ui-tests.yml does not skip. .github/workflows/ui-tests.yml reads the shard
+# count from this file, so adding a shard here adds a job to every full leg.
+#
+# A pull request's smoke run and a dispatch with `only_testing` ignore this
+# file; they run their own filter in one job, as before.
+#
+# Balanced from the mean per-class time (seconds, iPhone / iPad) in the full
+# runs on main of 2026-12-03 and 12-04 (jobs 144063742740, 144125826087,
+# 144716203863 on the phone; 144063742371, 144125825381, 144716204601,
+# 145173792321 on the iPad), minimising the longer shard of either leg:
+#
+#   shard 1: iPhone 2173 s (36.2 min), iPad 2966 s (49.4 min)
+#   shard 2: iPhone 2552 s (42.5 min), iPad 2966 s (49.4 min)
+#
+# When a new class lands, put it in the shard that is shorter on the iPad, and
+# rebalance from a run's numbers when the two drift more than a few minutes
+# apart. PlayTabTests (1144 / 1848) cannot be split by class and sets the floor.
+
+1 PlayTabTests
+1 MenuStateAcrossSessionsTests
+1 GamePageTests
+1 BackgroundSuspendTests
+1 DemoLoopReplayTests
+1 GlobalsDiffProbeTests
+1 CompressedNodesTests
+1 DebugHUDInputTelemetryTests
+
+2 TouchControlsTests
+2 SessionStartStateTests
+2 SetupScreenOverlapTests
+2 TouchMenuTests
+2 TouchLayoutEditorTests
+2 SoftKeyboardTests
+2 UnrecognizedIWADTests
+2 HalfOpenLayoutTests
+2 LegacySaveLoadTests
+2 EngineSmokeTests
+2 FilesScreenTests
+2 ShipUITests
+2 QuitGameTests
+2 HiddenGamesScreenTests
+2 OversizedDiskIconTests
+2 EngineErrorAlertDismissalTests
+2 DuoLayoutSweepTests
+2 ScreenshotCaptureTests
+
+# Needs Scythe, Sunlust and Eviternity II, which are not redistributable; see
+# docs/learnings/simulator-test-hazards.md.
+none RealWADTests

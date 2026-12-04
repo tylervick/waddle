@@ -156,6 +156,10 @@ jobs:
           # SIMULATOR_DEVICE above, which is how four of them kept naming a
           # phone the runner image no longer has (issue #360).
           Scripts/test-check-simulator-pins.sh
+          # Hermetic fixtures plus one live case: refuses a UI test class in
+          # no shard of ui-tests.yml's full legs, or in two, so a new class
+          # cannot silently drop out of every full run (issue #599).
+          Scripts/test-check-ui-test-shards.sh
           # Hermetic fixtures plus one live case: refuses testflight.yml
           # pushing with the job token, which cannot create a tag once main's
           # workflow files have moved past the tagged commit (build 277).

@@ -1,0 +1,126 @@
+#!/bin/bash
+# Refuses a shard list under which a full UI Tests leg would not run every
+# WaddleUITests class exactly once.
+#
+# Issue #599 split each full leg of .github/workflows/ui-tests.yml into shard
+# jobs, each running the classes .github/ui-test-shards.txt gives it with
+# -only-testing. Before that a full leg ran `-only-testing:WaddleUITests`, so
+# a new test class ran the day it landed. Under shards it runs only if
+# somebody adds it to the list, and a class nobody listed would be skipped by
+# every shard while every shard stayed green -- the way a suite no workflow
+# named once ran nowhere (docs/learnings/a-suite-no-workflow-names-runs-nowhere.md)
+# and a test in a skipped class did (docs/learnings/a-test-in-a-skipped-class-runs-nowhere.md).
+#
+# What it refuses, all reported in one run:
+#   1. A test class declared in App/UITests that no line of the list names.
+#      A test class is one whose superclass is XCTestCase, or another test
+#      class declared there. Tests added in an `extension` of a class run
+#      with that class and need no line of their own.
+#   2. A class named on two lines: it would run twice in a leg, or in a shard
+#      and also be meant never to run.
+#   3. A line naming something that is not a test class in App/UITests: a
+#      renamed or deleted class, which -only-testing silently matches nothing.
+#   4. Shard numbers with a gap, or no shard at all: the workflow makes jobs 1
+#      to the highest number, so a missing number is a shard with no classes,
+#      which xcodebuild would run as the whole suite.
+#   5. A `none` class that ui-tests.yml does not -skip-testing. `none` is a
+#      claim that CI never runs the class; the skip is what makes it true.
+#   6. A line Scripts/ui-test-shards.sh cannot parse.
+#
+# There is no skip path: every input is a tracked file in this repository.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+# Overridable so the suite can point the guard at fixtures. CI passes nothing.
+SHARDS_FILE="${UI_TEST_SHARDS_FILE:-$ROOT/.github/ui-test-shards.txt}"
+SOURCES_DIR="${UI_TEST_SHARDS_SOURCES:-$ROOT/App/UITests}"
+WORKFLOW_FILE="${UI_TEST_SHARDS_WORKFLOW:-$ROOT/.github/workflows/ui-tests.yml}"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+for f in "$SHARDS_FILE" "$WORKFLOW_FILE"; do
+    [ -r "$f" ] || { echo "error: cannot read $f" >&2; exit 1; }
+done
+[ -d "$SOURCES_DIR" ] || { echo "error: no directory $SOURCES_DIR" >&2; exit 1; }
+
+# Rule 6, and the list itself, from the same parser the workflow uses.
+if ! UI_TEST_SHARDS_FILE="$SHARDS_FILE" "$ROOT/Scripts/ui-test-shards.sh" count > /dev/null; then
+    echo "check-ui-test-shards: the list does not parse" >&2
+    exit 1
+fi
+awk '!/^[[:space:]]*(#|$)/ { print $1, $2 }' "$SHARDS_FILE" > "$TMP/entries"
+
+# Every `class Name: Base` declaration in the test sources, as "Name Base".
+# `class func` and `class var` never match: a name followed by a colon is
+# required. find, not a glob, so a test file in a subfolder counts too.
+find "$SOURCES_DIR" -name '*.swift' -type f > "$TMP/files"
+if [ ! -s "$TMP/files" ]; then
+    echo "error: no Swift files under $SOURCES_DIR" >&2
+    exit 1
+fi
+: > "$TMP/decls"
+while IFS= read -r f; do
+    sed -n -E 's/^[[:space:]]*(@[A-Za-z]+[[:space:]]+)*((final|open|public|internal|private|fileprivate)[[:space:]]+)*class[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*:[[:space:]]*(XCTest\.)?([A-Za-z_][A-Za-z0-9_]*).*/\4 \6/p' "$f" >> "$TMP/decls"
+done < "$TMP/files"
+
+# Test classes: XCTestCase subclasses, then their subclasses, to a fixed point.
+awk '
+    { base[$1] = $2 }
+    END {
+        do {
+            grew = 0
+            for (c in base) if (!(c in test) && (base[c] == "XCTestCase" || base[c] in test)) { test[c] = 1; grew = 1 }
+        } while (grew)
+        for (c in test) print c
+    }
+' "$TMP/decls" | sort > "$TMP/classes"
+if [ ! -s "$TMP/classes" ]; then
+    echo "error: found no XCTestCase subclass under $SOURCES_DIR; the declaration pattern no longer matches the sources" >&2
+    exit 1
+fi
+
+violations=0
+err() {
+    echo "error: $1" >&2
+    violations=$((violations + 1))
+}
+
+# Rules 1 and 2.
+while IFS= read -r c; do
+    lines="$(awk -v c="$c" '$2 == c { printf "%s%s", sep, $1; sep = ", " }' "$TMP/entries")"
+    case "$lines" in
+        '') err "$c is a UI test class in no shard: add a line for it to $SHARDS_FILE" ;;
+        *,*) err "$c is listed more than once ($lines) in $SHARDS_FILE: it must be in exactly one" ;;
+    esac
+done < "$TMP/classes"
+
+# Rule 3 (and rule 2 for a name that is not a class at all).
+while read -r shard c; do
+    if ! grep -qx "$c" "$TMP/classes"; then
+        err "$SHARDS_FILE names $c (shard $shard), which is not a UI test class in $SOURCES_DIR"
+    fi
+done < "$TMP/entries"
+
+# Rule 4.
+n="$(UI_TEST_SHARDS_FILE="$SHARDS_FILE" "$ROOT/Scripts/ui-test-shards.sh" count)"
+i=1
+while [ "$i" -le "$n" ]; do
+    if ! awk -v s="$i" '$1 == s { found = 1 } END { exit !found }' "$TMP/entries"; then
+        err "shard $i has no classes, but shard $n exists: the workflow would run shard $i as the whole suite"
+    fi
+    i=$((i + 1))
+done
+
+# Rule 5.
+while read -r shard c; do
+    if [ "$shard" = none ] && ! grep -Eq -- "-skip-testing:WaddleUITests/$c([^A-Za-z0-9_]|\$)" "$WORKFLOW_FILE"; then
+        err "$c is marked none, but $WORKFLOW_FILE has no -skip-testing:WaddleUITests/$c line, so a filtered run would include it"
+    fi
+done < "$TMP/entries"
+
+if [ "$violations" -ne 0 ]; then
+    echo "check-ui-test-shards: $violations problem(s)" >&2
+    exit 1
+fi
+echo "check-ui-test-shards: $(wc -l < "$TMP/classes" | tr -d ' ') UI test classes, each in exactly one of $n shards or marked none"
