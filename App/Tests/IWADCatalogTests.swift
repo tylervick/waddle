@@ -20,6 +20,16 @@ final class IWADCatalogTests: XCTestCase {
                        "DOOM (Shareware)")
     }
 
+    /// Spelled out, not read from the table: the shareware release and no
+    /// other entry.
+    func testOnlyThePublishedSharewareHashIsTheSharewareEpisode() {
+        XCTAssertTrue(IWADCatalog.isSharewareEpisode(sha1: "5b2e249b9c5133ec987b3ea77596381dc0d6bc1d"))
+        XCTAssertTrue(IWADCatalog.isSharewareEpisode(sha1: "5B2E249B9C5133EC987B3EA77596381DC0D6BC1D"))
+        XCTAssertFalse(IWADCatalog.isSharewareEpisode(sha1: "9b07b02ab3c275a6a7570c3f73cc20d63a0e3833"))
+        XCTAssertFalse(IWADCatalog.isSharewareEpisode(sha1: "97bb88094a51457a8dcad98c58be22a2d0fa9a37"))
+        XCTAssertEqual(IWADCatalog.sharewareSHA1s.count, 1)
+    }
+
     func testResolvesThePublishedDoomIIHash() {
         XCTAssertEqual(IWADCatalog.title(forSHA1: "7ec7652fcfce8ddc6e801839291f0e28ef1d5ae7"),
                        "DOOM II: Hell on Earth")

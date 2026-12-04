@@ -273,6 +273,38 @@ final class ExistingLibrarySwitchTests: XCTestCase {
         XCTAssertEqual(moved, BaseSwitches())
     }
 
+    /// The pass asks the same test as import (`isSharewareEpisode`), which
+    /// goes by the file's name before its lumps, as the engine does: a
+    /// registered Doom stored as `doom1.wad`, in any case, is the shareware
+    /// episode to the engine, so nothing is moved onto it (issue #581).
+    func testNothingMovesOntoARegisteredDoomStoredUnderTheSharewareName() async throws {
+        try ownIWAD("DOOM1.WAD", family: .doom1, lumps: ["E1M1", "E2M1", "E3M1"])
+        let game = try gameOnFreedoom("sigil", family: .doom1, made: earlier)
+        let freedoom = try freedoom(.doom1).id
+
+        let moved = await service.switchExistingMapSetsOffFreedoom()
+
+        XCTAssertEqual(game.baseID, freedoom)
+        XCTAssertEqual(moved, BaseSwitches())
+        XCTAssertTrue(passHasRun)
+    }
+
+    /// A Doom IWAD whose file is there but cannot be read, under a name that
+    /// settles nothing, may be the shareware episode: the pass, like the
+    /// switch at import, moves nothing onto it.
+    func testNothingMovesOntoADoomIWADThatCannotBeRead() async throws {
+        let unreadable = try ownIWAD("mydoom.wad", family: .doom1, present: false)
+        try Data(repeating: 0xAB, count: 16).write(to: tmp.appendingPathComponent("mydoom.wad"))
+        XCTAssertNil(service.isSharewareEpisode(unreadable))
+        let game = try gameOnFreedoom("sigil", family: .doom1, made: earlier)
+        let freedoom = try freedoom(.doom1).id
+
+        let moved = await service.switchExistingMapSetsOffFreedoom()
+
+        XCTAssertEqual(game.baseID, freedoom)
+        XCTAssertEqual(moved, BaseSwitches())
+    }
+
     /// With the registered game beside it, that is the base, never shareware.
     func testTheRegisteredGameIsChosenOverTheSharewareEpisode() async throws {
         try ownIWAD("a-shareware.wad", family: .doom1, lumps: ["E1M1", "E1M2"])

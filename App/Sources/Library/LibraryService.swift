@@ -735,11 +735,24 @@ final class LibraryService {
     }
 
     /// The IWAD a new map set of `family` pairs with — see `Pairing.chooseBase`.
+    ///
+    /// An IWAD known to be the shareware episode is never the answer (issue
+    /// #581). One that cannot be told (its file cannot be read, and neither
+    /// its name nor its hash says) is not known to be: a base whose file is
+    /// missing still pairs when it is the family's only one, so that
+    /// restoring it makes the map set playable.
     func pairBase(forFamily family: GameFamily) throws -> WADFile? {
-        Pairing.chooseBase(forFamily: family, among: try pairingCandidates())
+        let candidates = try pairingCandidates().map { candidate in
+            var candidate = candidate
+            candidate.refusesMapSets = candidate.file.gameFamily == family
+                && isSharewareEpisode(candidate.file) == true
+            return candidate
+        }
+        return Pairing.chooseBase(forFamily: family, among: candidates)
     }
 
-    /// Every installed IWAD as `Pairing` sees it.
+    /// Every installed IWAD as `Pairing` sees it, but for `refusesMapSets`,
+    /// which reads the file: the caller fills it in when it is needed.
     private func pairingCandidates() throws -> [Pairing.Candidate] {
         try baseGames().map { iwad in
             Pairing.Candidate(file: iwad, lastPlayed: try game(id: iwad.id)?.lastPlayed,
@@ -758,7 +771,7 @@ final class LibraryService {
     /// base the player chose by hand is kept; and it has no saves. The new
     /// base is the one import would pick for the map set today
     /// (`Pairing.chooseBase`) among the IWADs that can load a map set
-    /// (`refusesMapSets`), which is `arrived` unless the player has several
+    /// (`isNoBaseToMoveTo`), which is `arrived` unless the player has several
     /// of the family.
     ///
     /// A game with saves stays where it is and is reported as kept. A save
@@ -910,25 +923,71 @@ final class LibraryService {
     /// that save fail. Never set by the app.
     var beforeSavingSwitches: (() throws -> Void)?
 
-    /// Whether the engine refuses to load any other file with `iwad`: the
-    /// shareware episode, which it knows as a Doom IWAD with neither `E3M1`
-    /// nor `E4M1` (`CheckIWAD` in `d_main.c`) and ends a session on with "You
-    /// cannot -file with the shareware version." A map set must never be
-    /// moved onto one. A file that cannot be read counts as refusing: the
-    /// game then stays on the Freedoom it plays on.
-    func refusesMapSets(_ iwad: WADFile) -> Bool {
-        guard iwad.gameFamily == .doom1 else { return false }
-        return Self.isSharewareShaped(at: fileURL(for: iwad))
+    /// The engine's decision on whether `iwad` is the shareware episode, which
+    /// it ends a session on if any other file is loaded with it ("You cannot
+    /// -file with the shareware version."), so no map set is ever paired with
+    /// or moved onto one (issue #581). The one test of it in the app: import's
+    /// first pairing (`pairBase`), the switch when an IWAD arrives and the
+    /// one-time pass (both through `isNoBaseToMoveTo`) all ask it.
+    ///
+    /// Made in the engine's order (`IdentifyVersion` in `d_main.c`): the
+    /// file's name first (`iwads[]` in `d_iwad.c`, case ignored), and its
+    /// lumps only when the name settles nothing, where a Doom IWAD with neither
+    /// `E3M1` nor `E4M1` is the shareware episode (`CheckIWAD`). The store
+    /// keeps an import's own name and that path is what `-iwad` is given, so a
+    /// registered Doom stored as `doom1.wad` is shareware to the engine
+    /// whatever it holds.
+    ///
+    /// nil when the name settles nothing and the file cannot be read, which
+    /// each caller rules on for itself: `pairBase` does not count it as
+    /// shareware (a family's only base still pairs while its file is
+    /// missing), and `isNoBaseToMoveTo` does (nothing is moved onto it). One
+    /// such file is still known: the shareware release in `IWADCatalog`, by
+    /// the hash its row keeps when the file is gone.
+    func isSharewareEpisode(_ iwad: WADFile) -> Bool? {
+        Self.isSharewareEpisode(at: fileURL(for: iwad), family: iwad.gameFamily, sha1: iwad.sha1)
     }
 
-    /// `refusesMapSets` for a Doom IWAD at `url`, off the main actor.
-    nonisolated static func isSharewareShaped(at url: URL) -> Bool {
-        isNoBaseToMoveTo(at: url, family: .doom1, checksFreedoom: false)
+    /// `isSharewareEpisode(_:)` off the main actor, for the IWAD of `family`
+    /// stored at `url` whose row keeps `sha1`.
+    nonisolated static func isSharewareEpisode(at url: URL, family: GameFamily, sha1: String) -> Bool? {
+        isSharewareEpisode(at: url, family: family, sha1: sha1, lumps: { lumpNames(at: url) })
     }
+
+    /// The rule itself, with the file's lumps (upper-cased, nil when it cannot
+    /// be read) handed in, so a caller that reads them anyway reads once. They
+    /// are asked for only when the name settles nothing.
+    private nonisolated static func isSharewareEpisode(at url: URL, family: GameFamily, sha1: String,
+                                                       lumps: () -> Set<String>?) -> Bool? {
+        guard family == .doom1 else { return false }
+        let name = url.lastPathComponent.lowercased()
+        if name == nameTheEngineCallsShareware { return true }
+        let retailByName = namesTheEngineCallsRetail.contains(name)
+        guard let lumps = lumps() else {
+            return !retailByName && IWADCatalog.isSharewareEpisode(sha1: sha1) ? true : nil
+        }
+        if retailByName { return false }
+        return !lumps.contains("E3M1") && !lumps.contains("E4M1")
+    }
+
+    /// The upper-cased lump names of the WAD at `url`, or nil when it cannot
+    /// be read: one read of its directory.
+    private nonisolated static func lumpNames(at url: URL) -> Set<String>? {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              let parsed = try? WADParser.parse(data) else { return nil }
+        return Set(parsed.lumpNames.map { $0.uppercased() })
+    }
+
+    /// The Doom-family names in the engine's `iwads[]` whose mode the name
+    /// alone decides. `doom.wad` is not among them: the engine reads it.
+    nonisolated static let nameTheEngineCallsShareware = "doom1.wad"
+    nonisolated static let namesTheEngineCallsRetail: Set<String> = [
+        "doomu.wad", "freedoom1.wad", "chex.wad", "chex3v.wad", "rekkrsa.wad", "rekkrsl.wad",
+    ]
 
     /// Whether `iwad`, an IWAD of the player's own, is one no game is ever
     /// moved onto off the app's Freedoom: the shareware episode
-    /// (`refusesMapSets`), or a Freedoom the player imported themselves.
+    /// (`isSharewareEpisode`), or a Freedoom the player imported themselves.
     ///
     /// The switch exists to put a map set on the game it was made for
     /// instead of on Freedoom (issue #575). Another Freedoom, of the same
@@ -941,20 +1000,18 @@ final class LibraryService {
     /// a new map set still prefers a Freedoom the player imported over the
     /// app's (`Pairing.chooseBase`).
     func isNoBaseToMoveTo(_ iwad: WADFile) -> Bool {
-        Self.isNoBaseToMoveTo(at: fileURL(for: iwad), family: iwad.gameFamily)
+        Self.isNoBaseToMoveTo(at: fileURL(for: iwad), family: iwad.gameFamily, sha1: iwad.sha1)
     }
 
     /// `isNoBaseToMoveTo(_:)` off the main actor: one read of the file's
-    /// directory. A file that cannot be read is treated as `refusesMapSets`
-    /// always has: a Doom IWAD counts as the shareware episode, so the game
-    /// stays on the Freedoom it plays on, and nothing else is held back.
-    nonisolated static func isNoBaseToMoveTo(at url: URL, family: GameFamily,
-                                             checksFreedoom: Bool = true) -> Bool {
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
-              let parsed = try? WADParser.parse(data) else { return family == .doom1 }
-        let lumps = Set(parsed.lumpNames.map { $0.uppercased() })
-        if checksFreedoom, lumps.contains("FREEDOOM") { return true }
-        return family == .doom1 && !lumps.contains("E3M1") && !lumps.contains("E4M1")
+    /// directory. Where `isSharewareEpisode` cannot tell (nil), the IWAD
+    /// counts as the shareware episode, as the switch always has counted a
+    /// Doom IWAD it cannot read: the game then stays on the Freedoom it plays
+    /// on. Nothing of another family is held back by an unreadable file.
+    nonisolated static func isNoBaseToMoveTo(at url: URL, family: GameFamily, sha1: String) -> Bool {
+        let lumps = lumpNames(at: url)
+        if let lumps, lumps.contains("FREEDOOM") { return true }
+        return isSharewareEpisode(at: url, family: family, sha1: sha1, lumps: { lumps }) ?? true
     }
 
     /// `UserDefaults` key: the one-time pass over an existing library
@@ -1022,7 +1079,7 @@ final class LibraryService {
     /// edit and no session can come between. What does change between
     /// chunks is read again for each one: the IWADs, which game is being
     /// played, and whether a game is still there. The one read of a WAD file
-    /// (`isSharewareShaped`) runs detached, once, before the first chunk.
+    /// (`isNoBaseToMoveTo`) runs detached, once, before the first chunk.
     ///
     /// What each chunk did is written down as soon as it is saved
     /// (`unannouncedSwitches`), and stays written until the player has been
@@ -1044,9 +1101,11 @@ final class LibraryService {
         do {
             let ownIWADs = try pairingCandidates()
                 .filter(\.isThePlayersOwn)
-                .map { (id: $0.file.id, url: fileURL(for: $0.file), family: $0.file.gameFamily) }
+                .map { (id: $0.file.id, url: fileURL(for: $0.file), family: $0.file.gameFamily, sha1: $0.file.sha1) }
             let noBaseToMoveTo = await Task.detached {
-                Dictionary(ownIWADs.map { ($0.id, Self.isNoBaseToMoveTo(at: $0.url, family: $0.family)) },
+                Dictionary(ownIWADs.map {
+                    ($0.id, Self.isNoBaseToMoveTo(at: $0.url, family: $0.family, sha1: $0.sha1))
+                },
                            uniquingKeysWith: { first, _ in first })
             }.value
             let everyGame = try games()

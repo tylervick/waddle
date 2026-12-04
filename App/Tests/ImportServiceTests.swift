@@ -135,6 +135,127 @@ final class ImportServiceTests: XCTestCase {
         XCTAssertEqual(registered.switched, [BaseSwitch(game: "sigil", from: "Freedoom Phase 1", to: "doom")])
     }
 
+    // MARK: a map set imported beside the shareware episode (#581)
+
+    /// The report's order: the shareware episode first, then a doom1 map
+    /// set, with the app's Freedoom on the shelf. Import's first pairing
+    /// passes the shareware IWAD over, as the later switch does.
+    func testAMapSetImportedBesideTheSharewareEpisodePairsWithFreedoom() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(
+            at: [try write("doom1.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E1M2"]))], from: .picker)
+        let outcome = await importer.importFiles(
+            at: [try write("sigil.wad", makeWAD(magic: "PWAD", lumps: ["E5M1"]))], from: .picker)
+
+        let game = try XCTUnwrap(try library.games().first { $0.name == "sigil" })
+        let freedoom1 = try XCTUnwrap(try library.allWADs().first { $0.filename == "freedoom1.wad" })
+        XCTAssertEqual(game.baseID, freedoom1.id)
+        XCTAssertEqual(game.basePairing, .app)
+        XCTAssertEqual(outcome.games, ["sigil"])
+        XCTAssertEqual(outcome.unpaired, [])
+        XCTAssertEqual(ImportNotices.summary(of: outcome), "Added sigil")
+    }
+
+    /// With the shareware episode as the family's only base the map set has
+    /// no base, and the notice says so. The episode's own game is untouched.
+    func testAMapSetImportedWithOnlyTheSharewareEpisodeIsLeftUnpaired() async throws {
+        // No seed: no Freedoom.
+        _ = await importer.importFiles(
+            at: [try write("doom1.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E1M2"]))], from: .picker)
+        let outcome = await importer.importFiles(
+            at: [try write("sigil.wad", makeWAD(magic: "PWAD", lumps: ["E5M1"]))], from: .picker)
+
+        let game = try XCTUnwrap(try library.games().first { $0.name == "sigil" })
+        XCTAssertNil(game.baseID)
+        XCTAssertNil(game.basePairing)
+        XCTAssertEqual(outcome.unpaired, ["sigil"])
+        XCTAssertEqual(outcome.games, [])
+        XCTAssertEqual(ImportNotices.summary(of: outcome), "No base game found for sigil. Choose one on its page.")
+
+        let shareware = try XCTUnwrap(try library.allWADs().first { $0.filename == "doom1.wad" })
+        let own = try XCTUnwrap(try library.game(id: shareware.id))
+        XCTAssertTrue(own.isBaseGame)
+        XCTAssertEqual(own.baseID, shareware.id, "the shareware episode still plays as itself")
+    }
+
+    /// A registered or retail Doom (one with `E3M1`) is still preferred over
+    /// Freedoom, with the shareware episode beside it or not.
+    func testAMapSetImportedBesideARegisteredDoomStillPairsWithIt() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(
+            at: [try write("doom1.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E1M2"])),
+                 try write("doom.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E2M1", "E3M1"]))], from: .picker)
+        let outcome = await importer.importFiles(
+            at: [try write("sigil.wad", makeWAD(magic: "PWAD", lumps: ["E5M1"]))], from: .picker)
+
+        let game = try XCTUnwrap(try library.games().first { $0.name == "sigil" })
+        let doom = try XCTUnwrap(try library.allWADs().first { $0.filename == "doom.wad" })
+        XCTAssertEqual(game.baseID, doom.id)
+        XCTAssertEqual(ImportNotices.summary(of: outcome), "Added sigil")
+    }
+
+    /// The engine's shareware test is for Doom alone: a Doom II IWAD has no
+    /// `E3M1` either, and its map sets pair with it as before.
+    func testADoomIIMapSetStillPairsWithThePlayersDoomII() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(
+            at: [try write("doom1.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E1M2"])),
+                 try write("doom2.wad", makeWAD(magic: "IWAD", lumps: ["MAP01", "MAP02"]))], from: .picker)
+        let outcome = await importer.importFiles(
+            at: [try write("sunlust.wad", makeWAD(magic: "PWAD", lumps: ["MAP01"]))], from: .picker)
+
+        let game = try XCTUnwrap(try library.games().first { $0.name == "sunlust" })
+        let doom2 = try XCTUnwrap(try library.allWADs().first { $0.filename == "doom2.wad" })
+        XCTAssertEqual(game.baseID, doom2.id)
+        XCTAssertEqual(ImportNotices.summary(of: outcome), "Added sunlust")
+    }
+
+    /// The engine decides by the file's name before its lumps (`iwads[]` in
+    /// `d_iwad.c`): anything stored as `doom1.wad`, in any case, is the
+    /// shareware episode to it. The store keeps an import's name, so a
+    /// registered Doom under that name is no base for a map set, at import
+    /// or when it arrives after one.
+    func testARegisteredDoomStoredUnderTheSharewareNameIsNoBaseForAMapSet() async throws {
+        try library.seedBundledContentIfNeeded()
+        _ = await importer.importFiles(at: [try write("sigil.wad", makeWAD(magic: "PWAD", lumps: ["E5M1"]))],
+                                       from: .picker)
+        let freedoom1 = try XCTUnwrap(try library.allWADs().first { $0.filename == "freedoom1.wad" })
+        let first = try XCTUnwrap(try library.games().first { $0.name == "sigil" })
+
+        let arrived = await importer.importFiles(
+            at: [try write("DOOM1.WAD", makeWAD(magic: "IWAD", lumps: ["E1M1", "E2M1", "E3M1"]))], from: .picker)
+        let misnamed = try XCTUnwrap(try library.allWADs().first { $0.filename == "DOOM1.WAD" })
+        XCTAssertEqual(library.isSharewareEpisode(misnamed), true)
+        XCTAssertEqual(arrived.switched, [], "the switch does not move a game onto it")
+        XCTAssertEqual(first.baseID, freedoom1.id)
+
+        _ = await importer.importFiles(at: [try write("sigil2.wad", makeWAD(magic: "PWAD", lumps: ["E6M1"]))],
+                                       from: .picker)
+        let second = try XCTUnwrap(try library.games().first { $0.name == "sigil2" })
+        XCTAssertEqual(second.baseID, freedoom1.id, "import does not pair with it")
+    }
+
+    /// The same table the other way: `doomu.wad` is retail to the engine by
+    /// name, so it loads a map set whatever the file holds. A second copy the
+    /// store had to rename (`doom1 (2).wad`) is in no table and is judged by
+    /// its lumps.
+    func testANameTheEngineCallsRetailIsABaseAndARenamedCopyIsJudgedByItsLumps() async throws {
+        _ = await importer.importFiles(
+            at: [try write("doomu.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E1M2"]))], from: .picker)
+        let doomu = try XCTUnwrap(try library.allWADs().first { $0.filename == "doomu.wad" })
+        XCTAssertEqual(library.isSharewareEpisode(doomu), false)
+
+        _ = await importer.importFiles(
+            at: [try write("doom1.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E1M3"]))], from: .picker)
+        let other = tmp.appendingPathComponent("other", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let registered = other.appendingPathComponent("doom1.wad")
+        try makeWAD(magic: "IWAD", lumps: ["E1M1", "E2M1", "E3M1"]).write(to: registered)
+        _ = await importer.importFiles(at: [registered], from: .picker)
+        let renamed = try XCTUnwrap(try library.allWADs().first { $0.filename == "doom1 (2).wad" })
+        XCTAssertEqual(library.isSharewareEpisode(renamed), false)
+    }
+
     /// A game with saves is left on its base by the real import path too, and
     /// the notice says why and where to change it.
     func testAnIWADImportedAfterAMapSetWithSavesLeavesItAndTheNoticeSaysSo() async throws {

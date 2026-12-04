@@ -11,7 +11,10 @@ import Foundation
 /// Phase 1, MAP01 for Phase 2), built by `makeWAD`, plus a lump named for
 /// the fixture, so no test's own synthetic IWAD (an `E1M1` + `THINGS` one is
 /// common) can share its SHA-1 and dedupe against it by accident. The two
-/// differ in content, so each has its own SHA-1, as the real ones do. Nothing
+/// differ in content, so each has its own SHA-1, as the real ones do. Phase 1
+/// also carries `E3M1`, as the real one does: without it the engine, and so
+/// import's pairing, would take it for the shareware episode, which loads no
+/// map set (issue #581). Nothing
 /// here is Freedoom's art or Freedoom's hash; a test that needs either does
 /// not belong on this fixture.
 enum FreedoomFixture {
@@ -22,7 +25,7 @@ enum FreedoomFixture {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("FreedoomFixture-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try makeWAD(magic: "IWAD", lumps: ["E1M1", "THINGS", "FDFIXT1"])
+        try makeWAD(magic: "IWAD", lumps: ["E1M1", "THINGS", "E3M1", "FDFIXT1"])
             .write(to: dir.appendingPathComponent("freedoom1.wad"))
         try makeWAD(magic: "IWAD", lumps: ["MAP01", "THINGS", "FDFIXT2"])
             .write(to: dir.appendingPathComponent("freedoom2.wad"))

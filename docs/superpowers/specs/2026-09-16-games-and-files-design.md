@@ -190,6 +190,21 @@ A new map set pairs with an installed IWAD of its family
 imported IWAD over bundled Freedoom, and among several imported ones the
 most recently played. No match → unpaired.
 
+The shareware episode is never the match (issue #581): the engine ends a
+session that loads another file with it, so a map set beside it pairs with
+Freedoom Phase 1, and with no other Doom base is unpaired. It is told as the
+engine tells it, in the engine's order: by the stored file's name where the
+engine's table settles it (`doom1.wad` is shareware, `doomu.wad` and
+`freedoom1.wad` are not), otherwise by content, a Doom IWAD with neither
+`E3M1` nor `E4M1`. A row whose file is missing is told by its name, or by
+its hash where `IWADCatalog` lists it as the shareware release. This one
+test (`LibraryService.isSharewareEpisode`) is the one the first pairing, the
+switch below and the one-time pass all ask. Where it cannot tell (the file
+cannot be read and neither name nor hash says), the first pairing does not
+count the IWAD as shareware, so a family's only base still pairs while its
+file is missing; the switch and the pass do count it, and move nothing onto
+it.
+
 Pairing is revisited in one case, at two moments (owner's decisions,
 2026-11-29, issues #575 and #587; they replace "once at import and never
 revisited"). The first: when an IWAD of the player's own arrives, each map set of its family that **the app** had put on
@@ -220,8 +235,8 @@ What does not move:
   then the family's only base, so it cannot have been chosen over a real one.
   And never if it was a Loadout, which the player built by hand, base and
   all (how one is known is below, with the one-time pass).
-- **Anything onto the shareware episode.** The engine ends a session that
-  loads another file with it, so it is never the base a game is moved to.
+- **Anything onto the shareware episode**, which is never a map set's base
+  (above).
 - **Anything onto another Freedoom.** A Freedoom the player imported
   themselves, of the release the app came with or of any other, is not the
   game a map set was made for, so no game is moved onto one (issue #587's
