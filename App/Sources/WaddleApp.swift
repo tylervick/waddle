@@ -70,6 +70,10 @@ struct WaddleApp: App {
                 // And the record of Freedoom rows copied out of the bundle
                 // (issue #562): the rows it names are gone with the store.
                 UserDefaults.standard.removeObject(forKey: LibraryService.providedFreedoomKey)
+                // And the one-time pass over an existing library (issue
+                // #587), so a reset launch settles it as a new install does.
+                UserDefaults.standard.removeObject(forKey: LibraryService.didSwitchExistingMapSetsKey)
+                UserDefaults.standard.removeObject(forKey: LibraryService.unannouncedSwitchesKey)
             }
             #endif
 
@@ -95,7 +99,11 @@ struct WaddleApp: App {
             // Before the migration and the seeder, which fill the library on
             // every launch: asked after them, a new install would look like
             // an existing one.
-            TouchControlScheme.settleStoredScheme(isExistingInstall: try library.isExistingInstall())
+            let isExistingInstall = try library.isExistingInstall()
+            TouchControlScheme.settleStoredScheme(isExistingInstall: isExistingInstall)
+            // A new install has nothing an earlier build paired, so the
+            // one-time pass (`runLaunchPass`, issue #587) never runs on it.
+            if !isExistingInstall { library.skipSwitchingExistingMapSets() }
             // The migration and the seeder are interchangeable for bundled
             // rows — see each method's doc comment: both build the same
             // `Game.baseGame(for:)` under the same guard. The order that is
@@ -210,7 +218,7 @@ struct WaddleApp: App {
             // scene — same environment, one window either way.
             if let container, let library, let importer {
                 ContentView(library: library, importer: importer)
-                    .task { await runAdoption() }
+                    .task { await runLaunchPass() }
                     // Issue #562: copies the bundled Freedoom into the
                     // library, off the main thread, so a later build without
                     // it (#505) leaves the player's games and saves as they
@@ -222,8 +230,25 @@ struct WaddleApp: App {
                                         to: Self.phaseName(newPhase)))
                         // Launch is covered by .task above; this catches files dropped
                         // into Documents via the Files app while we were backgrounded.
+                        // What the one-time pass did (issue #587) is owed
+                        // to the player until it has been on screen: off
+                        // when the app leaves the foreground, back when it
+                        // returns.
+                        if newPhase == .active {
+                            ImportNotices.shared.announceSwitches(of: library, canBeSeen: true)
+                        } else {
+                            ImportNotices.shared.withdrawHeld()
+                        }
                         guard oldPhase == .background, newPhase == .active else { return }
                         Task { await runAdoption() }
+                    }
+                    // The same when a game starts over the shelf, and ends.
+                    .onReceive(NotificationCenter.default.publisher(for: .gameSessionDidChange)) { _ in
+                        if library.gameInSession == nil {
+                            ImportNotices.shared.announceSwitches(of: library, canBeSeen: Self.isInTheForeground)
+                        } else {
+                            ImportNotices.shared.withdrawHeld()
+                        }
                     }
                     .onOpenURL { url in
                         Task { await importer.importFile(at: url, from: .openIn) }
@@ -267,5 +292,33 @@ struct WaddleApp: App {
             adoptionQueued = false
             await importer.adoptLooseFiles()
         } while adoptionQueued
+    }
+
+    /// Asked of UIKit, not of `scenePhase`: an `App`'s copy of that can be a
+    /// launch old by the time an awaited pass returns.
+    @MainActor
+    private static var isInTheForeground: Bool { UIApplication.shared.applicationState == .active }
+
+    /// What a launch does once the first frame is up: the one-time pass over
+    /// a library an earlier build left with map sets on the app's Freedoom
+    /// beside the player's own IWAD (issue #587), then the launch's adoption
+    /// pass. What the pass did, at this launch or at one that ended before
+    /// the player was shown it, goes up as a notice that no other replaces
+    /// (`ImportNotices.announceSwitches`); the adoption's own notice waits
+    /// behind it. If the app is not in the foreground yet, the change of
+    /// scene phase brings it up (`onChange` above). On every launch after the first with this
+    /// build, and on a new install, the pass reads one flag and returns. A
+    /// second window's call returns at once too.
+    @MainActor
+    private func runLaunchPass() async {
+        if let library {
+            let moved = await library.switchExistingMapSetsOffFreedoom()
+            ImportNotices.shared.announceSwitches(of: library, canBeSeen: Self.isInTheForeground)
+            // The shelf drew before the pass: its tiles' art follows the base.
+            if !moved.switched.isEmpty {
+                NotificationCenter.default.post(name: .libraryDidChange, object: nil)
+            }
+        }
+        await runAdoption()
     }
 }

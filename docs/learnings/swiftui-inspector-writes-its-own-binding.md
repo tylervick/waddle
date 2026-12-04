@@ -199,8 +199,8 @@ used it, so with the swipe closing the panel those three passed with #577's
 fix taken out (review of pull request 584). Narrowing an iPad's window in
 steps (832, 752, 625, 375 pt) gave no `false` that was not paired with a
 change of width class or followed by SwiftUI's own `true`. The state is
-still real (an open iPhone Duo turned from wide to tall loses its open
-panel, issue #586), so the tests reach it by a debug-only button
+still real (on an open iPhone Duo held tall, a tap on the shelf beside the
+panel; see the next section), so the tests reach it by a debug-only button
 on the panel, `WADDLE_TEST_PANEL_TAKE_DOWN`, that writes the system's
 `false`. When a change makes a gesture mean something new, look for the
 tests that used the gesture to get somewhere else.
@@ -209,6 +209,64 @@ A check on one device was not enough here: the iPad's path and the large
 iPhone's set the sheet up in a different order. `SwipedPanelTests` has both,
 and CI's phone skips both (its landscape is compact), so the large iPhone's
 is a local run.
+
+## An open Duo turned to tall writes one `false`, and no width class changes
+
+Issue #586, measured 2026-11-30 on an iPhone Duo simulator (iOS 27.1, Xcode
+27.1), poses through `Scripts/duo-pose-device-hub.sh`, the model's inputs
+logged to a file in the app's container.
+
+An open Duo is regular width both ways up: 951x669 pt held wide, 669x951 pt
+held tall. On the wide window the inspector is a column beside the shelf. On
+the tall one UIKit draws it over the shelf's trailing side with the shelf
+dimmed behind it, whether it was opened there or carried there. Turning from
+wide to tall with a panel open, the model on `main` got:
+
+```
+23.083 systemSetPresented(false)     wide to tall, Settings open
+       (nothing more; UIKit reports the inspector hidden)
+```
+
+No `windowWidthChanged`, and no `true`. The panel was down with its content
+held. With Settings opened again on the tall window, three more quarter
+turns:
+
+```
+(tall to wide)                       nothing written, the column stays
+82.481 systemSetPresented(false)     wide to tall
+86.944 systemSetPresented(true)      tall to wide
+```
+
+So only wide to tall takes the panel down, and SwiftUI puts it back only
+when the window is wide again, if the content is still held then. A bend on
+the way (`foldChanged` forgets a panel that is not open) lost it for good,
+which is what the issue saw.
+
+**What tells this `false` from any other is the window's size.** The root
+reports it (`ContentView`'s `onGeometryChange`, safe area added back so the
+keyboard does not count), and it arrived 6 to 7 ms after the `false` in
+every turn logged. `ShelfPanelModel.windowSizeChanged` pairs the two in
+either order, on a regular-width window only, and puts the panel back up
+through `returnColumn`; the inspector was showing again 0.3 to 0.5 s after
+the `false`. Sixteen wide-to-tall turns over four launches (three with
+Settings opened by a real tap on the gear, one with a game's page by
+`WADDLE_OPEN_PANEL`), and three more around two bends: the panel was up
+after every one. From tall, half open put it in the lower half and flat
+again brought it back, for Settings and for a page.
+
+**On the tall window a tap on the dimmed shelf dismisses the panel, and the
+model keeps it.** Not changed here. UIKit takes the overlay down and the
+inspector writes `false` with nothing beside it, so the content is held,
+and the `true` SwiftUI writes on the next turn to wide brings the panel
+back (seen once, 2026-11-30: `false` at the tap, `true` 13 s later at the
+turn). It is the player's dismissal, like the compact sheet's swipe (#579),
+and it is not a sheet, so `PanelSheetDismissal` does not hear of it. It is
+also the one gesture found that leaves a panel taken down and kept.
+
+**`ignoresSafeArea()` on a background did not give the window's size.** A
+`Color.clear.ignoresSafeArea()` in the root's `background` reported 867x635
+on the 951x669 window, and 951x553 for a moment in the middle of a turn.
+Adding the proxy's `safeAreaInsets` back to its `size` reports 951x669.
 
 ## Do not close it on a timer
 
@@ -281,7 +339,7 @@ could show it.
 Look at the shelf **with nothing open** on a regular-width window, at launch
 and after each transition into regular width: an iPad, a large iPhone rotated
 to landscape, and a Duo unfolded. Then with a panel open through a fold and
-back. `WADDLE_OPEN_PANEL` opens a panel at launch for a capture, since
+back, and through a quarter turn of the open Duo and back. `WADDLE_OPEN_PANEL` opens a panel at launch for a capture, since
 nothing synthetic can long-press a tile on the open Duo
 (`iphone-duo-simulator-traps.md`).
 
