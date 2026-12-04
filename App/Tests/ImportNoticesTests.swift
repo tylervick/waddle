@@ -90,9 +90,45 @@ final class ImportNoticesTests: XCTestCase {
         outcome.keptForSaves = [BaseSwitch(game: "SIGIL", from: "Freedoom Phase 1", to: "The Ultimate DOOM"),
                                 BaseSwitch(game: "NEIS", from: "Freedoom Phase 1", to: "The Ultimate DOOM")]
         XCTAssertEqual(ImportNotices.summary(of: outcome),
-            "Added DOOM · SIGIL II now uses The Ultimate DOOM instead of Freedoom Phase 1. "
-            + "You can change it on its page. · SIGIL, NEIS have saves, so they still use Freedoom Phase 1. "
-            + "You can change their bases on their pages.")
+            "Added DOOM · SIGIL, NEIS have saves, so they still use Freedoom Phase 1. "
+            + "You can change their bases on their pages. · SIGIL II now uses The Ultimate DOOM "
+            + "instead of Freedoom Phase 1. You can change it on its page.")
+    }
+
+    /// A sentence names three games and counts the rest (issue #587): 100
+    /// moved games named one by one ran to 2,077 characters.
+    func testASentenceNamesThreeGamesAndCountsTheRest() {
+        func change(_ name: String) -> BaseSwitch {
+            BaseSwitch(game: name, from: "Freedoom Phase 2", to: "DOOM II")
+        }
+        var outcome = ImportOutcome()
+        outcome.switched = ["A", "B", "C"].map(change)
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "A, B, C now use DOOM II instead of Freedoom Phase 2. You can change them on their pages.")
+        outcome.switched = ["A", "B", "C", "D"].map(change)
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "A, B, C and 1 more now use DOOM II instead of Freedoom Phase 2. You can change them on their pages.")
+        outcome.switched = (1...100).map { change("Map \($0)") }
+        outcome.keptForSaves = (1...15).map { change("Saved \($0)") }
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+            "Saved 1, Saved 2, Saved 3 and 12 more have saves, so they still use Freedoom Phase 2. "
+            + "You can change their bases on their pages. · Map 1, Map 2, Map 3 and 97 more now use DOOM II "
+            + "instead of Freedoom Phase 2. You can change them on their pages.")
+    }
+
+    /// However many games move, the notice stays one that its time on screen
+    /// lets a player read, and the sentence that asks something of them (a
+    /// game kept for its saves) comes before the ones that only report.
+    func testANoticeOfHundredsOfGamesIsStillShortAndSaysTheKeptOnesFirst() throws {
+        var outcome = ImportOutcome()
+        outcome.switched = (1...300).map {
+            BaseSwitch(game: "Fifteen Chars \($0)", from: "Freedoom Phase 2", to: "DOOM II")
+        }
+        outcome.keptForSaves = [BaseSwitch(game: "Kept For Saves", from: "Freedoom Phase 2", to: "DOOM II")]
+        let text = try XCTUnwrap(ImportNotices.summary(of: outcome))
+        XCTAssertLessThan(text.count, 300)
+        XCTAssertLessThan(ImportNotices.displayTime(for: text), .seconds(20), "read before it goes")
+        XCTAssertTrue(text.hasPrefix("Kept For Saves has saves"))
     }
 
     func testTheGameThatWasBeingPlayedIsNamedWithWhereToChangeIt() {
@@ -254,6 +290,57 @@ final class ImportNoticesMessageTests: XCTestCase {
         notices.post(message: "Created loadout Sunlust — find it in Play")
         XCTAssertEqual(notices.current, "Created loadout Sunlust — find it in Play")
         notices.dismiss()
+        XCTAssertNil(notices.current)
+    }
+
+    // MARK: A notice that must not be lost (issue #587)
+
+    func testAHeldNoticeIsNotReplacedAndTheOtherComesAfterIt() {
+        let notices = ImportNotices()
+        var seen = 0
+        notices.postHeld(message: "SIGIL now uses DOOM") { seen += 1 }
+        notices.post(message: "Added Sunlust")
+        notices.post(message: "Added Valiant")
+        XCTAssertEqual(notices.current, "SIGIL now uses DOOM")
+        XCTAssertEqual(seen, 0)
+        // Tapped away: it has been seen, and the latest of the others is up.
+        notices.dismiss()
+        XCTAssertEqual(seen, 1)
+        XCTAssertEqual(notices.current, "Added Valiant")
+        XCTAssertFalse(notices.isHolding)
+        notices.dismiss()
+        XCTAssertNil(notices.current)
+        XCTAssertEqual(seen, 1)
+    }
+
+    func testAHeldNoticeTakesTheBannerAndGivesItBack() {
+        let notices = ImportNotices()
+        notices.post(message: "Added Sunlust")
+        notices.postHeld(message: "SIGIL now uses DOOM") {}
+        XCTAssertEqual(notices.current, "SIGIL now uses DOOM")
+        notices.dismiss()
+        XCTAssertEqual(notices.current, "Added Sunlust")
+    }
+
+    func testAWithdrawnHeldNoticeHasNotBeenSeen() {
+        let notices = ImportNotices()
+        var seen = 0
+        notices.postHeld(message: "SIGIL now uses DOOM") { seen += 1 }
+        notices.post(message: "Added Sunlust")
+        notices.withdrawHeld()
+        XCTAssertEqual(seen, 0)
+        XCTAssertEqual(notices.current, "Added Sunlust")
+        // Withdrawing with nothing held leaves an ordinary notice alone.
+        notices.withdrawHeld()
+        XCTAssertEqual(notices.current, "Added Sunlust")
+    }
+
+    func testAHeldNoticeLeftUpForItsTimeHasBeenSeen() async throws {
+        let notices = ImportNotices()
+        notices.displayTime = { _ in .milliseconds(30) }
+        let seen = expectation(description: "seen")
+        notices.postHeld(message: "SIGIL now uses DOOM") { seen.fulfill() }
+        await fulfillment(of: [seen], timeout: 5)
         XCTAssertNil(notices.current)
     }
 }

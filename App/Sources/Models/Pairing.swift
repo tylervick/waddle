@@ -60,6 +60,10 @@ enum Pairing {
     /// then the family's only base, so it cannot have been picked over a
     /// real one. With an IWAD of theirs already there, Freedoom may have
     /// been their choice, and it is left alone.
+    ///
+    /// The one-time pass over an existing library has no arriving IWAD to
+    /// date "until now" by, and asks the same of the day the game was made
+    /// (`LibraryService.switchExistingMapSetsOffFreedoom`, issue #587).
     static func switchesOffFreedoom(pairing: BasePairing?, playerHadOwnBaseOfFamily: Bool) -> Bool {
         switch pairing {
         case .app?: return true
