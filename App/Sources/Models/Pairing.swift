@@ -17,12 +17,19 @@ enum Pairing {
         /// known by its content now that no build bundles it. Not an IWAD
         /// the player brought.
         var isFreedoom: Bool = false
+        /// True for an IWAD the engine loads no other file with: the
+        /// shareware episode (issue #581). The answer comes from the file's
+        /// lumps, so it is handed in (`LibraryService.isSharewareEpisode`).
+        var refusesMapSets: Bool = false
 
         /// An IWAD the player brought, as against the app's Freedoom.
         var isThePlayersOwn: Bool { !file.isBundled && !isFreedoom }
     }
 
-    /// Same family only; a base whose file is present beats one whose file is
+    /// Same family only, and never an IWAD that refuses map sets (the
+    /// shareware episode: a game paired with it could not start, so with no
+    /// other base the map set is left unpaired); a base whose file is present
+    /// beats one whose file is
     /// missing; then an IWAD the player brought beats Freedoom, however
     /// recently Freedoom was played (a map set is made for the commercial
     /// game's resources, and Freedoom is the stand-in for a player without
@@ -36,7 +43,7 @@ enum Pairing {
     /// row survives so it can be restored, and the map set then plays.
     static func chooseBase(forFamily family: GameFamily, among candidates: [Candidate]) -> WADFile? {
         guard family != .unknown else { return nil }
-        let sameFamily = candidates.filter { $0.file.gameFamily == family }
+        let sameFamily = candidates.filter { $0.file.gameFamily == family && !$0.refusesMapSets }
         let present = sameFamily.filter(\.fileIsPresent)
         let matching = present.isEmpty ? sameFamily : present
         let imported = matching.filter(\.isThePlayersOwn)
@@ -61,6 +68,10 @@ enum Pairing {
     /// then the family's only base, so it cannot have been picked over a
     /// real one. With an IWAD of theirs already there, Freedoom may have
     /// been their choice, and it is left alone.
+    ///
+    /// The one-time pass over an existing library has no arriving IWAD to
+    /// date "until now" by, and asks the same of the day the game was made
+    /// (`LibraryService.switchExistingMapSetsOffFreedoom`, issue #587).
     static func switchesOffFreedoom(pairing: BasePairing?, playerHadOwnBaseOfFamily: Bool) -> Bool {
         switch pairing {
         case .app?: return true

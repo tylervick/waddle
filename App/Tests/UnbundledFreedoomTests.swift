@@ -46,7 +46,7 @@ final class UnbundledFreedoomTests: XCTestCase {
 
     /// An IWAD row over a stand-in file, registered as an import is. A Doom
     /// one carries `E3M1`, as the registered game and Freedoom Phase 1 do:
-    /// without it the engine, and `LibraryService.refusesMapSets`, take the
+    /// without it the engine, and `LibraryService.isSharewareEpisode`, take the
     /// file for the shareware episode, which loads no map set (`shareware`).
     @discardableResult
     private func addIWAD(_ filename: String, sha1: String, family: GameFamily,
@@ -275,13 +275,62 @@ final class UnbundledFreedoomTests: XCTestCase {
         let episode = try addMapSet("ep1.wad", family: .doom1)
         let shareware = try addIWAD("DOOM1.WAD", sha1: "6666666666666666666666666666666666666666",
                                     family: .doom1, shareware: true)
-        XCTAssertTrue(library.refusesMapSets(shareware), "precondition: the stand-in reads as shareware")
+        XCTAssertEqual(library.isSharewareEpisode(shareware), true, "precondition: the stand-in reads as shareware")
         XCTAssertNil(try mapSetGame(episode).baseID, "paired with a base that cannot load it")
 
         let phase1 = try addFreedoom("freedoom1.wad")
-        XCTAssertFalse(library.refusesMapSets(phase1), "precondition: Freedoom Phase 1 loads map sets")
+        XCTAssertEqual(library.isSharewareEpisode(phase1), false, "precondition: Freedoom Phase 1 loads map sets")
         XCTAssertEqual(try mapSetGame(episode).baseID, phase1.id,
                        "the player's shareware IWAD was preferred over a base that can load the map set")
+    }
+
+    /// The waiting rule reads the shareware test as import does (issue
+    /// #581's one rule, `isSharewareEpisode`): by the stored file's name
+    /// before its lumps, as the engine does. A registered Doom stored as
+    /// `doom1.wad` is the shareware episode to the engine whatever it holds,
+    /// so a waiting map set is not paired with it, and import would not
+    /// pair one with it either. Reading the lumps alone, as this rule did
+    /// before the two were joined, paired it.
+    func testAWaitingMapSetIsNotPairedWithARegisteredDoomStoredUnderTheSharewareName() throws {
+        let episode = try addMapSet("ep1.wad", family: .doom1)
+        let named = try addIWAD("doom1.wad", sha1: "7777777777777777777777777777777777777777", family: .doom1)
+        XCTAssertEqual(library.isSharewareEpisode(named), true, "precondition: the name decides, over E3M1")
+
+        XCTAssertNil(try mapSetGame(episode).baseID)
+        XCTAssertNil(try library.pairBase(forFamily: .doom1), "import and the waiting rule must agree")
+    }
+
+    /// And the other way: the engine's table calls `doomu.wad` retail by
+    /// name, so a waiting map set pairs with one whatever its lumps say.
+    func testAWaitingMapSetPairsWithAnIWADTheEnginesTableCallsRetail() throws {
+        let episode = try addMapSet("ep1.wad", family: .doom1)
+        let retail = try addIWAD("doomu.wad", sha1: "8888888888888888888888888888888888888888",
+                                 family: .doom1, shareware: true)
+        XCTAssertEqual(library.isSharewareEpisode(retail), false, "precondition: the name decides, over the lumps")
+
+        XCTAssertEqual(try mapSetGame(episode).baseID, retail.id)
+        XCTAssertEqual(try library.pairBase(forFamily: .doom1)?.id, retail.id, "import and the waiting rule must agree")
+    }
+
+    /// Where the test cannot tell (the file is there, cannot be read, and is
+    /// named nothing the engine knows), a first pairing does not count the
+    /// IWAD as shareware, whichever of the two arrives first: the map set
+    /// that waited gets the base import would have given it.
+    func testAWaitingMapSetAndANewOneAgreeOnAnIWADThatCannotBeRead() throws {
+        let waited = try addMapSet("ep1.wad", family: .doom1)
+        let unreadable = try addIWAD("mydoom.wad", sha1: "9999999999999999999999999999999999999999", family: .doom1)
+        try Data(repeating: 0xAB, count: 16).write(to: store.url(forFilename: "mydoom.wad"))
+        // The row was registered over a readable stand-in; pair again now
+        // that the file is not.
+        try mapSetGame(waited).baseID = nil
+        try library.saveChanges()
+        XCTAssertNil(library.isSharewareEpisode(unreadable), "precondition: nothing says what it is")
+
+        try library.pairWaitingMapSets(nowThatThereIs: unreadable)
+        let arrivedAfter = try addMapSet("ep2.wad", family: .doom1)
+
+        XCTAssertEqual(try mapSetGame(arrivedAfter).baseID, unreadable.id, "precondition: import pairs with it")
+        XCTAssertEqual(try mapSetGame(waited).baseID, unreadable.id, "the waiting rule ruled otherwise than import")
     }
 
     // MARK: #575's switch, on a Freedoom known only by its content
@@ -340,6 +389,102 @@ final class UnbundledFreedoomTests: XCTestCase {
         XCTAssertNil(try mapSetGame(scythe).baseID)
         let doom2 = try addIWAD("DOOM2.WAD", sha1: "2222222222222222222222222222222222222222", family: .doom2)
         XCTAssertEqual(try mapSetGame(scythe).baseID, doom2.id)
+    }
+
+    // MARK: #587's one-time pass, with nothing bundled
+
+    private let firstLaunch = Date(timeIntervalSince1970: 1_750_000_000)
+
+    /// The library an earlier build left: Freedoom Phase 2 as this build
+    /// knows it (by content: the copy #562 made, or a download), a map set
+    /// the app put on it before pairings were recorded, and the player's own
+    /// Doom II imported after that. Returns the map set's game.
+    private func libraryAnEarlierBuildLeft(ownIWAD: String = "DOOM2.WAD",
+                                           ownLumps: [String]? = nil) throws -> (game: Game, freedoom: WADFile, own: WADFile) {
+        let phase2 = try addFreedoom("freedoom2.wad")
+        let scythe = try addMapSet("SCYTHE.WAD", family: .doom2)
+        let own = try addIWAD(ownIWAD, sha1: "2222222222222222222222222222222222222222", family: .doom2)
+        if let ownLumps {
+            try makeWAD(magic: "IWAD", lumps: ownLumps).write(to: store.url(forFilename: ownIWAD))
+        }
+        // As the earlier build left it: on Freedoom, with no record, made
+        // after the app's first launch and before the IWAD came.
+        let game = try mapSetGame(scythe)
+        game.baseID = phase2.id
+        game.basePairing = nil
+        game.createdAt = firstLaunch.addingTimeInterval(86_400)
+        try self.game(of: phase2).createdAt = firstLaunch
+        own.importDate = firstLaunch.addingTimeInterval(2 * 86_400)
+        try self.game(of: own).createdAt = own.importDate
+        try library.saveChanges()
+        return (game, phase2, own)
+    }
+
+    /// #587's tests seed a bundled Freedoom, which no build has any more.
+    /// What the pass calls "the app's Freedoom" is, on a build that bundles
+    /// nothing, a row known by its content: for the player who got #562's
+    /// copy and for the one who tapped Get alike. If the pass read only the
+    /// bundled flag, a player updating to this build would keep every map
+    /// set on Freedoom.
+    func testTheOneTimePassMovesAMapSetOffAFreedoomKnownOnlyByItsContent() async throws {
+        let (game, phase2, own) = try libraryAnEarlierBuildLeft()
+        XCTAssertFalse(phase2.isBundled)
+        XCTAssertFalse(library.cameWithTheApp(phase2))
+
+        let moved = await library.switchExistingMapSetsOffFreedoom()
+
+        XCTAssertEqual(game.baseID, own.id)
+        XCTAssertEqual(moved.switched, [BaseSwitch(game: game.name, from: "Freedoom Phase 2", to: own.displayName)])
+        XCTAssertTrue(defaults.bool(forKey: LibraryService.didSwitchExistingMapSetsKey))
+    }
+
+    /// The player who skipped #562's release: the Freedoom rows are there
+    /// and their files are not. The game is still on the app's Freedoom, so
+    /// it moves to the player's IWAD, and then plays with no download.
+    func testTheOneTimePassMovesAMapSetOffAFreedoomWhoseFileIsGone() async throws {
+        let (game, phase2, own) = try libraryAnEarlierBuildLeft()
+        try FileManager.default.removeItem(at: store.url(forFilename: phase2.filename))
+        XCTAssertTrue(library.needsFreedoomDownload(game), "precondition: it was waiting on the download")
+
+        let moved = await library.switchExistingMapSetsOffFreedoom()
+
+        XCTAssertEqual(game.baseID, own.id)
+        XCTAssertEqual(moved.switched.count, 1)
+        XCTAssertFalse(library.needsFreedoomDownload(game))
+    }
+
+    /// "Never onto a Freedoom" (#587's review) with nothing bundled: a
+    /// Freedoom of another release that the player imported is their own
+    /// file by its content hash, and is still no base to move a game to. It
+    /// is known by its `FREEDOOM` lump, which does not depend on a bundle.
+    func testTheOneTimePassMovesNothingOntoAFreedoomOfAnotherRelease() async throws {
+        let (game, phase2, _) = try libraryAnEarlierBuildLeft(ownIWAD: "freedoom2-0.12.wad",
+                                                             ownLumps: ["MAP01", "FREEDOOM"])
+
+        let moved = await library.switchExistingMapSetsOffFreedoom()
+
+        XCTAssertEqual(game.baseID, phase2.id)
+        XCTAssertEqual(moved, BaseSwitches())
+    }
+
+    /// And a second row holding this release's own bytes is the app's
+    /// Freedoom too, not the player's IWAD: nothing is moved from one copy
+    /// to the other.
+    func testTheOneTimePassMovesNothingOntoAnotherCopyOfTheSameFreedoom() async throws {
+        let (game, phase2, _) = try libraryAnEarlierBuildLeft()
+        try library.deleteWAD(try XCTUnwrap(try library.allWADs().first { $0.filename == "DOOM2.WAD" }))
+        let copy = try addFreedoom("freedoom2.wad", storedAs: "freedoom2 (2).wad")
+        XCTAssertNotEqual(copy.id, phase2.id, "precondition: a second row, not the first one found again")
+        XCTAssertEqual(try library.baseGames().filter { $0.gameFamily == .doom2 }.count, 2)
+        copy.importDate = firstLaunch.addingTimeInterval(2 * 86_400)
+        game.baseID = phase2.id
+        game.basePairing = nil
+        try library.saveChanges()
+
+        let moved = await library.switchExistingMapSetsOffFreedoom()
+
+        XCTAssertEqual(game.baseID, phase2.id)
+        XCTAssertEqual(moved, BaseSwitches())
     }
 
     // MARK: A Freedoom game whose file is not on this device

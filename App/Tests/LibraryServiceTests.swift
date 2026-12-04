@@ -430,4 +430,45 @@ final class LibraryServiceTests: XCTestCase {
 
         XCTAssertEqual(try service.pairBase(forFamily: .doom1)?.id, doom.id)
     }
+
+    // MARK: a shareware episode whose file is missing (#581)
+
+    /// The file is gone, so its lumps cannot be read, but the row keeps the
+    /// hash, and `IWADCatalog` knows the shareware release by it.
+    func testAMissingSharewareEpisodeKnownByItsHashIsNoBaseForAMapSet() throws {
+        let shareware = try service.registerImported(
+            filename: "shareware.wad", sha1: "5b2e249b9c5133ec987b3ea77596381dc0d6bc1d",
+            kind: WADKind.iwad.rawValue, family: GameFamily.doom1.rawValue)
+        XCTAssertEqual(service.fileStatus(for: shareware), .missing, "precondition")
+        XCTAssertEqual(service.isSharewareEpisode(shareware), true)
+        XCTAssertNil(try service.pairBase(forFamily: .doom1))
+
+        // Beside a Freedoom that is missing too, Freedoom is the one that
+        // can be restored and then play the map set.
+        try service.seedBundledContentIfNeeded()
+        try shipWithoutFreedoom()
+        try service.seedBundledContentIfNeeded()
+        let phase1 = try XCTUnwrap(try service.allWADs().first { $0.filename == "freedoom1.wad" })
+        XCTAssertEqual(service.fileStatus(for: phase1), .missing, "precondition")
+        XCTAssertEqual(try service.pairBase(forFamily: .doom1)?.id, phase1.id)
+    }
+
+    /// Nor is one known by the name it would be restored under.
+    func testAMissingIWADNamedAsTheSharewareEpisodeIsNoBaseForAMapSet() throws {
+        let shareware = try service.registerImported(
+            filename: "doom1.wad", sha1: "sha-some-other-shareware-release",
+            kind: WADKind.iwad.rawValue, family: GameFamily.doom1.rawValue)
+        XCTAssertEqual(service.isSharewareEpisode(shareware), true)
+        XCTAssertNil(try service.pairBase(forFamily: .doom1))
+    }
+
+    /// A missing IWAD that neither name nor hash tells is not known to be
+    /// shareware, and still pairs as the family's only base.
+    func testAMissingIWADThatCannotBeToldStillPairsAsTheFamilysOnlyBase() throws {
+        let unknown = try service.registerImported(
+            filename: "mydoom.wad", sha1: "sha-unknown",
+            kind: WADKind.iwad.rawValue, family: GameFamily.doom1.rawValue)
+        XCTAssertNil(service.isSharewareEpisode(unknown))
+        XCTAssertEqual(try service.pairBase(forFamily: .doom1)?.id, unknown.id)
+    }
 }

@@ -237,7 +237,7 @@ struct GamePageView: View {
                 .accessibilityIdentifier("changeAnywayAction")
             Button("Cancel", role: .cancel) { reload() }
         } message: { _ in
-            Text("Changing what it loads may make them unplayable.")
+            Text(GamePage.saveWarningMessage)
         }
         .deleteGamePrompt(game: Binding(get: { host.presents ? shown.deleteCandidate : nil },
                                         set: { if host.presents { shown.deleteCandidate = $0 } }),

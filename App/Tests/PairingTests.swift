@@ -80,6 +80,52 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(Pairing.chooseBase(forFamily: .doom1, among: [.init(file: freedoom, lastPlayed: nil)])?.id, freedoom.id)
     }
 
+    // MARK: the shareware episode (#581)
+
+    /// The engine ends a session that loads any other file with the
+    /// shareware IWAD, so however the player's own it is, it is no base for
+    /// a map set.
+    func testAnIWADThatRefusesMapSetsLosesToFreedoom() {
+        let freedoom = iwad("freedoom1.wad", family: .doom1, bundled: true)
+        let shareware = iwad("doom1.wad", family: .doom1)
+        let chosen = Pairing.chooseBase(forFamily: .doom1, among: [
+            .init(file: shareware, lastPlayed: Date(), refusesMapSets: true),
+            .init(file: freedoom, lastPlayed: nil),
+        ])
+        XCTAssertEqual(chosen?.id, freedoom.id)
+    }
+
+    func testAnIWADThatRefusesMapSetsIsNoBaseEvenAsTheFamilysOnlyOne() {
+        let shareware = iwad("doom1.wad", family: .doom1)
+        XCTAssertNil(Pairing.chooseBase(forFamily: .doom1, among: [
+            .init(file: shareware, lastPlayed: Date(), refusesMapSets: true),
+        ]))
+    }
+
+    /// A missing Freedoom is still chosen over it: that one can be restored
+    /// and then plays the map set, and the shareware episode never will.
+    func testAnIWADThatRefusesMapSetsLosesEvenToAMissingBase() {
+        let released = iwad("freedoom1.wad", family: .doom1)
+        let shareware = iwad("doom1.wad", family: .doom1)
+        let chosen = Pairing.chooseBase(forFamily: .doom1, among: [
+            .init(file: shareware, lastPlayed: nil, refusesMapSets: true),
+            .init(file: released, lastPlayed: nil, fileIsPresent: false),
+        ])
+        XCTAssertEqual(chosen?.id, released.id)
+    }
+
+    func testARegisteredDoomIsStillPreferredOverFreedoomBesideTheSharewareEpisode() {
+        let freedoom = iwad("freedoom1.wad", family: .doom1, bundled: true)
+        let shareware = iwad("doom1.wad", family: .doom1)
+        let doom = iwad("doom.wad", family: .doom1)
+        let chosen = Pairing.chooseBase(forFamily: .doom1, among: [
+            .init(file: freedoom, lastPlayed: Date()),
+            .init(file: shareware, lastPlayed: Date(), refusesMapSets: true),
+            .init(file: doom, lastPlayed: nil),
+        ])
+        XCTAssertEqual(chosen?.id, doom.id)
+    }
+
     // MARK: a real IWAD arriving later (#575)
 
     func testOnlyABaseTheAppChoseOrCouldNotHaveBeenChosenMoves() {

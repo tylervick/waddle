@@ -494,7 +494,9 @@ final class ShelfPanelModel {
     /// nothing, and the panel was gone. When a change of width class goes
     /// with this write, in either order, the panel comes back
     /// (`returnColumn`): as the inspector's sheet on a compact window, as
-    /// the column on a regular one.
+    /// the column on a regular one. And when the window stays regular width
+    /// and changes size with this write, which is an open iPhone Duo turned
+    /// (`windowSizeChanged`, issue #586).
     ///
     /// An iPhone Duo folded shut writes `false` and then `true` itself
     /// (`swiftui-inspector-writes-its-own-binding.md`); there the return
@@ -502,11 +504,15 @@ final class ShelfPanelModel {
     /// that was up. That has not been tried on the Duo.
     private func panelTakenDown() {
         holdPresentationsAcrossSwap()
-        if let changed = widthClassChangedAt,
-           changed.duration(to: ContinuousClock.now) < Self.widthChangePairing {
+        let now = ContinuousClock.now
+        if let changed = widthClassChangedAt, changed.duration(to: now) < Self.widthChangePairing {
+            bringPanelBack()
+        } else if windowIsRegularWidth, let turned = windowSizeChangedAt,
+                  turned.duration(to: now) < Self.widthChangePairing {
             bringPanelBack()
         } else {
-            takenDownAt = ContinuousClock.now
+            takenDownAt = now
+            takenDownOnRegularWidth = windowIsRegularWidth
         }
     }
 
@@ -550,16 +556,82 @@ final class ShelfPanelModel {
         }
     }
 
+    // MARK: A window that changes shape and stays regular width (issue #586)
+
+    /// The root reports the window's size here, each time it changes.
+    ///
+    /// An open iPhone Duo is regular width held wide (951x669 pt) and held
+    /// tall (669x951 pt), so a quarter turn changes no width class. Turned
+    /// from wide to tall with a panel open, the inspector writes one `false`
+    /// and nothing after it: the panel was down, with `content` held, until
+    /// the device was wide again, and a bend on the way forgot it. Measured
+    /// on the simulator, 2026-11-30 (iOS 27.1), times since launch:
+    ///
+    /// ```
+    /// 23.083 systemSetPresented(false)     wide to tall, Settings open
+    ///        (nothing more; UIKit reports the inspector hidden)
+    /// ```
+    ///
+    /// and, with Settings opened again on the tall window, round to upright
+    /// by three more quarter turns:
+    ///
+    /// ```
+    /// (tall to wide)                       no write, the column stays
+    /// 82.481 systemSetPresented(false)     wide to tall
+    /// 86.944 systemSetPresented(true)      tall to wide, 4.5 s later
+    /// ```
+    ///
+    /// No `windowWidthChanged` in either. So only wide to tall takes the
+    /// panel down, and SwiftUI brings it back only when the window is wide
+    /// again. The window's size is what changes with that `false`: the root
+    /// saw the new size 6 to 7 ms after it, in every turn logged. A `false`
+    /// on a regular-width window with a change of the window's size beside it,
+    /// in either order, is therefore the system's, as one beside a change
+    /// of width class is (`panelTakenDown`), and the panel is put back up
+    /// (`returnColumn`). On the tall window that is the inspector drawn over
+    /// the shelf's trailing side, the form a panel opened there has. The
+    /// `true` SwiftUI writes when the window is wide again then finds the
+    /// panel already up.
+    ///
+    /// One change of size brings a panel back once. Were UIKit to take the
+    /// column down again at the same size, it stays down: there is nothing
+    /// to be gained from arguing with it.
+    ///
+    /// A compact window is left out. There the inspector is a sheet, the
+    /// player can swipe it away, and that `false` must not be answered
+    /// because the device was turned in the same second (issue #579); a turn
+    /// that changes the width class is `widthClassChanged`'s.
+    func windowSizeChanged(_ size: CGSize) {
+        defer { windowSize = size }
+        // The first report is the window being measured, not changing.
+        guard let before = windowSize, before != size else { return }
+        let now = ContinuousClock.now
+        if let down = takenDownAt, down.duration(to: now) < Self.widthChangePairing,
+           takenDownOnRegularWidth, windowIsRegularWidth, content != nil, !isSplit, !isPresented {
+            bringPanelBack()
+        } else {
+            windowSizeChangedAt = now
+        }
+    }
+
+    @ObservationIgnored private var windowSize: CGSize?
+    @ObservationIgnored private var windowSizeChangedAt: ContinuousClock.Instant?
+    /// Whether the window was regular width when `takenDownAt` was set.
+    @ObservationIgnored private var takenDownOnRegularWidth = false
+
     private func bringPanelBack() {
         takenDownAt = nil
+        windowSizeChangedAt = nil
         holdPresentationsAcrossSwap()
         returnColumn()
     }
 
     /// How far apart the inspector's `false` and the root's change of width
     /// class can be and still be one change of window. They come from one
-    /// trait change: 0.27 s apart on the iPad (2026-11-24). A `false` with no
-    /// change of width class near it leaves the panel down, as before.
+    /// trait change: 0.27 s apart on the iPad (2026-11-24). The same time is
+    /// allowed between the `false` and a change of the window's size on a
+    /// regular-width window (`windowSizeChanged`): 7 ms apart on the iPhone
+    /// Duo. A `false` with neither near it leaves the panel down, as before.
     private static let widthChangePairing: Duration = .seconds(1)
 
     @ObservationIgnored private var takenDownAt: ContinuousClock.Instant?

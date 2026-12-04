@@ -369,7 +369,9 @@ final class BundledFreedoomCopyTests: XCTestCase {
 
     func testWithoutRoomNothingIsWrittenAndTheNextLaunchCopies() async throws {
         try service.seedBundledContentIfNeeded()
-        let size = try XCTUnwrap(service.fileSize(for: try row("freedoom1.wad")))
+        // One byte short of room for the smaller of the two, so neither fits.
+        let size = try XCTUnwrap(try ["freedoom1.wad", "freedoom2.wad"]
+            .compactMap { service.fileSize(for: try row($0)) }.min())
         service.availableCapacity = { _ in size + LibraryService.copyHeadroomBytes - 1 }
 
         let copied = await service.copyBundledFreedoomIntoLibrary()

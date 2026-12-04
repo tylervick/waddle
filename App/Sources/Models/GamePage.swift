@@ -17,6 +17,23 @@ enum GamePage {
         saveCount > 0
     }
 
+    /// What that confirmation says under its title, for a base change and a
+    /// file-list change alike (issue #585). A save holds every floor, ceiling
+    /// and wall as a number in the tables of what was loaded when its level
+    /// was started, and the engine checks only the map's own lumps before
+    /// loading it, so under other tables the numbers name other pictures, or
+    /// none. It makes no promise about changing back: that puts a save right
+    /// only until its level is started again under the new tables (the level
+    /// finished, the player killed, a new game), after which the save holds
+    /// the new numbers and it is changing back that breaks it. The one choice
+    /// that is always safe is in the dialog, so the message points at it:
+    /// `LibraryService.duplicate` gives the copy a new id and does not touch
+    /// the original or its saves folder. See
+    /// docs/learnings/a-save-names-its-surfaces-by-number.md for the run.
+    static let saveWarningMessage = "After this change they may load with the wrong floors, ceilings "
+        + "and walls, or fail to load. Duplicate Instead makes the change on a copy and leaves this "
+        + "game and its saves alone."
+
     /// Whether a new value in the base picker is a change for the page to
     /// decide on (apply it, or ask first). Not when it is the game's base
     /// already, and not when it is the choice a warning is already asking

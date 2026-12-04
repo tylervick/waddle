@@ -52,6 +52,17 @@ enum IWADCatalog {
         "975f781e6d801c0a23e3caa33f70493efe68a880": "Freedoom Phase 2",
     ]
 
+    /// The entries above that are the shareware episode, which the engine
+    /// loads no other file with. Lets a row whose file is missing still be
+    /// known for what it is (`LibraryService.isSharewareEpisode`).
+    static let sharewareSHA1s: Set<String> = [
+        "5b2e249b9c5133ec987b3ea77596381dc0d6bc1d",
+    ]
+
+    static func isSharewareEpisode(sha1: String) -> Bool {
+        sharewareSHA1s.contains(sha1.lowercased())
+    }
+
     /// The published title for `sha1`, or nil when the content is not a
     /// recognized IWAD (a commercial release, or a Freedoom one).
     ///

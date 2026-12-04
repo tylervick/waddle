@@ -2,7 +2,7 @@ import Foundation
 
 /// A game whose base an import changed: `game` went from the base named
 /// `from` to the one named `to`.
-struct BaseSwitch: Equatable {
+struct BaseSwitch: Equatable, Codable {
     let game: String
     let from: String
     let to: String
@@ -10,7 +10,7 @@ struct BaseSwitch: Equatable {
 
 /// What an arriving IWAD did to the games on the app's Freedoom
 /// (`LibraryService.switchMapSetsOffFreedoom`).
-struct BaseSwitches: Equatable {
+struct BaseSwitches: Equatable, Codable {
     /// Games that moved to the new base.
     var switched: [BaseSwitch] = []
     /// Games that would have moved but have saves, so they stay on `from`

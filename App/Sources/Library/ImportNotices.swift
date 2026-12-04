@@ -7,6 +7,18 @@ final class ImportNotices {
     static let shared = ImportNotices()
     private(set) var current: String?
     private var dismissTask: Task<Void, Never>?
+    /// Set while the notice that is up is one that must not be lost
+    /// (`postHeld`): what to do once it has been shown.
+    private var whenHeldIsSeen: (() -> Void)?
+    /// The latest ordinary notice posted while a held one was up. It is
+    /// shown when the held one goes.
+    private var waiting: String?
+
+    /// Injectable seam for tests only: production uses `displayTime(for:)`.
+    var displayTime: (String) -> Duration = ImportNotices.displayTime(for:)
+
+    /// Whether the notice that is up is a held one.
+    var isHolding: Bool { whenHeldIsSeen != nil }
 
     func post(outcome: ImportOutcome, quarantines: Bool = false) {
         guard let text = Self.summary(of: outcome, quarantines: quarantines) else { return }
@@ -15,12 +27,60 @@ final class ImportNotices {
 
     /// One-off notices that aren't import outcomes (e.g. an adoption summary),
     /// sharing the same banner and auto-dismiss behavior.
+    ///
+    /// While a held notice is up (`postHeld`) this one waits for it to go,
+    /// and replaces any notice already waiting, as it would on screen.
     func post(message: String) {
+        guard !isHolding else {
+            waiting = message
+            return
+        }
+        show(message)
+    }
+
+    /// A notice that must not be lost: of something the app did to the
+    /// player's library unasked (issue #587). No other notice replaces it:
+    /// one that is up when it arrives waits and comes back after it, and so
+    /// does one posted while it is up. `whenSeen` runs once it has been up
+    /// for its whole time or the player has tapped it away, and not if it is
+    /// withdrawn first (`withdrawHeld`), so the caller can keep it to show
+    /// again until then. Ignored while another held notice is up.
+    func postHeld(message: String, whenSeen: @escaping () -> Void) {
+        guard !isHolding else { return }
+        if let current { waiting = current }
+        whenHeldIsSeen = whenSeen
+        show(message)
+    }
+
+    /// Takes a held notice down without counting it as shown: the app is
+    /// leaving the foreground, or a game is starting over the shelf. Whatever
+    /// was waiting behind it is shown.
+    func withdrawHeld() {
+        guard isHolding else { return }
+        whenHeldIsSeen = nil
+        finish()
+    }
+
+    private func show(_ message: String) {
         current = message
         dismissTask?.cancel()
+        let time = displayTime(message)
         dismissTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.displayTime(for: message))
-            if !Task.isCancelled { self?.current = nil }
+            try? await Task.sleep(for: time)
+            if !Task.isCancelled { self?.finish() }
+        }
+    }
+
+    /// The notice that is up has had its time, or was tapped or withdrawn.
+    private func finish() {
+        dismissTask?.cancel()
+        current = nil
+        let seen = whenHeldIsSeen
+        whenHeldIsSeen = nil
+        seen?()
+        if let next = waiting {
+            waiting = nil
+            show(next)
         }
     }
 
@@ -35,8 +95,21 @@ final class ImportNotices {
     }
 
     func dismiss() {
-        dismissTask?.cancel()
-        current = nil
+        finish()
+    }
+
+    /// How many games a sentence about changed bases names before it counts
+    /// the rest. A library can hold hundreds of map sets, and a notice that
+    /// named each one ran to 2,077 characters for 100 (issue #587), far past
+    /// what its time on screen lets anyone read. Which games those are is on
+    /// the Files screen, where each base lists the games that use it, and on
+    /// each game's page.
+    nonisolated static let gamesNamed = 3
+
+    /// "A, B, C and 12 more".
+    nonisolated static func listed(_ games: [String]) -> String {
+        guard games.count > gamesNamed else { return games.joined(separator: ", ") }
+        return games.prefix(gamesNamed).joined(separator: ", ") + " and \(games.count - gamesNamed) more"
     }
 
     // nonisolated: pure function over the outcome value, so the class-level
@@ -51,25 +124,12 @@ final class ImportNotices {
         if !outcome.games.isEmpty {
             parts.append("Added \(outcome.games.joined(separator: ", "))")
         }
-        // Straight after the game that caused it, one sentence per pair of
-        // bases, in the order the games moved.
-        var movedPairs: [[BaseSwitch]] = []
-        for moved in outcome.switched {
-            if let index = movedPairs.firstIndex(where: { $0[0].from == moved.from && $0[0].to == moved.to }) {
-                movedPairs[index].append(moved)
-            } else {
-                movedPairs.append([moved])
-            }
-        }
-        for group in movedPairs {
-            let names = group.map(\.game).joined(separator: ", ")
-            parts.append(group.count == 1
-                ? "\(names) now uses \(group[0].to) instead of \(group[0].from). You can change it on its page."
-                : "\(names) now use \(group[0].to) instead of \(group[0].from). You can change them on their pages.")
-        }
-        // The game in a session when the import ran is not moved under it.
-        // Each kept game once: two IWADs of one family in one import each
-        // report the games they would have moved.
+        // Straight after the game that caused them, the sentences about games
+        // whose base the app looked at. First the ones that ask something of
+        // the player, so that no number of moved games pushes them down the
+        // banner. The game in a session when the switch ran is not moved
+        // under it. Each kept game once: two IWADs of one family in one
+        // import each report the games they would have moved.
         var named: Set<[String]> = []
         for kept in outcome.keptForSession where named.insert([kept.game, kept.from]).inserted {
             parts.append("\(kept.game) was being played, so it still uses \(kept.from). "
@@ -85,10 +145,26 @@ final class ImportNotices {
             }
         }
         for group in keptOn {
-            let names = group.games.joined(separator: ", ")
+            let names = listed(group.games)
             parts.append(group.games.count == 1
                 ? "\(names) has saves, so it still uses \(group.base). You can change its base on its page."
                 : "\(names) have saves, so they still use \(group.base). You can change their bases on their pages.")
+        }
+        // Then the games that moved, one sentence per pair of bases, in the
+        // order the games moved.
+        var movedPairs: [[BaseSwitch]] = []
+        for moved in outcome.switched {
+            if let index = movedPairs.firstIndex(where: { $0[0].from == moved.from && $0[0].to == moved.to }) {
+                movedPairs[index].append(moved)
+            } else {
+                movedPairs.append([moved])
+            }
+        }
+        for group in movedPairs {
+            let names = listed(group.map(\.game))
+            parts.append(group.count == 1
+                ? "\(names) now uses \(group[0].to) instead of \(group[0].from). You can change it on its page."
+                : "\(names) now use \(group[0].to) instead of \(group[0].from). You can change them on their pages.")
         }
         if !outcome.addOns.isEmpty {
             let names = outcome.addOns.joined(separator: ", ")
@@ -128,6 +204,32 @@ final class ImportNotices {
     }
 }
 
+extension ImportNotices {
+    /// Shows what the one-time pass over an existing library did
+    /// (`LibraryService.switchExistingMapSetsOffFreedoom`, issue #587), if
+    /// there is anything it has not shown yet and this is a moment it can be
+    /// seen: `canBeSeen` is the app being in the foreground, and no game is
+    /// running over the shelf, the pass is not still at work, and no held
+    /// notice is up already. The library forgets it only once it has been
+    /// shown (`postHeld`), so until then every launch, every return to the
+    /// foreground and every session's end brings it back.
+    @discardableResult
+    func announceSwitches(of library: LibraryService, canBeSeen: Bool) -> Bool {
+        guard canBeSeen, !isHolding, library.gameInSession == nil,
+              !library.isSwitchingExistingMapSets else { return false }
+        let done = library.unannouncedSwitches
+        var outcome = ImportOutcome()
+        outcome.switched = done.switched
+        outcome.keptForSaves = done.keptForSaves
+        outcome.keptForSession = done.keptForSession
+        guard let text = Self.summary(of: outcome) else { return false }
+        postHeld(message: text) { library.switchesWereAnnounced(done) }
+        return true
+    }
+}
+
 extension Notification.Name {
     static let libraryDidChange = Notification.Name("libraryDidChange")
+    /// A game's engine session started or ended (`LibraryService.gameInSession`).
+    static let gameSessionDidChange = Notification.Name("gameSessionDidChange")
 }

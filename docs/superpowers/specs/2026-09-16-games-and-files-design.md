@@ -137,7 +137,14 @@ Edit mode, no Save/Cancel. The page is pushed into the shelf's navigation stack,
 
 **Change-with-saves confirmation.** When a game has at least one save and
 the player changes its base or its file list, a confirmation offers
-**Duplicate Instead** (default), **Change Anyway**, and **Cancel**.
+**Duplicate Instead** (default), **Change Anyway**, and **Cancel**. Its
+message is "After this change they may load with the wrong floors, ceilings
+and walls, or fail to load. Duplicate Instead makes the change on a copy and
+leaves this game and its saves alone." (issue #585: what a run showed the
+engine does with such a save,
+`docs/learnings/a-save-names-its-surfaces-by-number.md`). It does not say
+that changing back restores the saves, because that stops being true once a
+level is started again after the change.
 Duplicate Instead copies the game with the pending change applied, named
 "<name> copy", and leaves the original and its saves alone. Rename, compat
 and touch layout never trigger it.
@@ -186,16 +193,35 @@ most recently played. No match → unpaired.
 An unpaired map set is paired when a base of its family arrives (issue #505,
 2026-11-29). With no game bundled, a new player can import a megawad before
 there is any base; it lands "Needs a base game" and takes the base import
-would choose for it once one is there, by Get Freedoom or by import. It is
-never paired with the shareware episode, for the reason below, and the
-choice is recorded as the app's, so the rule below applies to it afterwards
-like any other. Nothing else about a game with no base needs care: it cannot
+would choose for it once one is there, by Get Freedoom or by import. This is
+a first pairing, made late: it asks the shareware test below exactly as
+import does, so it never pairs with the shareware episode, and the choice
+is recorded as the app's, so the switch below applies to it afterwards like
+any other. Nothing else about a game with no base needs care: it cannot
 have been started, so it has no saves and is not being played, and the
 page's picker cannot clear a base, so "no base" is never the player's choice.
 
-A pairing that exists is revisited in one case only (owner's decision,
-2026-11-29, issue #575; it replaces "once at import and never revisited"): when an IWAD of the
-player's own arrives, each map set of its family that **the app** had put on
+The shareware episode is never the match (issue #581): the engine ends a
+session that loads another file with it, so a map set beside it pairs with
+Freedoom Phase 1, and with no other Doom base is unpaired (which, since
+Freedoom is no longer bundled, is where it stays until Freedoom or a
+registered Doom arrives). It is told as the
+engine tells it, in the engine's order: by the stored file's name where the
+engine's table settles it (`doom1.wad` is shareware, `doomu.wad` and
+`freedoom1.wad` are not), otherwise by content, a Doom IWAD with neither
+`E3M1` nor `E4M1`. A row whose file is missing is told by its name, or by
+its hash where `IWADCatalog` lists it as the shareware release. This one
+test (`LibraryService.isSharewareEpisode`) is the one the first pairing
+(at import, or late for a map set that was waiting), the switch below and
+the one-time pass all ask. Where it cannot tell (the file
+cannot be read and neither name nor hash says), the first pairing does not
+count the IWAD as shareware, so a family's only base still pairs while its
+file is missing; the switch and the pass do count it, and move nothing onto
+it.
+
+Pairing is revisited in one case, at two moments (owner's decisions,
+2026-11-29, issues #575 and #587; they replace "once at import and never
+revisited"). The first: when an IWAD of the player's own arrives, each map set of its family that **the app** had put on
 the app's Freedoom moves to the base import would choose for it now, and the
 import notice says so, naming the game and both bases: "SIGIL now uses The
 Ultimate DOOM instead of Freedoom Phase 1. You can change it on its page."
@@ -221,13 +247,99 @@ What does not move:
   moves only if the library held no IWAD of the player's own in the family
   until this one, counting an IWAD whose file has gone missing: Freedoom was
   then the family's only base, so it cannot have been chosen over a real one.
-- **Anything onto the shareware episode.** The engine ends a session that
-  loads another file with it, so it is never the base a game is moved to.
+  And never if it was a Loadout, which the player built by hand, base and
+  all (how one is known is below, with the one-time pass).
+- **Anything onto the shareware episode**, which is never a map set's base
+  (above).
+- **Anything onto another Freedoom.** A Freedoom the player imported
+  themselves, of the release the app came with or of any other, is not the
+  game a map set was made for, so no game is moved onto one (issue #587's
+  review). It is known by the `FREEDOOM` lump every release carries, and a
+  second row with the hash of the app's own file is the same file. Import's
+  first pairing is unchanged: a new map set still prefers a Freedoom the
+  player imported over the app's.
 - A game on an imported base, a game of the other family, and a base game.
   A second IWAD of the player's own does not take games from the first.
 
 A switch is saved and announced together, or it does not happen: if it
 cannot be saved, every game is put back as it was and the import stands.
+
+A sentence names three games and counts the rest ("SIGIL, SIGIL II, NEIS and
+12 more now use The Ultimate DOOM instead of Freedoom Phase 1. You can
+change them on their pages."), and the sentences about games that stayed
+come before the ones about games that moved, so that no number of moved
+games takes the one that asks something of the player past what the banner's
+time lets anyone read. Which games moved is on the Files screen, where each
+base lists the games that use it, and on each game's page.
+
+The second moment is once, at the first launch of a build that has it, on an
+install an earlier build has run on (issue #587). A library that earlier
+build left with a map set on the app's Freedoom beside the player's own IWAD
+has no import coming, so the switch would never reach it. One pass
+(`LibraryService.switchExistingMapSetsOffFreedoom`) puts every game through
+the same switch, by the same code and under every rule above. Then it is
+done for good: a game it left where it was (it had saves, say) is not looked
+at again at a later launch, only by a later import. A new install is marked
+done at its first launch and never passed over.
+
+"The app's Freedoom" is, since issue #505, not a bundled row: no build
+bundles one. It is a row holding the bytes of the release the app offers
+(`LibraryService.isFreedoom`), which is what the player who got #562's copy
+has and what the player who tapped Get has, and also what the player who
+skipped #562's release has, as rows whose files are gone. The pass treats
+all three alike. For the last, a game it moves to the player's IWAD stops
+waiting on the download. Any other Freedoom (another release, known by its
+`FREEDOOM` lump) is the player's own file and is never the base a game is
+moved to.
+
+No game from an earlier build has a record of who chose its base. The pass
+moves such a game only if both of these hold:
+
+- **The app paired it.** A game that was a Loadout (1.0, 1.1) was built by
+  hand, base and all, and 1.2 or 1.3 migrated it to a game; a base the
+  player chose is never changed, so it stays. Nothing on the row says it was
+  a Loadout. Its date does: the migration kept each Loadout's own
+  `createdAt`, no Loadout could be made after the migration ran, and every
+  base game on the install was made by that migration or later (by the
+  seeder, on an install that began with 1.2 or later). So a game made before
+  the install's oldest base game was a Loadout
+  (`LibraryService.pairingBeganOnThisInstall`). The import switch leaves
+  such a game alone too, by the same test in the code the two share.
+- **Freedoom was the family's only base when it was paired**, as an import
+  reads it. With no arriving IWAD to mark that moment, the pass asks the
+  dates: the game was made before the first of the player's own IWADs of
+  its family was imported (`WADFile.importDate`, counting an IWAD whose file
+  has gone missing). A game made after that was paired with their IWAD by
+  import, so on Freedoom it was put there by hand, and it stays.
+
+What the dates cannot show:
+
+- A base the player chose that the pass moves (unless the game has saves;
+  the notice names it): a game from before the IWAD whose base was changed
+  to the IWAD and back to Freedoom on an earlier build; a Duplicate, made
+  before the IWAD, of a game that was a Loadout; a game made while the
+  player had an IWAD whose row they later deleted, before importing one
+  again; and any game on a device whose clock was wrong when the game was
+  made or the IWAD imported.
+- A game the app paired that stays: one made after the IWAD on a day the
+  IWAD's file was missing, or as a plain Duplicate of an older game; and
+  every game in a family whose only IWAD of the player's is the shareware
+  episode, a Freedoom, or a row with no file at this launch. A full IWAD
+  imported later does not move those either: import then finds an IWAD of
+  theirs already there.
+
+The notice of this pass is owed to the player until it has been shown. The
+pass changes a library unasked, once, and the notice is the only account of
+it, so what each step of the pass did is written down as it is saved and
+kept across launches until the notice has been up for its whole time or
+been tapped away. It goes up when it can be seen (the app in the foreground,
+no game running over the shelf), is taken down unseen if either changes, and
+comes back. No other notice replaces it: an import's notice waits and is
+shown after it.
+
+The pass is not on the launch path. It runs after the first frame, reads the
+one WAD file it needs (the shareware test) off the main thread, and on every
+later launch reads a flag and returns.
 
 ### 4.2 Naming
 
@@ -301,6 +413,10 @@ seeder: every non-bundled map set no game loads gets a paired game once, so
 files imported before pairing existed become tiles. The launch order is now
 `migrateToGames` → `seedBundledContentIfNeeded` → `adoptOrphanMapSets`.
 
+A third flagged step runs once after launch, not in that order and not
+before the first frame: the pass that takes an existing library's map sets
+off the app's Freedoom (§4.1, issue #587).
+
 ## 6. Testing
 
 Hermetic unit tests, all under `WaddleTests`:
@@ -308,7 +424,8 @@ Hermetic unit tests, all under `WaddleTests`:
 - **Roles**: IWAD → base; PWAD+maps → map set; PWAD−maps and DEH → add-on.
 - **Pairing**: family match; imported-over-bundled; most-recent among
   several; unknown family and no installed base → unpaired; revisited on a
-  later import only for a game the app put on Freedoom (§4.1).
+  later import only for a game the app put on Freedoom (§4.1), and once
+  for a library an earlier build left that way (`ExistingLibrarySwitchTests`).
 - **Migration**: one Game per IWAD row with the old id; `hasMaps` filled
   from present files; missing files tolerated; flag makes it run once;
   no-op on fresh store.
@@ -332,7 +449,7 @@ see `docs/learnings/ui-tests-pin-user-facing-strings.md`.
 ## 7. Out of scope
 
 - Automatic re-pairing when a better base is imported, other than off the
-  app's Freedoom (§4.1).
+  app's Freedoom, at import or in the one pass after updating (§4.1).
 - Guessing which family a map-less add-on belongs to.
 - Any change inside the engine session.
 - Per-game control *feel* (still deferred from the 2026-07-23 spec).

@@ -22,9 +22,9 @@ final class ImportNoticeBannerTests: XCTestCase {
     /// and left another for its saves (issue #575), 201 characters. Until
     /// then the longest was an adoption of two add-ons with one failure, 113.
     /// There is no longest: these sentences grow with the games they name.
-    private static let longest = "Added DOOM · SIGIL II now uses The Ultimate DOOM instead of Freedoom Phase 1. "
-        + "You can change it on its page. · SIGIL has saves, so it still uses Freedoom Phase 1. "
-        + "You can change its base on its page."
+    private static let longest = "Added DOOM · SIGIL has saves, so it still uses Freedoom Phase 1. "
+        + "You can change its base on its page. · SIGIL II now uses The Ultimate DOOM instead of "
+        + "Freedoom Phase 1. You can change it on its page."
     private static let oneLine = "Imported Sunlust"
 
     /// The width the overlay offers the banner: the window less the margin
