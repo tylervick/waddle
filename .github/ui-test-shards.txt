@@ -54,6 +54,7 @@
 1 PlayTabTests
 
 2 QuitGameTests
+2 SaveSurfaceNumberTests
 2 ScreenshotCaptureTests
 2 SessionStartStateTests
 2 SetupScreenOverlapTests
