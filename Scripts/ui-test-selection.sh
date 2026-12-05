@@ -45,8 +45,8 @@
 #     for an enumerated test: an `extension PlayTabTests` file selects its own
 #     tests, which puts PlayTabTests in the phone's run.
 #   - A file USES another when its object refers to a symbol the other defines
-#     (a non-weak external definition; weak ones are per-file copies of library
-#     code) or sends a selector the other adds in a category (the helpers in
+#     (an external definition nm does not mark weak; weak ones are per-file
+#     copies of library code) or sends a selector the other adds in a category (the helpers in
 #     `extension XCTestCase` / `extension XCUIApplication` are @objc, and
 #     calls to them are objc_msgSend$<selector>, not symbol references).
 #     Debug builds inline nothing across files, so these are every use the
@@ -54,14 +54,32 @@
 #     and everything that uses it, transitively: a change to
 #     XCTestCase+UIHelpers.swift selects nearly every class.
 #
-# Changes that are not a Swift file of the target:
-#   - deleted: nothing (what used it had to change to build, and is selected);
-#   - a Markdown file: nothing (Fixtures/README.md documents, nothing loads it);
-#   - any other file, a fixture: the Swift files whose text names it (its file
-#     name or its name without the extension), as uses. If no Swift file names
-#     it, or a changed Swift file is not in the build, EVERY test is selected.
-#     Failing closed costs a full leg in one job; failing open is the gap this
-#     script exists to close.
+# THE RULE: a change the script cannot map to classes WIDENS the selection,
+# to every test when nothing narrower is sound; it never narrows it. Failing
+# closed costs a full leg in one job; failing open is the gap this script
+# exists to close (two ways it did, found in PR #618's review, are cases 3b
+# and 5b/5c of its suite). So:
+#   - a Swift file of the build (added, modified, renamed to, copied to):
+#     itself and everything that uses it, as above;
+#   - a Swift file that is not in the build, or a DELETED Swift file: every
+#     test. A deletion leaves no edge to follow, and its callers can still
+#     build by binding to another overload or a protocol's default;
+#   - any other file, a fixture, added, modified or deleted: the Swift files
+#     whose text names it (its file name or its name without the extension),
+#     as uses; if none does, every test. Fixtures are read at run time
+#     (Bundle(for:).url(forResource:)), and the project takes the whole
+#     folder, so deleting one still builds and fails its readers. A renamed
+#     fixture is a change to its new name and a deletion of its old one;
+#   - a Markdown file: nothing, the one stated exception. Fixtures/README.md
+#     documents the fixtures and no test loads a .md file;
+#   - a line of the change list it cannot read (an unknown status), or a path
+#     git quoted (it quotes names with unusual characters): every test.
+#
+# Modified Swift files keep one gap this cannot see: a declaration REMOVED
+# from a changed file whose callers, in unchanged files, now build against
+# another overload or default. The new build has no edge from them to the
+# changed file. Deleting the whole file selects everything; editing one
+# declaration out does not.
 #
 # Known gaps, none used by WaddleUITests today: a call resolved at run time from
 # a string (NSClassFromString, a selector built from text), and @_transparent
@@ -145,28 +163,37 @@ for src, obj in objects.items():
         die("%s is in the map but not built (%s)" % (src, obj))
     d, u, sent, local = set(), set(), set(), []
     for line in run(["xcrun", "nm", "-m", obj]).splitlines():
-        sym = line.rsplit(" ", 1)[-1]
-        if "(undefined)" in line:
+        # `nm -m`: [address] (segment,section) attributes... name, the name
+        # last. Decide from the attribute FIELDS, never from text that may be
+        # part of the name: a helper called tweakLaunchArguments contains
+        # "weak", and a substring test on the whole line dropped it as an edge.
+        fields = line.split()
+        if len(fields) < 2:
+            continue
+        sym, attrs = fields[-1], fields[:-1]
+        where = next((a for a in attrs if a.startswith("(")), "")
+        if where == "(undefined)":
             u.add(sym)
             if sym.startswith("_objc_msgSend$"):
                 sent.add(sym[len("_objc_msgSend$"):])
             continue
         local.append(sym)
-        if " external " in line and "non-external" not in line and "weak" not in line:
+        if "external" in attrs and "weak" not in attrs:
             d.add(sym)
     # Selectors the object names (sends through a selector reference, or defines).
     out = run(["xcrun", "otool", "-v", "-s", "__TEXT", "__objc_methname", obj])
-    for line in out.splitlines()[2:]:
+    for line in out.splitlines():
         m = re.match(r"^[0-9a-f]+\s+(\S+)$", line)
         if m:
             sent.add(m.group(1))
     # Selectors the object adds to another class in a category.
     cats, in_cat = set(), False
     for line in run(["xcrun", "otool", "-oV", obj]).splitlines():
-        if line.startswith("Contents of "):
-            in_cat = "__objc_catlist" in line
+        header = re.match(r"^Contents of \(([^,]*),([^)]*)\) section", line)
+        if header:
+            in_cat = header.group(2) == "__objc_catlist"
         elif in_cat:
-            m = re.match(r"^\s+name\s+0x[0-9a-f]+\s+L_selector_data\((.*)\)\s", line + " ")
+            m = re.match(r"^\s+name\s+0x[0-9a-f]+\s+L_selector_data\(([^)]*)\)(\s|$)", line)
             if m:
                 cats.add(m.group(1))
     defined[src], undefined[src], sent_sels[src], category_sels[src] = d, u, sent, cats
@@ -197,16 +224,59 @@ def rel(p):
 
 swift_sources = sorted(objects)
 seeds, select_all, notes = {}, [], []
+
+def readers(path):
+    """The Swift files whose text names a non-Swift file, by name or stem."""
+    name = os.path.basename(path)
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    named = []
+    for s in swift_sources:
+        with open(s, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+        if name in text or stem in text:
+            named.append(s)
+    return named
+
+def non_swift(path, how):
+    if path.endswith(".md"):
+        notes.append("%s: Markdown (%s), selects nothing" % (path, how))
+        return
+    named = readers(path)
+    if not named:
+        select_all.append("no Swift file of WaddleUITests names %s (%s)" % (path, how))
+        return
+    for s in named:
+        seeds.setdefault(s, path)
+    notes.append("%s (%s): named by %s" % (path, how, ", ".join(rel(s) for s in named)))
+
+HOW = {"A": "added", "M": "modified", "T": "type changed", "R": "renamed", "C": "copied"}
 with open(changes_path) as f:
     for line in f:
         line = line.rstrip("\n")
         if not line.strip():
             continue
+        # `git diff --name-status`: STATUS<TAB>path, or for a rename or copy
+        # STATUS<TAB>old<TAB>new. Anything else is a line this cannot read.
         fields = line.split("\t")
-        status, path = fields[0], fields[-1]
-        if status.startswith("D"):
-            notes.append("%s: deleted, selects nothing" % path)
+        kind = fields[0][:1]
+        if kind in ("R", "C") and len(fields) == 3:
+            old, path = fields[1], fields[2]
+        elif kind in ("A", "M", "T", "D") and len(fields) == 2:
+            old, path = None, fields[1]
+        else:
+            select_all.append("cannot read the change line %r" % line)
             continue
+        if any(p.startswith('"') for p in (old, path) if p):
+            select_all.append("%s is a path git quoted, which this does not map" % path)
+            continue
+        if kind == "D":
+            if path.endswith(".swift"):
+                select_all.append("%s is deleted: its callers can rebind to another overload and leave no edge" % path)
+            else:
+                non_swift(path, "deleted")
+            continue
+        if kind == "R" and not old.endswith(".swift"):
+            non_swift(old, "renamed away")
         full = os.path.realpath(os.path.join(source_root, path))
         if path.endswith(".swift"):
             if full in objects:
@@ -214,23 +284,7 @@ with open(changes_path) as f:
             else:
                 select_all.append("%s is not a Swift file of the built WaddleUITests" % path)
             continue
-        if path.endswith(".md"):
-            notes.append("%s: Markdown, selects nothing" % path)
-            continue
-        name = os.path.basename(path)
-        stem = name.rsplit(".", 1)[0] if "." in name else name
-        named = []
-        for s in swift_sources:
-            with open(s, encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
-            if name in text or stem in text:
-                named.append(s)
-        if not named:
-            select_all.append("no Swift file of WaddleUITests names %s" % path)
-        for s in named:
-            seeds.setdefault(s, path)
-        if named:
-            notes.append("%s: named by %s" % (path, ", ".join(rel(s) for s in named)))
+        non_swift(path, HOW[kind])
 
 selected = set()
 if select_all:
@@ -283,10 +337,11 @@ if "testNodes" not in doc:
 skipped = set()
 def walk(n):
     if n.get("nodeType") == "Test Case" and n.get("result") == "Skipped":
-        url = n.get("nodeIdentifierURL") or ""
-        parts = url.split("/WaddleUITests/", 1)
-        if len(parts) == 2:
-            skipped.add(parts[1].removesuffix("()"))
+        # test://com.apple.xcode/<project>/<bundle>/<class>/<method>: read
+        # the bundle, class and method fields, not a substring of the URL.
+        parts = (n.get("nodeIdentifierURL") or "").split("/")
+        if len(parts) >= 3 and parts[-3] == "WaddleUITests":
+            skipped.add(parts[-2] + "/" + parts[-1].removesuffix("()"))
     for c in n.get("children") or []:
         walk(c)
 for n in doc["testNodes"]:

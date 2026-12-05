@@ -34,6 +34,10 @@ mkdir -p "$UIT/Fixtures" "$OBJ"
 #   Middle/Deep the helper chain
 #   Base/Delta  DeltaTests subclasses BaseTests and inherits its one test,
 #               which the build defines only as BaseTests.testInherited
+#   Tweak       TweakTests calls tweakLaunchArguments() in Helpers.swift: a
+#               helper whose mangled name contains "weak", which a parser
+#               reading nm's text instead of its fields took for a weak
+#               definition (PR #618's review)
 cat > "$UIT/Alpha.swift" <<'EOF'
 import Foundation
 class AlphaTests: NSObject {
@@ -61,6 +65,7 @@ EOF
 cat > "$UIT/Helpers.swift" <<'EOF'
 import Foundation
 func helperA() {}
+func tweakLaunchArguments() {}
 extension NSObject {
     @objc func sharedTap() {}
 }
@@ -79,6 +84,12 @@ class BaseTests: NSObject {
 EOF
 cat > "$UIT/Delta.swift" <<'EOF'
 class DeltaTests: BaseTests {}
+EOF
+cat > "$UIT/Tweak.swift" <<'EOF'
+import Foundation
+class TweakTests: NSObject {
+    @objc func testTweak() { tweakLaunchArguments() }
+}
 EOF
 : > "$UIT/Fixtures/blob.dat"
 : > "$UIT/Fixtures/orphan.bin"
@@ -103,7 +114,8 @@ cat > "$TMP/enum.json" <<'EOF'
   {"identifier": "WaddleUITests/BaseTests/testInherited"},
   {"identifier": "WaddleUITests/BetaTests/testSelector"},
   {"identifier": "WaddleUITests/DeltaTests/testInherited"},
-  {"identifier": "WaddleUITests/GammaTests/testDeep()"}
+  {"identifier": "WaddleUITests/GammaTests/testDeep()"},
+  {"identifier": "WaddleUITests/TweakTests/testTweak"}
 ]}]}
 EOF
 
@@ -123,7 +135,8 @@ B="-only-testing:WaddleUITests/BetaTests"
 G="-only-testing:WaddleUITests/GammaTests"
 BASE="-only-testing:WaddleUITests/BaseTests"
 D="-only-testing:WaddleUITests/DeltaTests"
-ALL="$A $BASE $B $D $G "
+T="-only-testing:WaddleUITests/TweakTests"
+ALL="$A $BASE $B $D $G $T "
 
 # 1. A class's own file selects every test of the class, including one an
 #    extension file adds: its setUp and stored state live in that file.
@@ -152,8 +165,15 @@ pass "2: an extension file selects its class, and its own tests"
 # 3. A helper selects every class that uses it, by symbol (Alpha) and by an
 #    @objc category selector (Beta). Drop either kind of edge and this fails.
 select_for "M	App/UITests/Helpers.swift"
-[ "$OUT" = "$A $B " ] || fail "3: selected '$OUT'"
+[ "$OUT" = "$A $B $T " ] || fail "3: selected '$OUT'"
 pass "3: a helper selects the classes calling it by symbol and by selector"
+
+# 3b. A helper whose name contains "weak" (tweakLaunchArguments) is a strong
+#     definition like any other. Reading "weak" anywhere on nm's line, name
+#     included, dropped it as an edge and left TweakTests out, silently.
+select_for "M	App/UITests/Helpers.swift"
+case "$OUT" in *"$T "*) ;; *) fail "3b: TweakTests not selected: '$OUT'" ;; esac
+pass "3b: a helper named with 'weak' is still an edge"
 
 # 4. Through another helper: Deep is used only by Middle, which Gamma uses.
 select_for "M	App/UITests/Deep.swift"
@@ -161,12 +181,44 @@ select_for "M	App/UITests/Deep.swift"
 [ "$TESTS" = "GammaTests/testDeep " ] || fail "4: tests '$TESTS' (enumerated with '()', must match without)"
 pass "4: a helper's users are followed transitively"
 
-# 5. A deleted file and a Markdown file select nothing, and exit 0: the run
-#    is then the smoke subset alone.
-select_for "D	App/UITests/Gone.swift" "M	App/UITests/Fixtures/README.md"
+# 5. A Markdown file no Swift file names selects nothing, and exits 0: the
+#    run is then the smoke subset alone. Nothing loads a document no test
+#    names.
+select_for "M	App/UITests/Fixtures/README.md"
 [ "$STATUS" -eq 0 ] || fail "5: exit $STATUS"
 [ -z "$OUT" ] && [ -z "$TESTS" ] || fail "5: selected '$OUT' / '$TESTS'"
-pass "5: a deletion or a Markdown file selects nothing"
+pass "5: an unnamed Markdown file selects nothing"
+
+# 5b. A deleted fixture still builds (the project takes the whole folder),
+#     and the tests that read it at run time fail. The Swift text that still
+#     names it selects them; a deleted fixture nothing names selects all.
+select_for "D	App/UITests/Fixtures/blob.dat"
+[ "$OUT" = "$G " ] || fail "5b: a deleted named fixture selected '$OUT'"
+select_for "D	App/UITests/Fixtures/gone.bin"
+[ "$OUT" = "$ALL" ] || fail "5b: a deleted unnamed fixture selected '$OUT'"
+pass "5b: a deleted fixture selects its readers, or everything"
+
+# 5c. A deleted Swift file selects everything: its callers can rebind to
+#     another overload and still build, with no edge left to follow.
+select_for "D	App/UITests/Gone.swift"
+[ "$STATUS" -eq 0 ] && [ "$OUT" = "$ALL" ] || fail "5c: exit $STATUS, selected '$OUT'"
+grep -q "every test: App/UITests/Gone.swift" "$TMP/err" || fail "5c: no reason given"
+pass "5c: a deleted Swift file selects everything"
+
+# 5d. Widen, never narrow: a path the script cannot map (a status it does
+#     not know, a path git quoted) selects everything, alongside a change it
+#     can map.
+select_for "M	App/UITests/Alpha.swift" "X	App/UITests/Odd.swift"
+[ "$OUT" = "$ALL" ] || fail "5d: an unknown status selected '$OUT'"
+select_for "M	\"App/UITests/Caf\\303\\251Tests.swift\""
+[ "$OUT" = "$ALL" ] || fail "5d: a quoted path selected '$OUT'"
+pass "5d: a change the script cannot map widens the selection to everything"
+
+# 5e. A fixture renamed away is a deletion of its old name: the files that
+#     still name the old one fail at run time, so they are selected.
+select_for "R100	App/UITests/Fixtures/blob.dat	App/UITests/Fixtures/notes.md"
+[ "$OUT" = "$G " ] || fail "5e: selected '$OUT'"
+pass "5e: a renamed fixture selects the readers of its old name"
 
 # 6. A rename selects by its new path.
 select_for "R087	App/UITests/Old.swift	App/UITests/Beta.swift"

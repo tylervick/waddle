@@ -37,13 +37,35 @@ everything. Two things in it were not obvious:
   (the one defining its nominal type descriptor) selects all of the class,
   including tests it inherits and tests in other files: its `setUp` is there.
 
+Two more, from the pull request's review, both fail-open misses that today's
+tree did not hit:
+
+- **Read `nm`'s fields, not its line.** The first version dropped weak
+  definitions with `"weak" not in line`, which also dropped any helper whose
+  name contains "weak" (`tweakLaunchArguments`), so its callers were never
+  selected and the log said nothing. The suite's case 3b is the probe.
+- **A deletion maps to nothing, so it must select everything it could
+  affect.** A deleted fixture still builds (the project takes the whole
+  folder) and fails the tests that read it at run time; a deleted Swift helper
+  can leave its callers building against another overload. The script now
+  selects the readers of a deleted fixture, and every test for a deleted Swift
+  file. Its header states the rule: a change it cannot map widens the
+  selection, never narrows it.
+
+What it does not cover: the selection starts from files under `App/UITests`.
+A change to an app-side test seam under `App/Sources` (the
+`WADDLE_TEST_FREEDOOM_DIR` import, say), to the `WaddleUITests` target in
+`App/project.yml`, or to the Freedoom IWADs the test bundle copies from
+`App/Resources/GameData` still runs the smoke subset alone. A green pull
+request says nothing about the other classes for those.
+
 What it costs, measured from `main`'s full run of 2026-12-05 (jobs
 145621514957 and 145621515163): a one-class change adds that class (2.2 min for
 `BackgroundSuspendTests`, 7.8 for `SaveSurfaceNumberTests`) plus about a minute
 of enumeration. A change to an `extension PlayTabTests` panel test adds the
 iPad's settle (4.5 to 17.7 min) and its skipped tests (about 8 min for all
 nine). A change to `XCTestCase+UIHelpers.swift` selects the whole suite in the
-one job, about 88 minutes of phone tests, which is why that job's timeout is
-180.
+one job, about 88 minutes of phone tests, which is why a selecting job's
+ceiling is 180; its test steps get budgets from the size of the selection.
 
 **Provenance:** issue #617, 2026-12-05.
