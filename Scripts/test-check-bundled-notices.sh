@@ -112,7 +112,7 @@ EOF
     printf '\377\376\375Copyright\0\377 1999 (c)\n' > "$t/Vendor/src/foo/data.bin"
 
     local w="$t/Vendor/build/woof-iphoneos"
-    : > "$w/build.ninja"
+    printf 'build src/CMakeFiles/woof.dir/x.c.o: C_COMPILER__woof_Release /src/x.c\n  DEFINES = -DRANGECHECK -DWOOF_IOS\n  FLAGS = -O2\n\n' > "$w/build.ninja"
     : > "$w/src/libwoof.a"
     printf 'src/libwoof.a: C_STATIC_LIBRARY_LINKER__woof_Release\nlibwoof.a: phony\nsrc/libsetup.a: C_STATIC_LIBRARY_LINKER__setup_Release\n' > "$w/targets.txt"
     printf 'src/CMakeFiles/woof.dir/x.c.o\n' > "$w/inputs-libwoof.a.txt"
@@ -350,6 +350,48 @@ printf '\nFiles: `base/all-all/plain*`  \nLicense: [WTFPL](http://www.wtfpl.net/
 if out="$(check "$TMP/c16" 2>&1)"; then fail "passed with an unmapped Legalese licence"; fi
 echo "$out" | grep -q 'Legalese names licence "WTFPL", which this check does not map' || fail "wrong message: $out"
 pass "an unmapped licence in Woof's README fails"
+
+# 18. Code a Waddle patch compiles out stays out of the verdict: upstream's
+#     branch under `#else` of `#ifdef WOOF_IOS` (and inside `#ifndef
+#     WOOF_IOS`) is not read in Engine/woof/src -- the M_strcasestr shape.
+#     Drop the guard and the snippet counts again.
+make_tree "$TMP/c18"
+cat >> "$TMP/c18/Engine/woof/src/x.c" <<'EOF'
+#ifdef WOOF_IOS
+int replacement(void) { return 0; }
+#else
+// Source - https://stackoverflow.com/questions/1/x
+// Retrieved 2026-01-03, License - CC BY-SA 3.0
+int upstream(void) { return 1; }
+#endif
+#ifndef WOOF_IOS
+// Copyright (c) 2001 Somebody Unknown
+#endif
+EOF
+out="$(check "$TMP/c18" 2>&1)" || fail "compiled-out upstream code was read: $out"
+sed -i '' 's/^#ifdef WOOF_IOS$/#ifdef SOMETHING_ELSE/' "$TMP/c18/Engine/woof/src/x.c"
+if out="$(check "$TMP/c18" 2>&1)"; then fail "an unguarded CC BY-SA snippet passed"; fi
+echo "$out" | grep -q 'x.c carries cc-by-sa' || fail "the snippet was not read once unguarded: $out"
+echo "$out" | grep -q 'x.c carries stackoverflow' || fail "the Stack Overflow link was not read once unguarded: $out"
+pass "WOOF_IOS-guarded upstream code is not read; unguarded, it fails"
+
+# 19. Discounting WOOF_IOS branches is only sound if the woof target is
+#     compiled with WOOF_IOS: a build tree without it fails.
+make_tree "$TMP/c19"
+sed -i '' 's/ -DWOOF_IOS//' "$TMP/c19/Vendor/build/woof-iphoneos/build.ninja"
+if out="$(check "$TMP/c19" 2>&1)"; then fail "passed with a woof build lacking -DWOOF_IOS"; fi
+echo "$out" | grep -q 'the woof target is not compiled with -DWOOF_IOS (src/CMakeFiles/woof.dir/x.c.o' || fail "wrong message: $out"
+pass "a woof build without -DWOOF_IOS fails"
+
+# 20. A Stack Overflow link must be accounted for by its row: code taken
+#     (a section) or only a reference (none:stackoverflow with a reason).
+make_tree "$TMP/c20"
+printf '/* Copyright (c) 2020 Foo Authors */\n/* See https://stackoverflow.com/a/12345 for why. */\n' > "$TMP/c20/Vendor/src/foo/foo.c"
+if out="$(check "$TMP/c20" 2>&1)"; then fail "passed with an unacknowledged Stack Overflow link"; fi
+echo "$out" | grep -q 'foo.c carries stackoverflow' || fail "wrong message: $out"
+echo "path${TAB}Vendor/src/foo/foo.c${TAB}file:FOO-MIT,none:stackoverflow${TAB}a link for background only" >> "$TMP/c20/Scripts/bundled-notices.tsv"
+out="$(check "$TMP/c20" 2>&1)" || fail "none:stackoverflow with a reason should pass: $out"
+pass "a Stack Overflow link fails until its row says what was taken"
 
 # 17. LIVE: the real manifest against the real notices file, the real
 #     licence files and the real woof.pk3 assets, without a build tree.

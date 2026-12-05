@@ -74,7 +74,7 @@ BUILD_ROOT="$TREE/Vendor/build"
 ENGINE_SCRIPT="$TREE/Scripts/build-engine.sh"
 PK3="$TREE/App/Resources/woof.pk3"
 WOOF_README="$TREE/Engine/woof/README.md"
-FAMILIES=" gpl lgpl mit bsd zlib apache libpng notice pd cc0 cc-by cc-by-sa "
+FAMILIES=" gpl lgpl mit bsd zlib apache libpng notice pd cc0 cc-by cc-by-sa stackoverflow "
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -237,7 +237,22 @@ else
                     fi ;;
             esac
         done < <(grep -E '^[^:]+\.a: ' "$WORK/targets" | grep -v ': phony$' | cut -d: -f1)
-        case "$name" in woof-*) woof_seen=1 ;; esac
+        case "$name" in
+            woof-*)
+                woof_seen=1
+                # Step 3 reads Engine/woof/src with WOOF_IOS defined, which
+                # is only sound if every object of the woof target is
+                # compiled with it. Refuse otherwise.
+                awk '
+                    /^build src\/CMakeFiles\/woof\.dir\/[^:]*\.o:/ { cur = $2; n++; next }
+                    cur != "" && /^  DEFINES = / { if ($0 !~ /-DWOOF_IOS( |$)/) print cur; cur = ""; next }
+                    /^$/ { cur = "" }
+                    END { if (n == 0) print "NO-OBJECTS" }
+                ' "$t/build.ninja" > "$WORK/no-ios"
+                if [ -s "$WORK/no-ios" ]; then
+                    err "$name: the woof target is not compiled with -DWOOF_IOS ($(head -1 "$WORK/no-ios")), so WOOF_IOS-guarded code cannot be discounted"
+                fi ;;
+        esac
         while IFS= read -r lib; do
             lib_count=$((lib_count + 1))
             if ! ninja -C "$t" -t inputs "$lib" > "$WORK/inputs" 2> "$WORK/ninja.err"; then
@@ -335,8 +350,36 @@ shopt -u nocasematch
 # (woof.pk3's lumps, the HRTF data set), and awk in a UTF-8 locale aborts on
 # them. A copyright line ending in "by" is joined to the next, which is where
 # Woof puts the names ("Copyright (C) 1999 by" / "id Software, Chi Hoang...").
+#
+# Files of the woof target (Engine/woof/src) are read as the compiler sees
+# them with WOOF_IOS defined, which step "What ships" confirmed: the #else of
+# an `#ifdef WOOF_IOS`, and an `#ifndef WOOF_IOS` branch, are not compiled
+# and are not read. That is how upstream code a Waddle patch replaces -- the
+# CC BY-SA 3.0 M_strcasestr in m_misc.c -- stays out of the verdict while
+# it stays in the file for re-vendoring; drop the guard and it counts again.
+# Any other #if is read in full.
 if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copyright="$WORK/copyright-lines" -v marks="$WORK/marks" '
     function mark(fam) { print FILENAME "\t" fam > marks }
+    function iosguard(l) {
+        if (l ~ /^[ \t]*#[ \t]*ifdef[ \t]+WOOF_IOS([ \t\/]|$)/ || l ~ /^[ \t]*#[ \t]*if[ \t]+defined[ \t]*\([ \t]*WOOF_IOS[ \t]*\)[ \t]*(\/[\/*].*)?$/) return "ios"
+        if (l ~ /^[ \t]*#[ \t]*ifndef[ \t]+WOOF_IOS([ \t\/]|$)/ || l ~ /^[ \t]*#[ \t]*if[ \t]+![ \t]*defined[ \t]*\([ \t]*WOOF_IOS[ \t]*\)[ \t]*(\/[\/*].*)?$/) return "notios"
+        return "other"
+    }
+    function compiled_out(   i) {
+        for (i = 1; i <= depth; i++)
+            if ((kind[i] == "ios" && inelse[i]) || (kind[i] == "notios" && !inelse[i])) return 1
+        return 0
+    }
+    FNR == 1 { depth = 0; guarded = (index(FILENAME, "Engine/woof/src/") == 1) }
+    guarded && /^[ \t]*#[ \t]*(if|ifdef|ifndef)([ \t(!]|$)/ { depth++; kind[depth] = iosguard($0); inelse[depth] = 0; next }
+    guarded && /^[ \t]*#[ \t]*elif/ {
+        if (depth && kind[depth] == "ios") inelse[depth] = 1
+        else if (depth && kind[depth] == "notios") kind[depth] = "other"
+        next
+    }
+    guarded && /^[ \t]*#[ \t]*else/ { if (depth && kind[depth] != "other") inelse[depth] = !inelse[depth]; next }
+    guarded && /^[ \t]*#[ \t]*endif/ { if (depth) depth--; next }
+    guarded && compiled_out() { next }
     FNR == 1 && held != "" { print prev "\t" held > copyright; held = "" }
     held != "" { print FILENAME "\t" held " " $0 > copyright; held = ""; next }
     /[Cc]opyright|COPYRIGHT/ && /(19|20)[0-9][0-9]|\([Cc]\)|©/ {
@@ -366,6 +409,11 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     /creativecommons\.org\/publicdomain\/zero|CC0[- ](1|[Ll]icen)/ { mark("cc0") }
     /creativecommons\.org\/licenses\/by-sa|CC BY-SA|CC-BY-SA/ { mark("cc-by-sa") }
     /creativecommons\.org\/licenses\/by\/|CC BY [0-9]|CC-BY-[0-9]/ { mark("cc-by") }
+    # A link to a Stack Overflow or Stack Exchange question or answer: posts
+    # there are CC BY-SA, whatever the file around them says. Its row must
+    # say what was taken -- a section if code was, none:stackoverflow with
+    # the reason if it is only a reference.
+    /(stackoverflow|stackexchange|superuser|serverfault|askubuntu)\.com\/(a|q|questions|answers)\// { mark("stackoverflow") }
     END { if (held != "") print prev "\t" held > copyright }
 ') 2> "$WORK/scan.err"; then
     err "could not scan the shipped files: $(head -1 "$WORK/scan.err")"

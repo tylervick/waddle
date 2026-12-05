@@ -46,8 +46,7 @@ component's licence file at the version Waddle builds:
   with libpng-derived code under the PNG Reference Library License 2); PFFFT
   (FFTPACK licence); base64 from wpa_supplicant (BSD-3-Clause); the DECORATE
   parser (BSD-3-Clause); gyro and flick stick, nano_bsp and Project Nayuki's
-  sRGB transform (MIT); M_strcasestr, a Stack Overflow answer by chux
-  (CC BY-SA 3.0); and Nuked OPL3 (LGPL-2.1-or-later). Nuked OPL3 is
+  sRGB transform (MIT); and Nuked OPL3 (LGPL-2.1-or-later). Nuked OPL3 is
   statically linked and conveyed as part of this GPL-3.0 application per
   LGPL §3, which permits conversion to GPL version 2 "or any later version",
   with complete source available at the repository above.
@@ -58,8 +57,9 @@ component's licence file at the version Waddle builds:
   CC BY 3.0; and the Hauge 8x18 console font by Zokum (CC BY-SA 4.0),
   converted to a C array without altering its glyphs. Freedoom's plasma
   sprites are covered by FREEDOOM-BSD.txt.
-- In SDL 3: yuv2rgb (BSD-3-Clause), fdlibm (Sun Microsystems) and the Khronos
-  Vulkan headers (Apache-2.0).
+- In SDL 3: yuv2rgb (BSD-3-Clause), fdlibm (Sun Microsystems), the Khronos
+  Vulkan headers (Apache-2.0), and float_to_half, a Stack Overflow answer by
+  njuffa (CC BY-SA 4.0).
 - In OpenAL Soft: PFFFT (FFTPACK licence); bs2b, ghc::filesystem and
   Microsoft GSL (MIT); the compressor and vocal morpher effects and the
   ambisonic rotation adapted from Archontis Politis (BSD-3-Clause); the MIT

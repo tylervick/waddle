@@ -53,6 +53,20 @@ Fixing those turned up three more of the same kinds: a CC BY-SA 3.0 Stack
 Overflow answer in Woof's `src/m_misc.c` (`M_strcasestr`), Sun's G.711 code
 in SONiVOX's `pcm_aulaw.h`, and libspng's NEON holders.
 
+`M_strcasestr` could not simply be attributed: CC BY-SA 3.0 has no declared
+compatibility with GPL-3.0, where 4.0 has. A `WOOF_IOS` patch replaces it
+with the C library's `strcasestr_l(..., LC_C_LOCALE)` -- the C-locale form,
+because plain `strcasestr`, like upstream's `tolower()` loop, folds Latin-1
+bytes once `LC_CTYPE` is a Latin-1 locale (`Scripts/test-m-strcasestr.sh`
+shows upstream's doing so). Upstream's body stays under `#else` for
+re-vendoring, so the check reads Engine/woof/src as compiled with
+`WOOF_IOS`, after confirming every woof object is. Searching every shipped
+file for links to Stack Overflow found one more answer that is code, not a
+reference: SDL's `float_to_half`, which SDL calls public domain but which is
+njuffa's CC BY-SA 4.0 answer. 4.0 is GPLv3-compatible, so it is attributed
+rather than replaced; the check now makes every such link's row say which
+it is.
+
 So neither a reviewed list of directories nor a scan of file heads is
 enough. The check works per shipped file -- every file compiled into a
 shipped library, and every entry of woof.pk3 mapped back to

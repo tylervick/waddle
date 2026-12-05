@@ -175,6 +175,11 @@ jobs:
           # never built. The guard itself also runs in the unit-test legs,
           # against the real build tree (issue #614).
           Scripts/test-check-bundled-notices.sh
+          # Compiles Woof's real m_misc.c for this Mac, with and without
+          # WOOF_IOS, against stub SDL headers: pins the C-library
+          # M_strcasestr that replaces a CC BY-SA 3.0 Stack Overflow answer,
+          # and the string-replace callers that rely on it (PR #619).
+          Scripts/test-m-strcasestr.sh
           # Both hermetic: test-asc-jwt.sh generates its own throwaway EC key
           # and never reads the real App Store Connect key; test-whats-to-test.sh
           # stubs git, curl and the token minter and never reaches the network.

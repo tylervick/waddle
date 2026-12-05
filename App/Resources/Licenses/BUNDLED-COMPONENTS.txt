@@ -449,19 +449,6 @@ subject to the following conditions:
   Software.
 
 
-== M_strcasestr from Stack Overflow ==
-Woof!'s M_strcasestr, in Engine/woof/src/m_misc.c, is code from a Stack Overflow answer, licensed under the Creative Commons Attribution-ShareAlike 3.0 Unported licence (https://creativecommons.org/licenses/by-sa/3.0/). The rest of m_misc.c is Woof!'s GPL. As Woof!'s source states it:
-----------------------------------------
-Source - https://stackoverflow.com/questions/27303062/strstr-function-like-that-ignores-upper-or-lower-case
-Posted by chux, modified by community. See post 'Timeline' for change history
-Retrieved 2026-01-03, License - CC BY-SA 3.0
-
-Title: the answer by chux to "strstr function like that ignores upper or
-lower case". Author: chux, modified by the Stack Overflow community.
-Source: https://stackoverflow.com/questions/27303062/strstr-function-like-that-ignores-upper-or-lower-case
-Licence: CC BY-SA 3.0. Changes: none by Waddle; Woof!'s copy is as above.
-
-
 == DMXOPL ==
 DMXOPL, the OPL3 instrument bank Woof! uses for its "OPL3 Emulation: DMXOPL" music device (woof.pk3: all-all/dmxopl.op2), by Shannon Freeman (sneakernets). MIT. Woof!'s README credits it as "© 2017 Shannon Freeman"; the licence file in DMXOPL's repository leaves the holder blank. From https://github.com/sneakernets/DMXOPL, LICENSE at commit 26f475e6 on its DMXOPL3 branch:
 ----------------------------------------
@@ -562,6 +549,23 @@ Developed at SunPro, a Sun Microsystems, Inc. business.
 Permission to use, copy, modify, and distribute this
 software is freely granted, provided that this notice
 is preserved.
+
+
+== float_to_half from Stack Overflow ==
+SDL's float_to_half, in Vendor/src/SDL/src/video/SDL_blit_slow.c, is njuffa's float2half_rn from a Stack Overflow answer, licensed under the Creative Commons Attribution-ShareAlike 4.0 International licence (https://creativecommons.org/licenses/by-sa/4.0/). SDL's comment calls it public domain; the answer is CC BY-SA 4.0 by Stack Overflow's terms, and its author writes that it derives from code they earlier published under a BSD licence. The rest of the file is SDL's zlib. As SDL's source states it:
+----------------------------------------
+Convert from float to F16
+Public domain implementation from https://stackoverflow.com/questions/76799117/how-to-convert-a-float-to-a-half-type-and-the-other-way-around-in-c
+
+Title: float2half_rn, in njuffa's answer to "How to convert a float to a
+half type and the other way around in C".
+Author: njuffa (https://stackoverflow.com/users/780717/njuffa).
+Source: https://stackoverflow.com/a/76816560
+Licence: CC BY-SA 4.0. CC BY-SA 4.0 lists GPLv3 as a compatible licence,
+and Waddle is GPL-3.0.
+Changes: SDL renamed it float_to_half, reads the float's bits with
+SDL_memcpy instead of a helper, and shortened its comments. Waddle has made
+no further change.
 
 
 == Khronos Vulkan headers ==

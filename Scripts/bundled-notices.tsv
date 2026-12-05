@@ -8,7 +8,9 @@
 #
 #   cover   <cover>           <families>
 #     The licence families a cover provides, comma-separated, from: gpl lgpl
-#     mit bsd zlib apache libpng notice pd cc0 cc-by cc-by-sa. Every
+#     mit bsd zlib apache libpng notice pd cc0 cc-by cc-by-sa stackoverflow
+#     (a link to a Stack Overflow or Stack Exchange post: its row says
+#     whether code was taken from it). Every
 #     section: and file: cover a path row uses must be declared here.
 #
 #   path    <path>            <covers>    <note>
@@ -63,12 +65,12 @@ cover	section:DECORATE parser	bsd
 cover	section:Gyro and flick stick	mit
 cover	section:nano_bsp	mit
 cover	section:sRGB transform	mit
-cover	section:M_strcasestr from Stack Overflow	cc-by-sa
 cover	section:DMXOPL	mit
 cover	section:Woof! CC BY 3.0 artwork and sounds	cc-by,cc0
 cover	section:Hauge 8x18 font	cc-by-sa
 cover	section:yuv2rgb	bsd
 cover	section:fdlibm	notice
+cover	section:float_to_half from Stack Overflow	cc-by-sa,stackoverflow
 cover	section:Khronos Vulkan headers	apache
 cover	section:bs2b	mit
 cover	section:ghc::filesystem	mit
@@ -112,7 +114,6 @@ path	Engine/woof/src/nano_bsp.c	section:nano_bsp
 path	Engine/woof/src/nano_bsp.h	section:nano_bsp
 path	Engine/woof/src/v_srgb.h	section:sRGB transform
 path	Engine/woof/src/icon.c	section:Woof! CC BY 3.0 artwork and sounds	the window icon, by Julia Nechaevskaya (Woof's README)
-path	Engine/woof/src/m_misc.c	file:APP-LICENSE-GPL3,section:M_strcasestr from Stack Overflow	M_strcasestr is a Stack Overflow answer under CC BY-SA 3.0; the rest is Woof's GPL
 path	Engine/woof/textscreen/fonts/normal.h	section:Hauge 8x18 font,file:APP-LICENSE-GPL3	Woof's README files textscreen/* under GPL and only the PNG under CC BY-SA; generated from hauge-8x18-v1-6.png (CC BY-SA 4.0, Woof's README); it carries no licence text of its own, so only this row records it
 path	Engine/woof/base/all-all/dmxopl.op2	section:DMXOPL
 path	Engine/woof/base/all-all/sounds/dsdg*	section:Woof! CC BY 3.0 artwork and sounds,file:APP-LICENSE-GPL3	the helper dog's sounds. Woof's README credits these as CC BY 3.0 under globs (base/all-all/dsdg*) that miss their real path, so the README's GPL default is what matches them; both covers are named
@@ -181,6 +182,14 @@ path	Vendor/src/SDL/src/video/khronos/	section:Khronos Vulkan headers
 path	Vendor/src/SDL/src/hidapi/	file:APP-LICENSE-GPL3,file:SDL3-ZLIB	HIDAPI is offered under GPL-3.0 (this app's licence), BSD or its original licence (hidapi.h); SDL's own files here are zlib
 path	Vendor/src/SDL/src/events/imKStoUCS.c	none:mit	X11 keysym table: its body is inside #if SDL_VIDEO_DRIVER_X11 || SDL_VIDEO_DRIVER_WAYLAND, which iOS does not define, so nothing of it is compiled
 path	Vendor/src/SDL/src/video/stb_image.h	none:pd,none:mit	stb_image is offered under MIT or as public domain (its "ALTERNATIVE B"); Waddle takes the public-domain alternative, which asks for no notice
+path	Vendor/src/SDL/src/video/SDL_blit_slow.c	file:SDL3-ZLIB,section:float_to_half from Stack Overflow,none:pd	float_to_half is njuffa's CC BY-SA 4.0 Stack Overflow answer (SDL's comment says public domain; the post's licence is CC BY-SA 4.0); half_to_float is Fabian Giesen's public-domain gist
+path	Vendor/src/SDL/src/gpu/vulkan/SDL_gpu_vulkan.c	file:SDL3-ZLIB,none:stackoverflow	its pipeline hashes cite a Stack Overflow answer for the multiply-by-31 idea from Effective Java; the code is SDL's own
+path	Vendor/src/SDL/include/SDL3/SDL_hints.h	file:SDL3-ZLIB,none:stackoverflow	a link to a Stack Overflow post for background; no code from it
+path	Vendor/src/SDL/include/SDL3/SDL_thread.h	file:SDL3-ZLIB,none:stackoverflow	a link to a Stack Overflow post for background; no code from it
+path	Vendor/src/SDL/include/SDL3/SDL_platform_defines.h	file:SDL3-ZLIB,none:stackoverflow	the link explains two one-line TARGET_OS_ fallback defines; nothing protectable is copied
+path	Vendor/out/iphoneos/include/SDL3/SDL_hints.h	file:SDL3-ZLIB,none:stackoverflow	a link to a Stack Overflow post for background; no code from it
+path	Vendor/out/iphoneos/include/SDL3/SDL_thread.h	file:SDL3-ZLIB,none:stackoverflow	a link to a Stack Overflow post for background; no code from it
+path	Vendor/out/iphoneos/include/SDL3/SDL_platform_defines.h	file:SDL3-ZLIB,none:stackoverflow	the link explains two one-line TARGET_OS_ fallback defines; nothing protectable is copied
 path	Vendor/src/SDL/src/video/miniz.h	none:pd	miniz 1.15, released into the public domain (its "unlicense" statement)
 
 holder	Vendor/src/SDL/	Sam Lantinga
