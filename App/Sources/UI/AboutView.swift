@@ -156,6 +156,7 @@ struct AboutView: View {
     private var licenseFiles: [(String, String)] {
         [("Waddle & Woof! — GPL-3.0", "APP-LICENSE-GPL3"),
          ("Third-party notices", "NOTICES"),
+         ("Bundled third-party code and assets", "BUNDLED-COMPONENTS"),
          ("Freedoom — BSD", "FREEDOOM-BSD"),
          ("SDL 3 — zlib", "SDL3-ZLIB"),
          ("OpenAL Soft — LGPL-2.0", "OPENALSOFT-LGPL"),

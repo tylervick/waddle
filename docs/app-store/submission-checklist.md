@@ -329,7 +329,10 @@ existing version. The dry run only says what it would create; with
       collects nothing (matches
       `App/PrivacyInfo.xcprivacy`: `NSPrivacyCollectedDataTypes` empty,
       `NSPrivacyTracking` false, UserDefaults reason CA92.1,
-      FileTimestamp C617.1 and DiskSpace E174.1 only; DiskSpace since #562). The answer never changes, but the questionnaire
+      FileTimestamp C617.1, DiskSpace E174.1 and SystemBootTime 35F9.1
+      only; DiskSpace since #562, SystemBootTime since #564, and
+      `Scripts/check-required-reason-apis.sh` refuses a build whose binary
+      and manifest disagree). The answer never changes, but the questionnaire
       must still be **completed and published once** — that is the gate,
       not the value. Web UI only: App Privacy is absent from the REST API
       entirely (`appDataUsages` and friends 404 at the resource level), so
@@ -338,12 +341,17 @@ existing version. The dry run only says what it would create; with
       The on-device diagnostics export does not change this. Nothing is
       transmitted, and `AboutView` discloses the behaviour in-app.
 
-      Import from a link (#500) does not change it either. The app's only
-      network request downloads a link the player pasted, from a server
-      the player chose; nothing about the player is sent to the developer
-      or any partner of the developer's, which is what Apple's "collect"
-      means. The owner confirms that reading when first publishing the
-      questionnaire after #500 ships.
+      Downloading from a link (#500, shipping in 1.6) does not change it
+      either. The app connects only when the player asks: to the link the
+      player gave it (pasted under Add › From a Link…, or dropped on the
+      shelf), or to Freedoom's release on github.com from the Get Freedoom
+      tile. Nothing about the player is sent to the developer or any
+      partner of the developer's, which is what Apple's "collect" means.
+      **Confirmed by the owner on 2026-12-05** for 1.6: the label stays
+      "Data Not Collected", because those downloads collect nothing. The
+      About screen's Report a bug and Send feedback (#484) do not change
+      it: the player sends them, to GitHub or by mail, only when they
+      choose to.
 - [ ] **Age rating:** answer the questionnaire exactly per the §8 table,
       which covers all 29 `ageRatingDeclaration` fields. Three answers are
       non-None — Cartoon/Fantasy Violence: Frequent/Intense; **Guns or
@@ -356,8 +364,9 @@ existing version. The dry run only says what it would create; with
 ## 5. Review notes + submit
 
 - [ ] App Review notes: written with the listing in §3, from
-      `listing/review-notes.txt` (GPL source port, only Freedoom bundled, no
-      network, demo path: tap "Freedoom Phase 1"). Reasoning: metadata.md §11.
+      `listing/review-notes.txt` (GPL source port, only Freedoom bundled, a
+      network request only for a download the player asks for, demo path:
+      tap "Freedoom Phase 1"). Reasoning: metadata.md §11.
 - [ ] **GPL posture check (must all be true before tapping Submit):**
   - Repo is public and the complete corresponding source for the
     submitted build is on `main` (the About screen links to it).

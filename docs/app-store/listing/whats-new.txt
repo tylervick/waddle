@@ -1,6 +1,13 @@
-A weapon ring, and room to spread out on bigger screens.
+Add games from a link, and a library that keeps your games on the right base.
 
-- Pick weapons from a ring: tap the middle of the status bar to open it, or press there, slide up and lift over the weapon you want. The fist and chainsaw share a slot, and so do the two shotguns; pick the slot again to swap. Prefer a grid? Settings > Weapon Selector.
-- On iPad and other wide windows, a game's page and Settings open beside your library instead of covering it.
-- iPhone Duo: Waddle fills the inner display, and with the phone standing half open the game sits on the upper half with the touch controls below the fold.
-- The on-screen buttons stay clear of the status bar when the picture does not fill the screen, as on an iPad held upright.
+- Add › From a Link… downloads a WAD, zip or DeHackEd patch from an https link, with progress and Cancel. You can also drop game files or a web link straight onto your library.
+- Import your own Doom or Doom II and the map sets that were playing on Freedoom move to it. A library that already has both is sorted out once after this update. Waddle tells you which games moved, and a game with saves stays where it is.
+- Changing a game's base or files now says plainly what that can do to its saves.
+- In SIGIL and other add-on episodes, New Game lists the add-on's own episode first, so the first choice starts the game you opened.
+- New to the touch controls? After a few seconds without a touch, hints show where to open the weapon selector, and Move and Aim in the Modern scheme. Turn them off in Settings › Show Control Hints. New installs now start on the Modern scheme; yours stays as it is.
+- Touching a save slot or an Options setting that sits under an on-screen button now works that row. A stray touch can no longer rebind your on-screen buttons on the Key Bindings screen, or reset a whole Options screen.
+- iPhone Duo standing half open: your library on the upper half and the game's page or Settings on the lower.
+- On iPad and iPhone Duo, a game's page and Settings stay open, or stay closed, as you left them through folds, turns and window resizes.
+- Words stay whole at the largest text sizes, across the library, game pages, Files and Settings.
+- Report a bug or send feedback from About.
+- Fixes: a crash loading a save after changing a game's base, a crash with WADs that carry a large disk icon, and a white screen at launch on an open iPhone Duo at the largest text size.

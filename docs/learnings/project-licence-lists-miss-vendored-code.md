@@ -1,0 +1,131 @@
+# A project-level licence list misses the code vendored inside each project
+
+`Scripts/check-bundled-notices.sh` refuses the shape; this file records why
+it exists and what it does not cover.
+
+`App/Resources/Licenses/NOTICES.md` listed every project Waddle links: Woof,
+SDL 3, OpenAL Soft, SONiVOX, libsndfile and the Xiph codecs. It listed none of
+the code those projects vendor in turn, which is compiled into the same
+binary under licences of its own. Several of those licences (BSD, MIT, the
+FFTPACK licence) require their notice in binary redistributions, so every
+TestFlight and App Store build up to issue #614 shipped without notices it
+owed.
+
+## How it was found, and what the first audit still missed
+
+The review of PR #613 asked for a licence re-audit. Issue #614 measured it
+from the build: `ninja -t deps` lists every source and header each object was
+compiled from, and grepping those files' heads for copyright lines found 17
+components, from miniz and yyjson in `Engine/woof/third-party/` to ALAC,
+GSM 06.10 and G.72x in `Vendor/src/libsndfile/src/`.
+
+That audit grouped files by directory, and the fix's own pass found nine
+more that a directory view cannot see, because they sit next to the
+project's own files:
+
+- In Woof's `src/`: the DECORATE parser (BSD-3-Clause), the gyro and flick
+  stick code, `nano_bsp` and Project Nayuki's sRGB transform (MIT).
+- In libsndfile's `src/`: Xiph.Org code in `ogg.c`, `ogg_opus.c` and
+  `ogg_vorbis.c` (BSD-3-Clause).
+- In OpenAL Soft: the compressor and vocal morpher effects (BSD-3-Clause),
+  and the MIT KEMAR HRTF data, which is not source at all but an input the
+  build embeds (`ninja -t inputs` shows it; `-t deps` does not).
+- In libvorbis's `lib/lpc.c`: a preserved GSM 06.10 notice.
+- In libopus: files by Parrot, Vidyo, Google and Arm, holders its COPYING
+  does not name.
+
+The independent review of PR #619 then found what the first version of the
+check still passed:
+
+- **Woof's own non-GPL assets.** One `Engine/woof/` row filed everything
+  under Woof as GPL, including what Woof's own README "Legalese" credits
+  otherwise: woof.pk3's DMXOPL instrument bank (MIT) and CC BY 3.0 sprites,
+  sounds and icons, the window icon compiled from `src/icon.c`, and the
+  CC BY-SA 4.0 console font compiled from `textscreen/fonts/normal.h`. Binary
+  assets have no licence text or copyright line to find, so only a per-file
+  record can say what they are; Woof's README is that record.
+- **A BSD-3-Clause block at line 723 of OpenAL Soft's `alc/alu.cpp`**, below
+  the 60 lines the holder scan then read, naming its licence rather than
+  quoting it, under OpenAL Soft's top-level `BSD-3Clause` file, which the
+  licence-file glob did not match.
+
+Fixing those turned up three more of the same kinds: a CC BY-SA 3.0 Stack
+Overflow answer in Woof's `src/m_misc.c` (`M_strcasestr`), Sun's G.711 code
+in SONiVOX's `pcm_aulaw.h`, and libspng's NEON holders.
+
+`M_strcasestr` could not simply be attributed: CC BY-SA 3.0 has no declared
+compatibility with GPL-3.0, where 4.0 has. A `WOOF_IOS` patch replaces it
+with the C library's `strcasestr_l(..., LC_C_LOCALE)` -- the C-locale form,
+because plain `strcasestr`, like upstream's `tolower()` loop, folds Latin-1
+bytes once `LC_CTYPE` is a Latin-1 locale (`Scripts/test-m-strcasestr.sh`
+shows upstream's doing so). Upstream's body stays under `#else` for
+re-vendoring, so the check reads Engine/woof/src as compiled with
+`WOOF_IOS`, after confirming every woof object is. Searching every shipped
+file for links to Stack Overflow found one more answer that is code, not a
+reference: SDL's `float_to_half`, which SDL calls public domain but which is
+njuffa's CC BY-SA 4.0 answer. 4.0 is GPLv3-compatible, so it is attributed
+rather than replaced; the check now makes every such link's row say which
+it is.
+
+So neither a reviewed list of directories nor a scan of file heads is
+enough. The check works per shipped file -- every file compiled into a
+shipped library, and every entry of woof.pk3 mapped back to
+`Engine/woof/base/` -- and requires that:
+
+- a manifest row covers it;
+- a directory carrying its own licence file has a row of its own (how a
+  newly vendored library shows up);
+- every copyright line anywhere in it names a holder the manifest knows for
+  that path (how third-party code inside a listed directory shows up);
+- every licence family it carries -- from licence text, a licence's name or
+  an SPDX tag in it, or for Woof's files from Woof's README -- is provided by
+  its row's covers. This is what stops one row blanketing a directory whose
+  files differ: the odd file out fails until it has a row of its own.
+
+## Traps the check itself hit
+
+- **Some compiled inputs are binary.** woof.pk3's lumps and the HRTF data
+  are inputs to the libraries. macOS awk in a UTF-8 locale aborts on them
+  with `towc: multibyte conversion failure`, and under `set -e` that ended the
+  script silently, before any verdict. The scan runs under `LC_ALL=C` and a
+  failed scan is an error, not an empty answer.
+- **Woof puts its holders on the next line.** `Copyright (C) 1999 by` is
+  followed by `id Software, Chi Hoang, Lee Killough...`. A line ending in
+  "by" is joined to the next before it is judged.
+- **Code present is not code compiled.** SDL's `imKStoUCS.c` is in the
+  dependency list with an X11 notice, but its body is inside
+  `#if SDL_VIDEO_DRIVER_X11 || SDL_VIDEO_DRIVER_WAYLAND`. The manifest records
+  such files as `none` with the reason, so the judgement is written down where
+  the next pin move will see it. The Khronos Vulkan headers were the other
+  way round: only declarations, but SDL's Vulkan support is compiled against
+  them on iOS, so the notice ships anyway.
+
+- **Woof's README globs can miss the files they mean.** It credits
+  `base/all-all/sm*.png` and `base/all-all/dsdg*`, but the files are in
+  `graphics/` and `sounds/`, so its GPL default is what literally matches
+  them. Those rows name both covers and say why. A new asset the README
+  credits under a stale glob would be read as GPL; the review is what catches
+  that.
+
+## What it does not cover
+
+- **The verdict has two inputs: what ships, and the manifest.** The cache
+  keys hash only the first, so a pull request that changes only the manifest,
+  the notices or the check hits both caches and has no build trees. ci.yml
+  therefore builds the iPhone leg cold on exactly those pull requests and runs
+  the check with `--require-build` (about nine minutes more there). On every
+  other pull request woof.pk3 is checked (it comes with the engine cache) and
+  the compiled half runs only where the engine or a dependency was rebuilt;
+  the weekly cold build runs everything with `--require-build`.
+- **A holder row is a prefix, not a file.** `holder Engine/woof/ ceski`
+  passes a future file by ceski anywhere under Woof, though ceski also
+  holds MIT code there. Only the family check would then catch a non-GPL
+  licence, and only if the file states one. Keep holder rows as narrow as
+  the holder's files.
+- A file that states no licence and no holder -- a generated table, or
+  `textscreen/fonts/normal.h`, generated from a CC BY-SA font -- is known only
+  through its row.
+- Whether a notice is reproduced *correctly* is a reviewer's job: the check
+  only knows a section exists.
+- ZIPFoundation is a Swift package, not part of the engine, and is outside
+  the check.

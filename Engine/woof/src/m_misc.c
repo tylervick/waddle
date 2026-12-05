@@ -31,6 +31,9 @@
 #include "z_zone.h"
 
 #include "config.h"
+#ifdef WOOF_IOS
+#include <xlocale.h> // strcasestr_l, LC_C_LOCALE
+#endif
 #ifdef HAVE_GETPWUID
 #include <unistd.h>
 #include <sys/types.h>
@@ -578,6 +581,18 @@ int M_snprintf(char *buf, size_t buf_len, const char *s, ...)
     return result;
 }
 
+#ifdef WOOF_IOS
+// Waddle: the C library's case-insensitive search replaces upstream's
+// M_strcasestr below, which is a Stack Overflow answer under a Creative
+// Commons ShareAlike 3.0 licence with no declared compatibility with this
+// app's GPL-3.0 (see Engine/WOOF_UPSTREAM.md). Pinned to the C locale, so
+// it folds ASCII letters only, exactly as upstream's tolower() loop does
+// while LC_CTYPE is "C" -- which nothing in the app changes.
+char *M_strcasestr(const char *haystack, const char *needle)
+{
+    return strcasestr_l(haystack, needle, LC_C_LOCALE);
+}
+#else
 // Source - https://stackoverflow.com/questions/27303062/strstr-function-like-that-ignores-upper-or-lower-case
 // Posted by chux, modified by community. See post 'Timeline' for change history
 // Retrieved 2026-01-03, License - CC BY-SA 3.0
@@ -599,6 +614,7 @@ char *M_strcasestr(const char *haystack, const char *needle)
     } while (*haystack++);
     return NULL;
 }
+#endif // WOOF_IOS
 
 // Copies characters until either 8 characters are copied or a null terminator
 // is found.
