@@ -221,20 +221,31 @@ Current patches:
   `R_SavedFlatNum(num, fallback)` and `R_SavedTextureNum(num, fallback)`
   (r_data.c) return `num` when it indexes this game's tables and `fallback`
   when it does not, and every flat or texture number a loader reads goes
-  through one: `floorpic`, `ceilingpic`, `toptexture`, `bottomtexture`,
+  through one. `R_SavedFlatNum` also refuses an in-range number whose lump
+  has no picture (`R_FlatIsDrawable`: `numflats` counts the inner markers
+  `F1_START`, `F2_END`, ..., zero-length lumps that `V_CacheFlatNum` returns
+  as NULL and `R_DrawSpan` crashed on; a PNG flat shorter than `FLATSIZE`
+  is allowed, recognised by `fmt_size` once `V_CacheFlatNum` has decoded it
+  and by its signature read with `W_ReadLumpSize` before that, never through
+  `lumpcache[]`, which holds the decoded pixels or would hand raw PNG bytes
+  to the renderer) and keeps `NO_TEXTURE` (-1), a flat the WADs lack, as the
+  loaders did before. The numbers: `floorpic`, `ceilingpic`, `toptexture`, `bottomtexture`,
   `midtexture` (fallback: the level's own, from `P_SetupLevel`, which is what
   upstream's `[crispy]` flat guard in p_saveg.c already kept), a dirty side's
   clean textures (the level's own; `UnArchiveDirty` runs before
   `UnArchiveWorld`), a floor or ceiling mover's `texture` (the sector's
-  current flat) and a button's `btexture` (`P_SavedButtonTexture`,
+  current flat, or `NO_TEXTURE` with no sector) and a button's `btexture` (`P_SavedButtonTexture`,
   p_switch.c: the texture now on that part of the line, so the switch stays
   as it is). kf_file.c passes the JSON integer, not the `short` it is stored
   in, so `65536 + n` is refused rather than narrowed to `n`. p_saveg.c keeps
   upstream's flat guard as it is (it also checks the lump's length) and gains
   the rest. Not under `WOOF_IOS`: nothing here is about iOS, upstream master
   (checked 2026-11-30) reads the same numbers unchecked, and the fix belongs
-  there. `SaveSurfaceNumberTests` covers kf_file.c and kf_legacy.c, walls and
-  flats each; p_saveg.c's lines have no test, because nothing in the repo can
+  there. `SaveSurfaceNumberTests` covers kf_file.c and kf_legacy.c, walls,
+  flats past the end and marker flats each, and `NO_TEXTURE` kept, PNG flats
+  on an unmodified save, reading the result through
+  `WoofIOS_DebugSurfaceState` (woof_ios.c, iOS-only) and the count
+  `R_SavedSurfaceFallbacks` keeps; p_saveg.c's lines have no test, because nothing in the repo can
   write a Woof 15 or older save. When re-vendoring: if upstream has guarded
   these reads itself, take upstream's and drop this entry; otherwise re-apply
   at each read (`grep -n 'R_Saved\|P_SavedButtonTexture' src/`), and check

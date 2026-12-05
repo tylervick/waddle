@@ -40,7 +40,9 @@ final class DemoLoopReplayTests: XCTestCase {
 
     private func launchApp() -> XCUIApplication {
         let app = XCUIApplication()
-        app.provideFreedoom()
+        // The store is kept: DOOM2.WAD is provisioned by hand, and a reset
+        // would delete it after the first run that adopts it.
+        app.provideFreedoom(keepingStore: true)
         app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "\(Int(autoquitSeconds))"
         app.launch()
         XCTAssertTrue(app.navigationBars["Waddle"].waitForExistence(timeout: 90),
