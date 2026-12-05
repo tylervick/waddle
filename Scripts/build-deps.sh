@@ -39,8 +39,8 @@ LIBOPUS_TAG="v1.6.1"
 # import themselves. Compiled in, last in the engine's device order, and used
 # only when a player chooses it; SONiVOX EAS stays the default. 2.6's default
 # OS layer is C++11 (osal=cpp11), so unlike the 2.x releases #116 looked at it
-# needs no glib. Its build needs two header-only git submodules, fetched by
-# fetch_submodules below.
+# needs no glib. Its build needs one header-only git submodule (gcem), fetched
+# by fetch_submodules below.
 # renovate: datasource=github-releases depName=FluidSynth/fluidsynth versioning=semver
 FLUIDSYNTH_TAG="v2.6.3"
 IOS_DEPLOYMENT_TARGET="26.0"
@@ -119,11 +119,12 @@ clone() { # dir url tag
 }
 
 # A dependency whose build needs some of its git submodules: FluidSynth needs
-# gcem (Apache-2.0, constexpr maths that generates its DSP tables at build
-# time) and signalsmith-audio-basics (MIT, limiter and reverb); both are
-# header-only. Only the named ones are fetched -- FluidSynth's third,
-# test/manual, is test data. `git clone --depth 1` fetches no submodules, and
-# a checkout reused across runs keeps the ones it has, so on a warm checkout
+# gcem (Apache-2.0, header-only constexpr maths that computes its DSP tables).
+# Only the named ones are fetched. FluidSynth's other two are deliberately
+# not: test/manual is test data, and signalsmith-audio-basics is configured
+# out (see the FluidSynth build below for why). `git clone --depth 1` fetches
+# no submodules, and a checkout reused across runs keeps the ones it has, so
+# on a warm checkout
 # this is a no-op that needs no network. Retried like clone(), for the same
 # reason (#531): it is a network fetch on a cold runner.
 fetch_submodules() { # dep submodule-path...
@@ -187,7 +188,7 @@ fetch flac https://github.com/xiph/flac.git "$LIBFLAC_TAG"
 fetch opus https://github.com/xiph/opus.git "$LIBOPUS_TAG"
 fetch libsndfile https://github.com/libsndfile/libsndfile.git "$LIBSNDFILE_TAG"
 fetch fluidsynth https://github.com/FluidSynth/fluidsynth.git "$FLUIDSYNTH_TAG"
-fetch_submodules fluidsynth gcem signalsmith-audio-basics
+fetch_submodules fluidsynth gcem
 
 build() { # srcdir platform extra-cmake-args...
     local src="$1" platform="$2"
@@ -197,7 +198,18 @@ build() { # srcdir platform extra-cmake-args...
     # (issue #72); clear it here, at the point of use, so ordering cannot
     # defeat the check the way a setup-time delete was defeated.
     "$ROOT/Scripts/ensure-native-cmake-cache.sh" "$bdir"
+    # FETCHCONTENT_FULLY_DISCONNECTED=ON: no configure step may download
+    # anything. Every source this build compiles is cloned above, at a pin
+    # this repo records and Renovate and check-deps-current.sh track. A
+    # dependency's own FetchContent_Declare (signalsmith-audio-basics had
+    # three, by tag, unretried and untracked; review of PR #613) would
+    # otherwise clone from GitHub mid-configure. CMake 4 does not fail on a
+    # declared fetch it skips under this flag -- it warns and configures on
+    # (measured with 4.5.1) -- so the configure output is kept and checked
+    # below, and a skipped fetch stops the build.
+    mkdir -p "$bdir"
     cmake -S "$src" -B "$bdir" -G Ninja \
+        -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
         -DCMAKE_SYSTEM_NAME=iOS \
         -DCMAKE_OSX_SYSROOT="$platform" \
         -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -206,7 +218,22 @@ build() { # srcdir platform extra-cmake-args...
         -DCMAKE_INSTALL_PREFIX="$OUT/$platform" \
         -DCMAKE_PREFIX_PATH="$OUT/$platform" \
         -DCMAKE_FIND_ROOT_PATH="$OUT/$platform" \
-        "$@"
+        "$@" 2>&1 | tee "$bdir/waddle-configure.log"
+    if grep -q 'FETCHCONTENT_FULLY_DISCONNECTED is set to true' "$bdir/waddle-configure.log"; then
+        echo "error: $(basename "$bdir"): its CMake declares a FetchContent download" >&2
+        echo "       (skipped, see $bdir/waddle-configure.log). Nothing may be" >&2
+        echo "       downloaded at configure time; vendor it as a pin in this script," >&2
+        echo "       or configure the feature that needs it out." >&2
+        exit 1
+    fi
+    # And the other way a fetch shows: FetchContent populates _deps/ in the
+    # build directory, so its presence means something was downloaded.
+    if [ -d "$bdir/_deps" ]; then
+        echo "error: $(basename "$bdir"): configure fetched sources into $bdir/_deps." >&2
+        echo "       Nothing may be downloaded at configure time; vendor it as a pin" >&2
+        echo "       in this script, or configure the feature that needs it out." >&2
+        exit 1
+    fi
     cmake --build "$bdir"
     cmake --install "$bdir"
 }
@@ -284,8 +311,15 @@ for platform in iphoneos iphonesimulator; do
     # samples that FluidSynth decodes through it. Everything that would open
     # its own audio or MIDI device, a socket, a shell or a thread pool is off:
     # the engine pulls samples from it with fluid_synth_write_float into its
-    # own OpenAL stream, exactly as it does from SONiVOX. Two flags are not
-    # about features (docs/learnings/fluidsynth-ios-build-traps.md):
+    # own OpenAL stream, exactly as it does from SONiVOX.
+    # enable-signalsmith=OFF: signalsmith-audio-basics provides only an
+    # optional limiter (synth.limiter.active, default off) and an optional
+    # fifth reverb engine (synth.reverb.engine "smith"; the default is "dat"),
+    # neither of which the engine's i_flmusic.c ever selects, and its CMake
+    # downloads three more repositories at configure time. Reverb and chorus
+    # are FluidSynth's own code and unaffected.
+    # Two flags are not about features
+    # (docs/learnings/fluidsynth-ios-build-traps.md):
     #  - CMAKE_MACOSX_BUNDLE=OFF: CMake makes every iOS executable a bundle,
     #    including FluidSynth's command-line tool (built, never shipped), and
     #    its install() has no BUNDLE DESTINATION, so configure fails.
@@ -296,7 +330,7 @@ for platform in iphoneos iphonesimulator; do
     build "$SRC/fluidsynth" "$platform" \
         -DBUILD_SHARED_LIBS=OFF -DCMAKE_MACOSX_BUNDLE=OFF \
         -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON -Denable-framework=OFF \
-        -Dosal=cpp11 -Denable-libsndfile=ON \
+        -Dosal=cpp11 -Denable-libsndfile=ON -Denable-signalsmith=OFF \
         -Denable-coreaudio=OFF -Denable-coremidi=OFF -Denable-sdl3=OFF \
         -Denable-network=OFF -Denable-ipv6=OFF -Denable-ladspa=OFF \
         -Denable-readline=OFF -Denable-openmp=OFF -Denable-aufile=OFF \

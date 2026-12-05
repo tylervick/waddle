@@ -43,7 +43,8 @@ for dep in ogg vorbis flac opus libsndfile; do
     make_upstream "$TMP/upstream-$dep"
 done
 # FluidSynth (#607): the same two tags, plus three submodules recorded in both
-# commits -- the two its build needs and test/manual, which it must not fetch.
+# commits, as upstream has them: gcem, which its build needs, and
+# signalsmith-audio-basics and test/manual, which must not be fetched.
 for sub in gcem signalsmith testdata; do
     git init -q -b main "$TMP/sub-$sub"
     echo "$sub" > "$TMP/sub-$sub/s"; git -C "$TMP/sub-$sub" add s; git -C "$TMP/sub-$sub" commit -qm "$sub"
@@ -93,13 +94,18 @@ make_fixture() { # dest
     # SNDFILE_XIPH_VALUE lets a case below emit a codec-less one instead.
     cat > "$1/bin/cmake" <<'CMAKESTUB'
 #!/bin/sh
-bdir=""
+bdir="" args="$*"
 while [ $# -gt 0 ]; do
     case "$1" in
         -B) bdir="$2"; shift 2 ;;
         *)  shift ;;
     esac
 done
+# Every configure (`-S`) is logged with its arguments, so a test can check
+# what each dependency was configured with. --build/--install are not.
+case " $args " in
+    *" -S "*) printf '%s\n' "$args" >> "${CMAKE_STUB_LOG:-/dev/null}" ;;
+esac
 case "$bdir" in
     *libsndfile-*)
         mkdir -p "$bdir/src"
@@ -111,6 +117,14 @@ case "$bdir" in
         # with Vorbis, i.e. whether SF3 works (#607). FLUID_SF3_VALUE=0
         # emits the silent-failure shape instead.
         mkdir -p "$bdir"
+        # STUB_FETCH: the two ways a configure-time download shows. "warn"
+        # prints what CMake 4.5.1 prints for a FetchContent it skips under
+        # FETCHCONTENT_FULLY_DISCONNECTED; "deps" leaves the _deps/ a
+        # populated FetchContent leaves.
+        case "${STUB_FETCH:-}" in
+            warn) echo "  FETCHCONTENT_FULLY_DISCONNECTED is set to true, which requires the source" ;;
+            deps) mkdir -p "$bdir/_deps/signalsmith-dsp-src" ;;
+        esac
         if [ "${FLUID_SF3_VALUE:-1}" = 1 ]; then
             printf '#define LIBSNDFILE_HASVORBIS 1\n' > "$bdir/config.h"
         else
@@ -166,15 +180,36 @@ for dep in ogg vorbis flac opus libsndfile fluidsynth; do
 done
 pass "clones each dep at its pinned tag when nothing exists yet"
 
-# FluidSynth's build needs two of its submodules; `clone --depth 1` fetches
-# none, and test/manual (test data) must not be fetched at all.
+# FluidSynth's build needs one of its submodules; `clone --depth 1` fetches
+# none. signalsmith-audio-basics is configured out (its CMake downloads three
+# more repositories at configure time) and test/manual is test data, so
+# neither may be fetched.
 [ "$(cat "$A/Vendor/src/fluidsynth/gcem/s" 2>/dev/null)" = gcem ] \
     || fail "the gcem submodule was not fetched"
-[ "$(cat "$A/Vendor/src/fluidsynth/signalsmith-audio-basics/s" 2>/dev/null)" = signalsmith ] \
-    || fail "the signalsmith-audio-basics submodule was not fetched"
+[ ! -e "$A/Vendor/src/fluidsynth/signalsmith-audio-basics/s" ] \
+    || fail "the signalsmith-audio-basics submodule was fetched, but it is configured out"
 [ ! -e "$A/Vendor/src/fluidsynth/test/manual/s" ] \
     || fail "the test/manual submodule was fetched, but nothing builds from it"
-pass "fetches FluidSynth's two build submodules and not its test data"
+pass "fetches FluidSynth's gcem submodule and neither of the other two"
+
+# --- 1b. no configure step may reach the network (review of PR #613) ----
+# Every configure passes FETCHCONTENT_FULLY_DISCONNECTED=ON, so a dependency's
+# own FetchContent cannot clone mid-build; and FluidSynth's configure turns
+# signalsmith (the one that declares three such downloads) off.
+: > "$TMP/cmake-args.log"
+CMAKE_STUB_LOG="$TMP/cmake-args.log" run_deps "$A"
+configures="$(wc -l < "$TMP/cmake-args.log" | tr -d ' ')"
+[ "$configures" -ge 16 ] \
+    || fail "expected a configure per dependency per platform (16+), saw $configures"
+if grep -v -- '-DFETCHCONTENT_FULLY_DISCONNECTED=ON' "$TMP/cmake-args.log" > "$TMP/connected.log"; then
+    fail "a configure ran without FETCHCONTENT_FULLY_DISCONNECTED=ON: $(head -1 "$TMP/connected.log")"
+fi
+[ "$(grep -c -- '-B [^ ]*/fluidsynth-' "$TMP/cmake-args.log")" -eq 2 ] \
+    || fail "expected one FluidSynth configure per platform"
+if grep -- '-B [^ ]*/fluidsynth-' "$TMP/cmake-args.log" | grep -v -q -- '-Denable-signalsmith=OFF'; then
+    fail "FluidSynth was configured without -Denable-signalsmith=OFF"
+fi
+pass "configures every dependency fully disconnected, and FluidSynth without signalsmith"
 
 # --- 2. the bug in #13: a bumped pin under an existing checkout --------
 set_pin "$A" SDL_TAG v2
@@ -266,6 +301,28 @@ fi
 grep -q "without SF3 support" "$TMP/y.log" \
     || fail "the refusal did not explain the missing SF3 support: $(tail -3 "$TMP/y.log")"
 pass "refuses a FluidSynth configured without SF3 support"
+
+# --- 8c. a configure that declares a download is refused ------------------
+# CMake 4 does not fail a configure whose FetchContent it skipped under
+# FETCHCONTENT_FULLY_DISCONNECTED; it warns and goes on. The build must stop.
+X="$TMP/x"; make_fixture "$X"
+set_pin "$X" SDL_TAG v1; set_pin "$X" OPENAL_TAG v1; set_pin "$X" SONIVOX_TAG v1
+for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG FLUIDSYNTH_TAG; do set_pin "$X" "$v" v1; done
+if PATH="$X/bin:$PATH" STUB_FETCH=warn "$X/Scripts/build-deps.sh" >"$TMP/x.log" 2>&1; then
+    fail "accepted a configure that declared a FetchContent download"
+fi
+grep -q "declares a FetchContent download" "$TMP/x.log" \
+    || fail "the refusal did not name the skipped download: $(tail -3 "$TMP/x.log")"
+pass "refuses a configure whose FetchContent was skipped"
+
+# --- 8d. a configure that did download is refused ---------------------------
+rm -rf "$X/Vendor/build"
+if PATH="$X/bin:$PATH" STUB_FETCH=deps "$X/Scripts/build-deps.sh" >"$TMP/x.log" 2>&1; then
+    fail "accepted a configure that fetched sources into _deps/"
+fi
+grep -q "configure fetched sources into" "$TMP/x.log" \
+    || fail "the refusal did not name the _deps download: $(tail -3 "$TMP/x.log")"
+pass "refuses a configure that populated _deps/"
 
 # --- 9. a patch under Scripts/patches/<dep>/ is applied after the checkout --
 # Fixes taken from upstream commits no pinnable release contains yet (issue
@@ -400,7 +457,7 @@ if FAIL_SUBMODULES=99 PATH="$R/bin:$PATH" "$R/Scripts/build-deps.sh" > "$TMP/run
 fi
 [ "$(wc -l < "$TMP/sub-attempts")" -eq 3 ] \
     || fail "expected exactly 3 submodule fetch attempts, saw $(wc -l < "$TMP/sub-attempts")"
-grep -q "submodule fetch of gcem signalsmith-audio-basics failed 3 times" "$TMP/run.log" \
+grep -q "submodule fetch of gcem failed 3 times" "$TMP/run.log" \
     || fail "the final refusal does not name the submodules: $(tail -3 "$TMP/run.log")"
 pass "gives up after 3 failed submodule fetches"
 

@@ -1114,7 +1114,7 @@ build (`Scripts/release-due.sh` counts both scripts as binary inputs).
 | `LIBFLAC_TAG` | xiph/flac releases, `X.Y.Z` | semver | linked into the engine |
 | `LIBOPUS_TAG` | xiph/opus tags, `vX.Y` or `vX.Y.Z` (releases lag the tags) | regex | linked into the engine |
 | `LIBSNDFILE_TAG` | libsndfile/libsndfile releases, `X.Y.Z` | semver | linked into the engine |
-| `FLUIDSYNTH_TAG` | FluidSynth/fluidsynth releases, `vX.Y.Z`; builds with its `gcem` and `signalsmith-audio-basics` submodules at the commits that tag records | semver | linked into the engine |
+| `FLUIDSYNTH_TAG` | FluidSynth/fluidsynth releases, `vX.Y.Z`; builds with its `gcem` submodule at the commit that tag records (`signalsmith-audio-basics` is configured out: its CMake downloads at configure time) | semver | linked into the engine |
 | `FREEDOOM_VERSION` | freedoom/freedoom releases, `vX.Y.Z`, pin without the `v` | semver | game data in the bundle |
 
 What the one-line change carries with it, and what it does not:

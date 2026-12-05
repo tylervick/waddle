@@ -43,6 +43,4 @@ Complete corresponding source: https://github.com/tylervick/waddle
 - GCE-Math (gcem), used by FluidSynth's build to compute its synthesis tables —
   Apache-2.0 (GCEM-APACHE2.txt), © 2016-2024 Keith O'Hara. Its NOTICE file is
   reproduced verbatim in GCEM-NOTICE.txt, to satisfy Apache-2.0 §4(d).
-- Signalsmith Audio basics (FluidSynth's limiter and reverb) — MIT
-  (SIGNALSMITH-MIT.txt), © 2022-2025 Signalsmith Audio / Geraint Luff.
 - ZIPFoundation — MIT (ZIPFOUNDATION-MIT.txt).

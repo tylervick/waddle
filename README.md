@@ -88,7 +88,7 @@ SONiVOX EAS (Apache-2.0),
 [libsndfile](https://libsndfile.github.io/libsndfile/) (LGPL-2.1, conveyed
 under the GPL) with libogg, libvorbis, libFLAC and libopus (all BSD-3-Clause),
 [FluidSynth](https://www.fluidsynth.org) (LGPL-2.1, conveyed under the GPL)
-with GCE-Math (Apache-2.0) and Signalsmith Audio basics (MIT),
+with GCE-Math (Apache-2.0),
 and [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) (MIT). Full
 license texts ship in the app (About screen) and live in
 [`App/Resources/Licenses/`](App/Resources/Licenses/), with attribution
