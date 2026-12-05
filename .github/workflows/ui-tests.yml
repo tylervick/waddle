@@ -107,55 +107,215 @@ env:
   SIMULATOR_DEVICE: "iPhone 18 Pro"
 
 jobs:
-  ui-tests:
-    # The phone leg keeps the job's old name, so its check reads as before.
-    name: ${{ matrix.leg == 'iPhone' && 'UI tests' || format('UI tests ({0})', matrix.leg) }}
+  # Which test jobs this event runs, as the matrix of the `ui-tests` job.
+  # A full leg (a push to main, the nightly, a dispatch with no
+  # `only_testing`) is split into the shards .github/ui-test-shards.txt lists
+  # (issue #599); a pull request's smoke run and a filtered dispatch stay one
+  # job each, running exactly the filter they ran before. Which legs:
+  # a pull request runs the phone's shell smoke only; a push to main runs the
+  # full suite on both devices; the nightly runs the iPad alone, because
+  # main's pushes already cover the phone and the night is for the device
+  # nobody runs by hand; a dispatch runs the leg it names.
+  #
+  # On ubuntu, not a macOS runner: it only reads files, and a macOS job here
+  # would take one of the account's five for seconds of work and queue
+  # behind them first.
+  plan:
+    name: Plan UI test jobs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      shared-build: ${{ steps.plan.outputs.shared-build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Every UI test class in exactly one shard, read from the sources: an
+      # early warning before any runner is spent, and the same check ci.yml's
+      # helper suites run on every pull request. The authority is the shards'
+      # own check against the built bundle ("Check every built test class is
+      # in one shard"), which sees a class however it is declared.
+      - name: Check every UI test class is in one shard
+        run: Scripts/check-ui-test-shards.sh
+
+      # Inputs go through env rather than ${{ }} interpolation into the
+      # script, so a value with shell metacharacters cannot break out.
+      - name: Plan the jobs
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_LEG: ${{ inputs.leg }}
+          ONLY_TESTING: ${{ inputs.only_testing }}
+        run: |
+          case "$EVENT" in
+            pull_request) legs="iPhone"; kind=smoke ;;
+            push) legs="iPhone iPad"; kind=full ;;
+            schedule) legs="iPad"; kind=full ;;
+            workflow_dispatch)
+              case "$INPUT_LEG" in
+                iPhone|iPad) legs="$INPUT_LEG" ;;
+                *) echo "::error::unknown leg \"$INPUT_LEG\""; exit 1 ;;
+              esac
+              if [ -n "$ONLY_TESTING" ]; then kind=filter; else kind=full; fi
+              ;;
+            *) echo "::error::no UI test plan for the event \"$EVENT\""; exit 1 ;;
+          esac
+          shards="$(Scripts/ui-test-shards.sh count)"
+          entries=""
+          for leg in $legs; do
+            # The phone's single job keeps the name "UI tests", so its
+            # check reads as before; the iPad's keeps "UI tests (iPad)".
+            if [ "$leg" = iPhone ]; then label=""; else label="$leg"; fi
+            if [ "$kind" = full ]; then
+              i=1
+              while [ "$i" -le "$shards" ]; do
+                name="UI tests (${label:+$label, }shard $i of $shards)"
+                entries="$entries${entries:+,}{\"leg\":\"$leg\",\"kind\":\"$kind\",\"shard\":\"$i\",\"shards\":\"$shards\",\"name\":\"$name\"}"
+                i=$((i + 1))
+              done
+            else
+              name="UI tests${label:+ ($label)}"
+              entries="$entries${entries:+,}{\"leg\":\"$leg\",\"kind\":\"$kind\",\"shard\":\"\",\"shards\":\"\",\"name\":\"$name\"}"
+            fi
+          done
+          matrix="{\"include\":[$entries]}"
+          echo "$matrix" | jq .
+          {
+            echo "matrix=$matrix"
+            echo "shared-build=$([ "$kind" = full ] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+
+  # A full leg's shards share one build (issue #599): built here once, for
+  # every simulator, and handed to each shard as an artifact that it runs with
+  # `test-without-building`. Building in every shard would cost each one the
+  # 6 to 10 minutes `Run UI tests` spent compiling before its first test, on
+  # four jobs per push. The price is this job's own setup and upload on the
+  # way to the shards, and one more wait for a runner.
+  #
+  # The generic destination builds one product that runs on the phone and
+  # the iPad alike, so a push's two legs share it too. It needs ARCHS=arm64,
+  # or it also asks for an x86_64 slice the engine does not have
+  # (docs/learnings/generic-simulator-destination-adds-x86_64.md). A named
+  # destination would avoid that, but it would build for that one device.
+  #
+  # The products go up as a tar, because an artifact's zip drops executable
+  # bits and symlinks. A re-run of a failed shard (`gh run rerun --failed`,
+  # which the "CI failed on main" automation uses on launch flakes) does not
+  # re-run this job and downloads this attempt's artifact: measured on
+  # 2026-12-04, run 47432874422 attempt 2.
+  build:
+    name: Build for UI tests
+    needs: plan
+    if: needs.plan.outputs.shared-build == 'true'
     runs-on: xcode-27
-    # One limit for both legs, because the phone's full suite outgrew 90.
-    # Its last green run on main (45634863622, 98 tests) took 86 minutes of
-    # the 90: 13 settling the simulator, 70 in "Run UI tests". Pull request
-    # #536 added four shelf-anchor tests and #543 five more, about 630 s
-    # between the nine, and every push run from #536's merge on (five of
-    # them) was cancelled at 90 minutes. One, 45714177534, shows it was not
-    # a hang: all 107 tests passed in 4462 s and xcodebuild was cancelled
-    # eleven seconds after the last one, its job needing about 93 minutes.
-    # A pull request run is no comparison: it runs five test classes, not
-    # the suite (see "Run UI tests"), so it takes 40 to 55 minutes. It
-    # grows with the suite only as far as those classes do. The iPad, already
-    # at 120, used 105 to 114 of it on the same commits. A cancelled job
-    # gives no failure to read, so leave real headroom here and raise it
-    # again, with a run's numbers, when the suite grows past it.
-    #
-    # It grew past 120 within the week (issue #590). Thirteen green full
-    # iPad jobs from 2026-11-26 to 11-30 took 92.8 to 117.3 minutes (the
-    # longest, 46355754716, 113 tests: 11.9 settling, 101.5 in "Run UI
-    # tests"), and the phone's twelve 79.9 to 103.5. A dispatch of the
-    # 123-test suite on a branch, 46369865768, passed every test in 6488 s
-    # and was cancelled 17 seconds later, 124 minutes in; 1695 s of that was
-    # one test waiting out XCUITest's idle timeout 28 times, which is that
-    # branch's to explain and not what the limit is sized for. The iPad
-    # spends about 0.87 minutes of "Run UI tests" per test, so 123 tests
-    # with the slowest setup and settle seen (8.5 and 17.8) is about 135.
-    # 180 leaves room for roughly fifty more tests. A pull request's smoke
-    # job (34.6 to 65.3 minutes over 44 runs) keeps 120.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 120 || 180 }}
-    strategy:
-      # Each leg's verdict is its own: a red iPhone run must not cancel the
-      # iPad's, or a device-specific failure would hide behind it.
-      fail-fast: false
-      matrix:
-        # Which legs this event runs. A pull request runs the phone's shell
-        # smoke only; a push to main runs the full suite on both devices;
-        # the nightly runs the iPad alone, because main's pushes already
-        # cover the phone and the night is for the device nobody runs by
-        # hand; a dispatch runs the leg it names.
-        leg: ${{ fromJSON(github.event_name == 'push' && '["iPhone","iPad"]' || github.event_name == 'schedule' && '["iPad"]' || github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.leg) || '["iPhone"]') }}
+    # About 10 minutes with a warm engine cache. A cold cache builds SDL,
+    # OpenAL and the engine first, which ci.yml's legs take about 25 for.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: ./.github/actions/setup-waddle-build
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
+
+      - name: Build for testing
+        run: |
+          xcodebuild build-for-testing \
+            -project App/Waddle.xcodeproj \
+            -scheme Waddle \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            ARCHS=arm64
+
+      # Exactly one .xctestrun, or the shards could not tell which to run.
+      - name: Pack the build
+        run: |
+          shopt -s nullglob
+          runs=(build/Build/Products/*.xctestrun)
+          if [ "${#runs[@]}" -ne 1 ]; then
+            echo "::error::expected one .xctestrun in build/Build/Products, found ${#runs[@]}"
+            ls -la build/Build/Products
+            exit 1
+          fi
+          tar -cf ui-test-build.tar -C build/Build Products
+          ls -lh ui-test-build.tar
+
+      - name: Upload the build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ui-test-build
+          path: ui-test-build.tar
+          retention-days: 3
+
+  ui-tests:
+    needs: [plan, build]
+    # `build` is skipped for a pull request or a filtered dispatch, which
+    # build in their one job as before. Without this condition a skipped
+    # `build` would skip every test job with it. A failed `build` still
+    # skips the shards, and the run is red for the build.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    name: ${{ matrix.name }}
+    runs-on: xcode-27
+    # Sized from the longest shard, the iPad's first. Before the split
+    # (issue #599) the iPad's full legs took 123.8 to 131.0 minutes: 16.0 to
+    # 17.3 settling the simulator, 104.4 to 109.6 in `Run UI tests`, about 8
+    # of that the build a shard no longer does. The shard list cuts the
+    # class order after PlayTabTests (its header says why the cut cannot
+    # follow time alone), which leaves the iPad's first shard 59.3 of the
+    # 98.9 minutes of tests: with the slowest settle seen, about 85 minutes
+    # of job. Measured on #599's verification dispatches (runs 47451046129
+    # and 47451049280, 2026-12-05): the shards took 60.0 and 52.1 minutes on
+    # the phone, 61.7 and 59.4 on the iPad, whose first shard settled in 4.5
+    # where its second took 17.7. 110 leaves room for a slow settle, a slow
+    # runner and some growth; past that, move the cut rather than the limit. It used to be 180 for a whole leg
+    # (#590), which let a hung test hold a runner for three hours.
+    #
+    # A pull request's smoke job (34.6 to 65.3 minutes over 44 runs) and a
+    # filtered dispatch keep 120: they build in the job. A dispatch filtered
+    # to all of WaddleUITests is one job and does not fit; leave the filter
+    # blank for the whole suite, which runs in shards.
+    timeout-minutes: ${{ matrix.kind == 'full' && 110 || 120 }}
+    strategy:
+      # Each job's verdict is its own: a red shard or leg must not cancel the
+      # others, or a device-specific failure would hide behind it.
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # A smoke or filtered job builds here, as before.
+      - uses: ./.github/actions/setup-waddle-build
+        if: matrix.kind != 'full'
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      # A shard runs the shared build and needs only the Xcode that made it:
+      # the same selection setup-waddle-build makes, without the engine,
+      # Freedoom or the project it needs to compile.
+      - name: Select Xcode
+        if: matrix.kind == 'full'
+        run: |
+          APP="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::$APP not found on this runner image."
+            ls -d /Applications/Xcode*.app
+            exit 1
+          fi
+          sudo xcode-select -s "$APP"
+          xcodebuild -version
+
+      - name: Download the build
+        if: matrix.kind == 'full'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-test-build
+
+      - name: Unpack the build
+        if: matrix.kind == 'full'
+        run: |
+          mkdir -p build/Build
+          tar -xf ui-test-build.tar -C build/Build
+          rm ui-test-build.tar
 
       # The leg's device, from the pins everything else reads. The iPad's
       # name comes from Scripts/ensure-ipad-simulator.sh, the single owner of
@@ -167,6 +327,7 @@ jobs:
       - name: Pick this leg's simulator
         env:
           LEG: ${{ matrix.leg }}
+          SHARD: ${{ matrix.shard }}
           INPUT_DEVICE: ${{ inputs.device }}
         run: |
           case "$LEG" in
@@ -177,7 +338,7 @@ jobs:
           [ -n "$device" ] || { echo "::error::the leg \"$LEG\" has no device"; exit 1; }
           {
             echo "SIM_DEVICE=$device"
-            echo "ARTIFACT_SUFFIX=$suffix"
+            echo "ARTIFACT_SUFFIX=$suffix${SHARD:+-shard$SHARD}"
           } >> "$GITHUB_ENV"
 
       # Same rationale as ci.yml's identical step: confirm the destination
@@ -206,9 +367,9 @@ jobs:
       # simulator defers it into the middle of the session. This step boots the
       # device itself and waits, by condition, until the renders are done; its
       # WADDLE_SIMULATOR_SETTLED / WADDLE_SIMULATOR_NOT_SETTLED line says which
-      # kind of run this was. It costs minutes on every run; the script's
-      # header and docs/learnings/ui-test-launch-flakes-and-the-wallpaper-
-      # gallery.md say why that is the price.
+      # kind of run this was. It costs minutes on every run, every shard
+      # included; the script's header and docs/learnings/ui-test-launch-
+      # flakes-and-the-wallpaper-gallery.md say why that is the price.
       - name: Boot the simulator and wait for it to settle
         id: simulator
         run: Scripts/prepare-ui-test-simulator.sh "$SIM_DEVICE" "$SIMULATOR_OS"
@@ -218,11 +379,11 @@ jobs:
       # break out of the command.
       - name: Run UI tests
         env:
+          KIND: ${{ matrix.kind }}
+          SHARD: ${{ matrix.shard }}
           ONLY_TESTING: ${{ inputs.only_testing }}
         run: |
           ARGS=(
-            -project App/Waddle.xcodeproj
-            -scheme Waddle
             -destination "platform=iOS Simulator,name=$SIM_DEVICE,OS=$SIMULATOR_OS"
             -resultBundlePath UITestResults.xcresult
           )
@@ -232,7 +393,23 @@ jobs:
           # unconditionally rather than only on the default path: a dispatch of
           # only_testing=WaddleUITests would otherwise pull it back in. Skipping
           # a test that the filter never selected is a harmless no-op.
+          # Scripts/check-ui-test-shards.sh reads this line: the shard list
+          # marks RealWADTests `none`, and this skip is what makes that true.
           ARGS+=(-skip-testing:WaddleUITests/RealWADTests)
+          if [ "$KIND" = full ]; then
+            # This shard's classes, from .github/ui-test-shards.txt. The
+            # assignment fails the step if the list does not give the shard
+            # any; an empty filter would run the whole suite.
+            shard_args="$(Scripts/ui-test-shards.sh args "$SHARD")"
+            echo "Shard $SHARD runs:"
+            echo "${shard_args//-only-testing:WaddleUITests\//  }"
+            while IFS= read -r arg; do ARGS+=("$arg"); done <<< "$shard_args"
+            xctestrun=(build/Build/Products/*.xctestrun)
+            [ -f "${xctestrun[0]}" ] || { echo "::error::the downloaded build has no .xctestrun"; exit 1; }
+            xcodebuild -xctestrun "${xctestrun[0]}" "${ARGS[@]}" test-without-building
+            exit
+          fi
+          ARGS+=(-project App/Waddle.xcodeproj -scheme Waddle)
           if [ -n "$ONLY_TESTING" ]; then
             ARGS+=(-only-testing:"$ONLY_TESTING")
           elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -247,7 +424,10 @@ jobs:
             ARGS+=(-only-testing:WaddleUITests/HiddenGamesScreenTests)
             ARGS+=(-only-testing:WaddleUITests/ShipUITests)
           else
-            ARGS+=(-only-testing:WaddleUITests)
+            # Unreachable: the plan job makes every other event a full,
+            # sharded job. Refuse rather than run something unplanned.
+            echo "::error::no test selection for kind \"$KIND\" on \"$GITHUB_EVENT_NAME\""
+            exit 1
           fi
           xcodebuild "${ARGS[@]}" test
 
@@ -263,8 +443,35 @@ jobs:
           SIM_UDID: ${{ steps.simulator.outputs.udid }}
         run: Scripts/ui-test-launch-report.sh "$SIM_UDID" UITestResults.xcresult simulator-log
 
-      # The phone's artifacts keep their old names; the iPad's carry a suffix
-      # so the two legs of one run do not collide.
+      # The authority for "every test class in exactly one shard". The plan
+      # job's check reads the Swift sources and misses a class declared in
+      # a form it does not parse (PR #600's review); this one asks the build
+      # these shards ran which tests it contains, as XCTest names them, and
+      # checks that list against .github/ui-test-shards.txt. It runs after
+      # the tests and the log collection, so nothing about the test session
+      # changes, and on a failed test run too (`!cancelled()`), so a red
+      # shard still reports a missing class. About a minute: xcodebuild
+      # launches the runner on the settled simulator to list the tests.
+      - name: Check every built test class is in one shard
+        if: ${{ !cancelled() && matrix.kind == 'full' && steps.simulator.outputs.udid != '' }}
+        run: |
+          out="$RUNNER_TEMP/ui-test-enumeration.json"
+          # xcodebuild refuses to overwrite an existing output file.
+          rm -f "$out"
+          xctestrun=(build/Build/Products/*.xctestrun)
+          xcodebuild test-without-building \
+            -xctestrun "${xctestrun[0]}" \
+            -destination "platform=iOS Simulator,name=$SIM_DEVICE,OS=$SIMULATOR_OS" \
+            -only-testing:WaddleUITests \
+            -enumerate-tests \
+            -test-enumeration-style flat \
+            -test-enumeration-format json \
+            -test-enumeration-output-path "$out"
+          Scripts/check-ui-test-shards.sh --built "$out"
+
+      # The phone's single-job artifacts keep their old names; the iPad's
+      # carry a suffix, and a shard's its number, so no two jobs of one run
+      # collide.
       - name: Upload simulator log
         if: always() && steps.simulator.outputs.udid != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
