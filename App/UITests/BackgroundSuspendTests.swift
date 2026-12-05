@@ -179,8 +179,10 @@ final class BackgroundSuspendTests: XCTestCase {
         XCTAssertTrue(setup.buttons["game-\(copyName)"].waitForExistence(timeout: 5), "the copy never appeared")
         setup.terminate()
 
+        // Keep the store the setup launch wrote: a plain provideFreedoom()
+        // resets it, and the copy with it.
         let app = XCUIApplication()
-        app.provideFreedoom()
+        app.provideFreedoom(keepingStore: true)
         app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "30"
         app.holdAutoquit()
         app.launchEnvironment["WADDLE_TEST_WARP"] = "1"
