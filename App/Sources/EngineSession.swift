@@ -56,7 +56,7 @@ enum EngineSession {
     /// The SoundFont the most recent session was set to play but could not
     /// (issue #608): missing, or unreadable. The music played with SONiVOX
     /// instead, and the shelf tells the player. Nil when nothing fell back.
-    private(set) static var lastMusicFallback: String?
+    private(set) static var lastMusicFallback: SoundFontFolder.Fallback?
 
     #if DEBUG
     /// Sessions started in this launch; WADDLE_TEST_DEH_SESSIONS counts them.
@@ -167,6 +167,24 @@ enum EngineSession {
             }
         }
         defer { autoquitGate = nil }
+
+        // Test-only (review of PR #620): WADDLE_TEST_MIDI_REAPPLY_AFTER=<s>
+        // re-initialises the playing MIDI device that many seconds into
+        // every session, as the engine menu does when FluidSynth Reverb or
+        // Chorus is toggled; a test then reads what woof.cfg would save.
+        if let secondsString = ProcessInfo.processInfo
+            .environment["WADDLE_TEST_MIDI_REAPPLY_AFTER"],
+            let seconds = Double(secondsString)
+        {
+            Thread.detachNewThread {
+                Thread.sleep(forTimeInterval: seconds)
+                DispatchQueue.main.async {
+                    if isCurrentGeneration(generation) && isRunning {
+                        WoofIOS_DebugRequestMidiReapply()
+                    }
+                }
+            }
+        }
         #endif
 
         isRunning = true
@@ -308,7 +326,8 @@ enum EngineSession {
         lastErrorMessage = code == 0 ? nil
             : String(cString: WoofIOS_LastErrorMessage())
         let fallback = String(cString: WoofIOS_MusicFallback())
-        lastMusicFallback = fallback.isEmpty ? nil : fallback
+        lastMusicFallback = fallback.isEmpty ? nil
+            : WoofIOS_MusicFallbackIsWADSoundFont() ? .wadSoundFont : .soundFont(fallback)
         return code
     }
 }

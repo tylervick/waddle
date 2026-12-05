@@ -14,7 +14,15 @@ final class SoundFontFolderTests: XCTestCase {
     }
 
     func testFallbackNoticeNamesTheSoundFontAndWhatPlayed() {
-        XCTAssertEqual(SoundFontFolder.fallbackNotice(soundFont: "TimGM6mb.sf2"),
+        XCTAssertEqual(SoundFontFolder.Fallback.soundFont("TimGM6mb.sf2").notice,
                        "TimGM6mb.sf2 couldn't be loaded, so music played with SONiVOX.")
+    }
+
+    /// Review of PR #620: a WAD's broken SNDFONT lump was announced as
+    /// "SNDFONT couldn't be loaded", a file the player does not have.
+    func testAGamesOwnSoundFontIsNotAnnouncedAsAFile() {
+        let notice = SoundFontFolder.Fallback.wadSoundFont.notice
+        XCTAssertEqual(notice, "This game's own SoundFont couldn't be loaded, so music played with SONiVOX.")
+        XCTAssertFalse(notice.contains("SNDFONT"))
     }
 }

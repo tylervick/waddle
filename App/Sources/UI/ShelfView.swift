@@ -1215,8 +1215,8 @@ struct ShelfView: View {
                                           engineMessage: EngineSession.lastErrorMessage))
             // The chosen SoundFont could not be used (issue #608): the
             // session played SONiVOX, and this is the only place that says so.
-            if let soundFont = EngineSession.lastMusicFallback {
-                ImportNotices.shared.post(message: SoundFontFolder.fallbackNotice(soundFont: soundFont))
+            if let fallback = EngineSession.lastMusicFallback {
+                ImportNotices.shared.post(message: fallback.notice)
             }
         } catch {
             let message = LaunchFailure.message(for: error)

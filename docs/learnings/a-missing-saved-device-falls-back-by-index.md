@@ -27,7 +27,17 @@ Two more traps in the same place:
   that initialises, device 0"**, which is EAS only by the order of the lists
   (`Scripts/check-midi-module-order.sh` pins that order).
 
-#608 fixed all three as Waddle patches (listed in `Engine/WOOF_UPSTREAM.md`).
+- **The name is cut to 25 characters.** Upstream names a FluidSynth device
+  by the first 25 characters of its file, so two SoundFonts sharing them were
+  one name, and a restore by name picked the first (review of PR #620).
+- **The saved name is rewritten by more than a device choice.** The engine
+  menu re-runs `I_SetMidiPlayer` when FluidSynth Reverb or Chorus (or an OPL3
+  setting) changes, and that wrote the playing device's list entry over the
+  saved choice. In a game with a SNDFONT lump that entry is
+  `FluidSynth: SNDFONT`, which then played SONiVOX in every later game
+  without a notice (review of PR #620).
+
+#608 fixed all of these as Waddle patches (listed in `Engine/WOOF_UPSTREAM.md`).
 The lists are rebuilt in each `I_InitMusic`. A missing FluidSynth choice plays
 the WAD's `SNDFONT` lump if there is one, and otherwise EAS by name. A device
 that fails falls back to EAS by name. The player's FluidSynth choice is kept,

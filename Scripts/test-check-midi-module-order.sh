@@ -69,6 +69,18 @@ fixture "$TMP/no-fl.c" stream_eas_module stream_opl_module
 expect_fail "$TMP/no-fl.c" 'must end with stream_fl_module' "FluidSynth missing"
 pass "refuses an array without FluidSynth"
 
+# 5b. An entry with a trailing comment is still an entry (review of PR #620):
+# the check used to read "&stream_fl_module, // FluidSynth" as no entry at
+# all and refuse a correct order.
+fixture "$TMP/commented.c" stream_eas_module stream_opl_module stream_fl_module
+sed -i.bak -e 's|&stream_fl_module,|\&stream_fl_module, // FluidSynth, last (#607)|' \
+    -e 's|&stream_eas_module,|\&stream_eas_module, /* SONiVOX */|' "$TMP/commented.c"
+grep -q 'stream_fl_module, // FluidSynth' "$TMP/commented.c" || fail "commented fixture did not apply"
+"$CHECK" "$TMP/commented.c" > "$TMP/out" 2>&1 || fail "a commented entry was not read: $(cat "$TMP/out")"
+grep -q 'stream_eas_module stream_opl_module stream_fl_module' "$TMP/out" \
+    || fail "commented entries read wrongly: $(cat "$TMP/out")"
+pass "reads entries that carry a trailing comment"
+
 # 6. Fails closed: the array renamed, the file missing, the array empty.
 sed 's/midi_modules\[\] =/midi_players[] =/' "$REAL" > "$TMP/renamed.c"
 expect_fail "$TMP/renamed.c" 'no complete midi_modules initialiser' "renamed array"

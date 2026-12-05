@@ -29,8 +29,9 @@ SRC="${1:-$ROOT/Engine/woof/src/i_oalmusic.c}"
 entries="$(awk '
     /^static stream_module_t \*midi_modules\[\] =/ { inside = 1; next }
     inside && /^};/ { inside = 0; done = 1; exit }
-    inside && /^[ \t]*&stream_[a-z0-9_]+_module,?[ \t]*$/ {
-        e = $0; gsub(/[ \t&,]/, "", e); print e
+    # An entry may carry a trailing // or /* */ comment (review of PR #620).
+    inside && /^[ \t]*&stream_[a-z0-9_]+_module,?[ \t]*(\/\/.*|\/\*.*\*\/[ \t]*)?$/ {
+        match($0, /stream_[a-z0-9_]+_module/); print substr($0, RSTART, RLENGTH)
     }
     END { if (!done) exit 3 }
 ' "$SRC")" || {

@@ -143,11 +143,24 @@ void WoofIOS_SetSoundFontDirectory(const char *path);
 // After a session: the SoundFont the player chose that the session could not
 // use (missing from the folder, or unreadable), as its file name; "" if the
 // session played what was chosen. The music played with SONiVOX EAS instead.
-// Cleared when the next session starts its music.
+// Cleared when the next session starts. The name is the SoundFont's full file
+// name, even where the engine's menu shortens it.
 const char *WoofIOS_MusicFallback(void);
 
+// True when what fell back was the SNDFONT lump of the WAD being played, not
+// a SoundFont of the player's: WoofIOS_MusicFallback() is then "SNDFONT",
+// which names no file the player has.
+bool WoofIOS_MusicFallbackIsWADSoundFont(void);
+
+// Debug/test only: asks the engine to re-initialise the MIDI device that is
+// playing at its next tic, as its own menu does when a FluidSynth or OPL3
+// setting is toggled (review of PR #620).
+void WoofIOS_DebugRequestMidiReapply(void);
+
 // Debug/test telemetry only:
-// "dev=<device that played>|fmt=<last song's format>|fallback=<as above>|fldevices=<n>"
+// "dev=<device that played>|fmt=<last song's format>|fallback=<as above>|
+//  fallbackwad=<1 if it was a WAD's SNDFONT>|fldevices=<n>|
+//  saved=<the device name woof.cfg saves>"
 // for the most recent session, n being the FluidSynth devices it listed.
 const char *WoofIOS_DebugMusicState(void);
 

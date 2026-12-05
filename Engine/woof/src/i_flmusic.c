@@ -560,10 +560,16 @@ static const char **I_FL_DeviceList(void)
     for (int i = 0; i < array_size(soundfonts); ++i)
     {
         char *name = M_StringDuplicate(M_BaseName(soundfonts[i]));
+#ifndef WOOF_IOS
+        // Waddle patch (#608, review of PR #620): not on iOS. The device name
+        // is what woof.cfg saves and the app is told, so it must name one
+        // file; two SoundFonts sharing their first 25 characters restored to
+        // the wrong one. The menu shows a shortened copy (I_DeviceDisplayList).
         if (strlen(name) > NAME_MAX_LENGTH)
         {
             name[NAME_MAX_LENGTH] = '\0';
         }
+#endif
         array_push(devices, M_StringJoin("FluidSynth: ", name));
         free(name);
     }

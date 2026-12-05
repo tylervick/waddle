@@ -5434,7 +5434,14 @@ static void UpdateWeaponSlotStrings(void)
 
 static const char **GetMidiPlayerStrings(void)
 {
+#ifdef WOOF_IOS
+    // Waddle patch (review of PR #620): FluidSynth device names are full
+    // file names on iOS; the menu shows them shortened, as upstream did.
+    extern const char **I_DeviceDisplayList(void);
+    return I_DeviceDisplayList();
+#else
     return I_DeviceList();
+#endif
 }
 
 static const char **GetScreenSizeStrings(void)

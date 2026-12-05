@@ -887,6 +887,12 @@ void TryRunTics(void)
         NetUpdate(); // check for new console commands
     }
 
+#ifdef WOOF_IOS
+    // Test seam (review of PR #620): what the engine menu does when a
+    // FluidSynth or OPL3 setting changes, at a tic boundary.
+    extern void WoofIOS_DebugServiceMidiReapply(void);
+    WoofIOS_DebugServiceMidiReapply();
+#endif
     // killough 3/16/98: change consoleplayer to displayplayer
     S_UpdateSounds(players[displayplayer].mo); // move positional sounds
 }

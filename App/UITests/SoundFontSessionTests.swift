@@ -138,6 +138,126 @@ final class SoundFontSessionTests: XCTestCase {
         XCTAssertEqual(chosen["fallback"], "", "\(chosen)")
     }
 
+    // MARK: - Review of PR #620
+
+    /// Finding 1: re-initialising the playing device mid-session (what the
+    /// engine menu does when FluidSynth Reverb or Chorus is toggled) in a
+    /// game with a SNDFONT lump must not save "FluidSynth: SNDFONT" over the
+    /// player's SoundFont: the next game must play that SoundFont again.
+    @MainActor
+    func testAWADsSoundFontNeverReplacesTheSavedChoice() throws {
+        try SoundFontFixture.write(to: soundFonts.appendingPathComponent("Alpha.sf2"))
+        let wad = try temporaryWAD(lump: SoundFontFixture.data())
+        defer { try? FileManager.default.removeItem(at: wad) }
+        let app = launch(choosing: "FluidSynth: Alpha.sf2",
+                         extra: ["WADDLE_TEST_PWAD_1": wad.path,
+                                 "WADDLE_TEST_MIDI_REAPPLY_AFTER": "3"])
+
+        let first = play(app, name: "s1-sndfont-reapplied")
+        XCTAssertEqual(first["dev"], "FluidSynth: SNDFONT", "\(first)")
+        XCTAssertEqual(first["saved"], "FluidSynth: Alpha.sf2",
+                       "a re-initialised SNDFONT session saved the WAD's SoundFont: \(first)")
+
+        let second = play(app, name: "s2-plain")
+        XCTAssertEqual(second["dev"], "FluidSynth: Alpha.sf2",
+                       "the next game did not play the player's SoundFont: \(second)")
+        XCTAssertEqual(second["fallback"], "", "\(second)")
+    }
+
+    /// Finding 2: two SoundFonts whose names share their first 25 characters
+    /// are two devices, the saved name is the full file name, and a missing
+    /// one is announced by its full name.
+    @MainActor
+    func testSoundFontsAreKnownByTheirFullNames() throws {
+        let full = "Arachno SoundFont - Version 1.0.sf2"
+        let lite = "Arachno SoundFont - Version 1.0 lite.sf2"
+        try SoundFontFixture.write(to: soundFonts.appendingPathComponent(full))
+        try SoundFontFixture.write(to: soundFonts.appendingPathComponent(lite))
+        let app = launch(choosing: "FluidSynth: \(lite)")
+
+        let first = play(app, name: "s1-lite")
+        XCTAssertEqual(first["dev"], "FluidSynth: \(lite)", "\(first)")
+        XCTAssertEqual(first["saved"], "FluidSynth: \(lite)", "\(first)")
+        XCTAssertEqual(first["fldevices"], "2", "\(first)")
+
+        try FileManager.default.removeItem(at: soundFonts.appendingPathComponent(lite))
+        let second = play(app, name: "s2-lite-deleted")
+        XCTAssertEqual(second["dev"], "SONiVOX EAS Wavetable",
+                       "a missing SoundFont restored to its namesake: \(second)")
+        XCTAssertEqual(second["fallback"], lite, "\(second)")
+        XCTAssertTrue(noticeShown(app, containing: "\(lite) couldn't be loaded"),
+                      "the notice did not give the SoundFont's full name")
+    }
+
+    /// Finding 2, existing configs: a name saved in the old 25-character form
+    /// restores to the one SoundFont it begins, and is saved in full after.
+    @MainActor
+    func testANameSavedShortenedStillRestores() throws {
+        let lite = "Arachno SoundFont - Version 1.0 lite.sf2"
+        try SoundFontFixture.write(to: soundFonts.appendingPathComponent(lite))
+        let app = launch(choosing: "FluidSynth: " + String(lite.prefix(25)))
+        let state = play(app, name: "shortened")
+        XCTAssertEqual(state["dev"], "FluidSynth: \(lite)", "\(state)")
+        XCTAssertEqual(state["saved"], "FluidSynth: \(lite)", "\(state)")
+        XCTAssertEqual(state["fallback"], "", "\(state)")
+    }
+
+    /// Finding 3: a session that ends before its music starts (an engine
+    /// error loading its WADs) reports no fallback, not the previous
+    /// session's.
+    @MainActor
+    func testASessionThatErrorsEarlyReportsNoFallback() throws {
+        let bad = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notawad-\(UUID().uuidString.prefix(6)).wad")
+        try Data("XWAD this is not a WAD file".utf8).write(to: bad)
+        defer { try? FileManager.default.removeItem(at: bad) }
+        let app = launch(choosing: "FluidSynth: Gone.sf2",
+                         extra: ["WADDLE_TEST_PWAD_2": bad.path, "WADDLE_TEST_NOGUI": "1"])
+
+        let first = play(app, name: "s1-missing")
+        XCTAssertEqual(first["fallback"], "Gone.sf2", "\(first)")
+        let ok = app.descendants(matching: .any).matching(identifier: "importNoticeBanner").firstMatch
+        if ok.waitForExistence(timeout: 5) { ok.tap() }
+
+        let tile = app.buttons.matching(NSPredicate(format:
+            "identifier BEGINSWITH 'game-' AND identifier CONTAINS 'Freedoom Phase 2'")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 30), "tile missing")
+        tile.tap()
+        let alert = app.alerts["Couldn't run this game"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 60), "the bad WAD did not end the session in an error")
+        alert.buttons.firstMatch.tap()
+        let label = app.staticTexts["musicStateLabel"]
+        XCTAssertTrue(label.waitForExistence(timeout: 10), "no music state")
+        let second = Self.fields(label.label)
+        XCTAssertEqual(second["fallback"], "",
+                       "a session that never started its music reported the previous fallback: \(second)")
+    }
+
+    /// Finding 4: a WAD's own SoundFont that cannot be read is announced as
+    /// the game's SoundFont, not as a file called SNDFONT.
+    @MainActor
+    func testABrokenSNDFONTLumpIsAnnouncedAsTheGamesSoundFont() throws {
+        try SoundFontFixture.write(to: soundFonts.appendingPathComponent("Alpha.sf2"))
+        var junk = [UInt8](repeating: 0, count: 32 * 1024)
+        for i in junk.indices { junk[i] = UInt8.random(in: 0...255) }
+        let wad = try temporaryWAD(lump: Data(junk))
+        defer { try? FileManager.default.removeItem(at: wad) }
+        let app = launch(choosing: "FluidSynth: Alpha.sf2", extra: ["WADDLE_TEST_PWAD_1": wad.path])
+        let state = play(app, name: "broken-sndfont", failOnAlert: true)
+        XCTAssertEqual(state["dev"], "SONiVOX EAS Wavetable", "\(state)")
+        XCTAssertEqual(state["fallbackwad"], "1", "\(state)")
+        XCTAssertEqual(state["saved"], "FluidSynth: Alpha.sf2", "\(state)")
+        XCTAssertTrue(noticeShown(app, containing: "This game's own SoundFont couldn't be loaded"),
+                      "the notice did not say it was the game's own SoundFont")
+    }
+
+    private func temporaryWAD(lump: Data) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sndfont-\(UUID().uuidString.prefix(6)).wad")
+        try SoundFontFixture.pwad(lumpName: "SNDFONT", lump: lump).write(to: url)
+        return url
+    }
+
     // MARK: - Helpers
 
     /// Launches with Freedoom, this test's SoundFont folder and a fresh

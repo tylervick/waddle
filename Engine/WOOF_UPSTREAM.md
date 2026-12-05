@@ -202,15 +202,33 @@ Current patches:
     SoundFont), before upstream's first-module-that-initialises loop.
   - **Choice kept.** A FluidSynth choice the session could not honour stays
     `midi_player_string` (`kept_choice`), so re-importing the SoundFont brings
-    it back. The menu index shows what actually played.
+    it back. The menu index shows what actually played. Only the player
+    picking another device changes what is saved: `I_SetMidiPlayer`
+    re-initialising the device already playing (the menu does this when
+    FluidSynth Reverb or Chorus, or an OPL3 setting, changes) and any
+    selection of a WAD's `FluidSynth: SNDFONT` leave it as it was. Saved,
+    the SNDFONT name played SONiVOX in every later game without a notice
+    (review of PR #620).
+  - **Full names.** FluidSynth devices are named by the whole file name, not
+    upstream's first 25 characters, so two SoundFonts sharing a prefix are
+    two devices and `woof.cfg` and the app's notice name the right file. The
+    engine menu shows a shortened copy (`I_DeviceDisplayList`, read by
+    `mn_setup.c`'s `GetMidiPlayerStrings`). A name saved in the old 25-character
+    form restores to the one SoundFont it begins, and is then saved in full.
   - **No box.** `I_FL_InitStream` logs a SoundFont it cannot load instead of
     `I_MessageBox`, which held the session before it started.
   - **Dynamic sample loading.** `synth.dynamic-sample-loading` is on: only the
     samples presets use are loaded (FluidR3_GM's 148 MB: +54 MB over EAS
     instead of +159 MB, measured for #596).
   - **Reporting.** `WoofIOS_MusicFallback()` names the SoundFont a session
-    could not use, for the app's notice. `WoofIOS_DebugMusicState()` reports
-    the device, format and fallback for `SoundFontSessionTests`.
+    could not use, for the app's notice, and
+    `WoofIOS_MusicFallbackIsWADSoundFont()` says when it was a WAD's own SNDFONT
+    lump. Both are reset at every session start in `WoofIOS_Run`, so a session
+    that ends before its music starts reports nothing.
+    `WoofIOS_DebugMusicState()` reports the device, format, fallback and saved
+    name for `SoundFontSessionTests`, and `WoofIOS_DebugRequestMidiReapply()`
+    (serviced at a tic boundary in `d_loop.c`) re-initialises the device as the
+    menu does.
 
   The device order these rely on (EAS first, FluidSynth last) is checked by
   `Scripts/check-midi-module-order.sh`.

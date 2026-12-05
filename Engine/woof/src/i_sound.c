@@ -649,10 +649,19 @@ static const char **all_devices = NULL;
 // unreadable), as its device name without the "FluidSynth: " prefix; empty
 // when nothing fell back. Read by the app after the session through
 // WoofIOS_MusicFallback, cleared at the next session's I_InitMusic.
-static char music_fallback[64];
+static char music_fallback[256];
+// What music_fallback names: the player's own SoundFont, or the SNDFONT
+// lump of the WAD being played (WoofIOS_MusicFallbackIsWADSoundFont).
+static boolean music_fallback_is_wad;
+// The combined-list index of the device that is playing now, -1 before one
+// does this session; I_SetMidiPlayer uses it to tell a re-initialisation of
+// the same device (a synth setting changed) from a device the player chose.
+static int playing_device = -1;
+// The engine menu's copy of the device list, FluidSynth names shortened.
+static const char **display_devices = NULL;
 // Debug/test telemetry (WoofIOS_DebugMusicState): the device this session's
 // music actually initialised, and the format of the last song registered.
-static char music_device_now[64];
+static char music_device_now[256];
 static char music_format_now[64];
 // The player's FluidSynth choice, kept across a session that had to play
 // something else (see I_InitMusic). Owned here; replaced, never shared.
@@ -678,8 +687,27 @@ static int DeviceIndex(const char *name)
 
 static void NoteFallback(const char *device)
 {
+    // A WAD's own SoundFont is not a file the player has: the app words its
+    // notice differently (review of PR #620).
+    music_fallback_is_wad = !strcasecmp(device, SNDFONT_DEVICE);
     M_StringCopy(music_fallback, device + strlen(FLUIDSYNTH_PREFIX),
                  sizeof(music_fallback));
+}
+
+// Called by WoofIOS_Run at every session start: a session that ends before
+// I_InitMusic (an I_Error while loading its WADs, -nomusic) must not report
+// the previous session's fallback (review of PR #620).
+void I_ResetSessionMusicReport(void)
+{
+    music_fallback[0] = '\0';
+    music_fallback_is_wad = false;
+    music_device_now[0] = '\0';
+    music_format_now[0] = '\0';
+}
+
+boolean I_MusicFallbackIsWADSoundFont(void)
+{
+    return music_fallback_is_wad;
 }
 
 // Upstream builds the device lists once per process; see
@@ -690,9 +718,36 @@ static void ResetMusicDeviceLists(void)
     extern void I_OAL_ResetDeviceList(void);
     I_OAL_ResetDeviceList();
     array_free(all_devices);
-    music_fallback[0] = '\0';
-    music_device_now[0] = '\0';
-    music_format_now[0] = '\0';
+    for (int i = 0; i < array_size(display_devices); ++i)
+    {
+        free((char *)display_devices[i]);
+    }
+    array_free(display_devices);
+    playing_device = -1;
+    I_ResetSessionMusicReport();
+}
+
+// The engine menu's MIDI Player strings (mn_setup.c): the device list with
+// FluidSynth's file names shortened to 25 characters as upstream shows them.
+// Display only: selection is by index, and woof.cfg saves the full name.
+const char **I_DeviceDisplayList(void)
+{
+    if (array_size(display_devices))
+    {
+        return display_devices;
+    }
+    const char **strings = I_DeviceList();
+    for (int i = 0; i < array_size(strings); ++i)
+    {
+        char *shown = M_StringDuplicate(strings[i]);
+        const size_t limit = strlen(FLUIDSYNTH_PREFIX) + 25;
+        if (IsFluidSynthDevice(shown) && strlen(shown) > limit)
+        {
+            shown[limit] = '\0';
+        }
+        array_push(display_devices, shown);
+    }
+    return display_devices;
 }
 
 const char *I_MusicFallback(void)
@@ -708,6 +763,12 @@ const char *I_DebugMusicDevice(void)
 const char *I_DebugMusicFormat(void)
 {
     return music_format_now;
+}
+
+// The device name woof.cfg would save right now.
+const char *I_DebugSavedMidiPlayer(void)
+{
+    return midi_player_string ? midi_player_string : "";
 }
 
 // Initialises device `device` of the combined list, as upstream's first loop
@@ -728,6 +789,7 @@ static boolean InitDevice(int device)
                 midi_module = music_modules[i];
                 midi_player_menu = device;
                 midi_player_string = strings[device - count_devices];
+                playing_device = device;
                 return true;
             }
             return false;
@@ -754,6 +816,24 @@ void I_SetMidiPlayer(void)
     }
 
 #ifdef WOOF_IOS
+    // Waddle patch (review of PR #620): what woof.cfg saves changes only when
+    // the player picks another device. Re-initialising the device already
+    // playing (FluidSynth Reverb or Chorus, an OPL3 setting: the engine menu
+    // re-runs this) leaves the saved name alone, and so does selecting a
+    // WAD's own SNDFONT lump, which is never the player's to keep: saved, it
+    // played SONiVOX in every later game without a word. KeepSavedChoice()
+    // below applies both after whichever device initialised.
+    const char *saved_choice = midi_player_string;
+    const boolean reinit = (device == playing_device);
+#define KeepSavedChoice()                                               \
+    do                                                                  \
+    {                                                                   \
+        if (reinit || !strcasecmp(midi_player_string, SNDFONT_DEVICE)) \
+        {                                                               \
+            midi_player_string = saved_choice;                          \
+        }                                                               \
+    } while (0)
+
     // Waddle patch (#608): when the chosen device does not initialise, fall
     // back to SONiVOX EAS by name. Upstream's loop below takes the first
     // module that initialises with its device 0, which is EAS only by the
@@ -767,6 +847,7 @@ void I_SetMidiPlayer(void)
             {
                 M_StringCopy(music_device_now, midi_player_string,
                              sizeof(music_device_now));
+                KeepSavedChoice();
                 return;
             }
             if (IsFluidSynthDevice(strings[device]))
@@ -779,9 +860,11 @@ void I_SetMidiPlayer(void)
         {
             M_StringCopy(music_device_now, midi_player_string,
                          sizeof(music_device_now));
+            KeepSavedChoice();
             return;
         }
     }
+#undef KeepSavedChoice
 #endif
 
     int count_devices = 0;
@@ -906,6 +989,32 @@ boolean I_InitMusic(void)
     // A FluidSynth choice is kept (below), so it returns when the SoundFont
     // does. A fresh config's empty name is not "missing": device 0 is EAS.
     const char *requested = midi_player_string;
+
+    // Review of PR #620: device names were cut to 25 characters before this
+    // patch, so a saved FluidSynth name may be that cut form. It restores to
+    // the one SoundFont whose full name it begins, and is saved in full from
+    // now on; two such SoundFonts make it ambiguous, so it counts as missing.
+    if (!named && IsFluidSynthDevice(requested)
+        && strlen(requested) == strlen(FLUIDSYNTH_PREFIX) + 25)
+    {
+        int match = -1;
+        for (int i = 0; i < array_size(strings); ++i)
+        {
+            if (IsFluidSynthDevice(strings[i])
+                && !strncasecmp(strings[i], requested, strlen(requested)))
+            {
+                match = (match == -1) ? i : -2;
+            }
+        }
+        if (match >= 0)
+        {
+            midi_player_menu = match;
+            midi_player_string = strings[match];
+            requested = strings[match];
+            named = true;
+        }
+    }
+
     if (!named && *requested)
     {
         const int eas = DeviceIndex(EAS_DEVICE);

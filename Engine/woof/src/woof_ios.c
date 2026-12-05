@@ -342,6 +342,11 @@ int WoofIOS_Run(int argc, char **argv)
     G_ResetSessionPlayers();
     extern void S_ResetSessionMusic(void);
     S_ResetSessionMusic();
+    // What the app reads after this session about its music (#608). Reset
+    // here, not only in I_InitMusic, so a session that ends before its music
+    // starts reports nothing rather than the previous session's fallback.
+    extern void I_ResetSessionMusicReport(void);
+    I_ResetSessionMusicReport();
 
     // Automap, HUD, rewind and renderer state the next session read before
     // rewriting it (issue #268). The SDL objects (gamepad, rumble, texture)
@@ -1699,13 +1704,50 @@ const char *WoofIOS_MusicFallback(void)
     return I_MusicFallback();
 }
 
+// Debug/test seam (review of PR #620): re-initialises the MIDI device that
+// is playing, exactly as the engine menu's SetMidiPlayer does when FluidSynth
+// Reverb or Chorus (or an OPL3 setting) is toggled. The request is taken at
+// the next tic boundary (d_loop.c), never inside the UIKit callback.
+static volatile int midi_reapply_requested;
+
+void WoofIOS_DebugRequestMidiReapply(void)
+{
+    midi_reapply_requested = 1;
+}
+
+void WoofIOS_DebugServiceMidiReapply(void)
+{
+    if (!midi_reapply_requested)
+    {
+        return;
+    }
+    midi_reapply_requested = 0;
+    extern void I_SetMidiPlayer(void);
+    extern void S_StopMusic(void);
+    extern void S_RestartMusic(void);
+    extern void S_SetMusicVolume(int volume);
+    extern int snd_MusicVolume;
+    S_StopMusic();
+    I_SetMidiPlayer();
+    S_SetMusicVolume(snd_MusicVolume);
+    S_RestartMusic();
+}
+
+bool WoofIOS_MusicFallbackIsWADSoundFont(void)
+{
+    extern boolean I_MusicFallbackIsWADSoundFont(void);
+    return I_MusicFallbackIsWADSoundFont();
+}
+
 const char *WoofIOS_DebugMusicState(void)
 {
     extern const char *I_DebugMusicDevice(void);
     extern const char *I_DebugMusicFormat(void);
     extern const char *I_MusicFallback(void);
     extern const char **I_DeviceList(void);
-    static char buf[256];
+    extern boolean I_MusicFallbackIsWADSoundFont(void);
+    extern const char *I_DebugSavedMidiPlayer(void);
+    static char buf[1024];
     const char **devices = I_DeviceList();
     int fluidsynth = 0;
     for (int i = 0; i < array_size(devices); ++i)
@@ -1715,9 +1757,11 @@ const char *WoofIOS_DebugMusicState(void)
             fluidsynth++;
         }
     }
-    snprintf(buf, sizeof(buf), "dev=%s|fmt=%s|fallback=%s|fldevices=%d",
+    snprintf(buf, sizeof(buf),
+             "dev=%s|fmt=%s|fallback=%s|fallbackwad=%d|fldevices=%d|saved=%s",
              I_DebugMusicDevice(), I_DebugMusicFormat(), I_MusicFallback(),
-             fluidsynth);
+             I_MusicFallbackIsWADSoundFont() ? 1 : 0, fluidsynth,
+             I_DebugSavedMidiPlayer());
     return buf;
 }
 

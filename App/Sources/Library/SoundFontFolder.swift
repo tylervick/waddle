@@ -17,4 +17,24 @@ enum SoundFontFolder {
     static func fallbackNotice(soundFont name: String) -> String {
         "\(name) couldn't be loaded, so music played with SONiVOX."
     }
+
+    /// The same for a game that carries its own SoundFont (a WAD's SNDFONT
+    /// lump) that FluidSynth could not read. "SNDFONT" names no file the
+    /// player has, so the notice says whose SoundFont it was.
+    static let wadFallbackNotice = "This game's own SoundFont couldn't be loaded, so music played with SONiVOX."
+
+    /// What a session could not play, as the engine reports it.
+    enum Fallback: Equatable {
+        /// One of the player's SoundFonts, by its full file name.
+        case soundFont(String)
+        /// The SNDFONT lump of the WAD being played.
+        case wadSoundFont
+
+        var notice: String {
+            switch self {
+            case .soundFont(let name): SoundFontFolder.fallbackNotice(soundFont: name)
+            case .wadSoundFont: SoundFontFolder.wadFallbackNotice
+            }
+        }
+    }
 }
