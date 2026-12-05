@@ -109,6 +109,7 @@ LIBVORBIS_TAG="v1.3.7"
 LIBSNDFILE_TAG="1.2.2"
 LIBFLAC_TAG="1.5.0"
 LIBOPUS_TAG="v1.6.1"
+FLUIDSYNTH_TAG="v2.6.3"
 EOF
     printf '#define MZ_VERSION "11.3.1"\n' > "$d/Engine/woof/third-party/miniz/miniz.h"
     printf '#define SPNG_VERSION_MAJOR 0\n#define SPNG_VERSION_MINOR 7\n#define SPNG_VERSION_PATCH 4\n' \
@@ -128,6 +129,7 @@ EOF
     printf '1.4.3\n1.5.0\n' > "$d/remotes/flac.tags"
     printf 'v1.5.2\nv1.6\nv1.6.1\n' > "$d/remotes/opus.tags"
     printf 'v1.0.30\n1.2.1\n1.2.2\n' > "$d/remotes/libsndfile.tags"
+    printf 'V1_0_8\nv2.5.7\nv2.6.3\n' > "$d/remotes/fluidsynth.tags"
     printf 'v0.12.1\nv0.13.0\nv0.14.0-alpha\n' > "$d/remotes/freedoom.tags"
     echo "798acebd52b6cc1623dde556d3e3a236a25a41d1" > "$d/remotes/woof.master"
     printf 'v113\nv114\n3.0.2\n3.1.1\n' > "$d/remotes/miniz.tags"
@@ -152,7 +154,7 @@ line_for() { grep "^$1 " "$TMP/out" || true; }
 # --- 1. every pin current --------------------------------------------
 A="$TMP/a"; make_fixture "$A"
 run_check "$A" || { cat "$TMP/out" >&2; fail "all-current run exited non-zero"; }
-for pin in WOOF_COMMIT SDL_TAG OPENAL_TAG SONIVOX_TAG LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG FREEDOOM_VERSION; do
+for pin in WOOF_COMMIT SDL_TAG OPENAL_TAG SONIVOX_TAG LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG FLUIDSYNTH_TAG FREEDOOM_VERSION; do
     echo "$(line_for "$pin")" | grep -q ": current" || fail "$pin not reported current: $(line_for "$pin")"
 done
 for lib in miniz spng yyjson libebur128; do
@@ -269,5 +271,15 @@ fi
 echo "$(line_for SDL_TAG)" | grep -q "could not determine" \
     || fail "pin absent upstream not reported as undetermined: $(line_for SDL_TAG)"
 pass "reports a pin that upstream no longer has as undetermined"
+
+# --- 9. FluidSynth: CVS-era tags and release candidates are not releases ---
+# Its history mixes V1_0_8-style tags with vX.Y.Z, and it tags candidates.
+# Only a vX.Y.Z tag may count as a release, or the distance is wrong.
+I="$TMP/i"; make_fixture "$I"
+printf 'V2_9_9\nv2.6.4-rc1\nv2.6.4\n' >> "$I/remotes/fluidsynth.tags"
+run_check "$I" || { cat "$TMP/out" >&2; fail "fluidsynth-behind run exited non-zero"; }
+echo "$(line_for FLUIDSYNTH_TAG)" | grep -q "behind 1 release (newest v2.6.4)" \
+    || fail "fluidsynth distance wrong (a CVS tag or a candidate counted): $(line_for FLUIDSYNTH_TAG)"
+pass "counts only vX.Y.Z FluidSynth releases"
 
 echo "All check-deps-current tests passed."

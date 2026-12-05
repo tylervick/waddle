@@ -162,6 +162,19 @@ Current patches:
   consumer that hasn't already resolved it (Homebrew's OpenAL config
   masks this on macOS). Confirmed still required on this tree. Harmless
   everywhere, so not gated by `if(IOS)`.
+- `CMakeLists.txt` (top-level), `src/i_oalmusic.c` — FluidSynth (issue
+  #607, for #596). `find_package(FluidSynth)` is `REQUIRED`, as SONiVOX's is:
+  upstream's quiet find would drop the module from a build that asked for it.
+  In `midi_modules`, `stream_fl_module` moves from first to **last**, after
+  OPL3. `I_InitMusic` on a fresh config selects device 0, and
+  `I_SetMidiPlayer` falls back to the first module that initialises, so in
+  first place FluidSynth became the default whenever it had anything to play:
+  measured for #596, a fresh config with a SoundFont in its folder, or with a
+  WAD carrying a `SNDFONT` lump, played FluidSynth unasked. Last, it plays only
+  when a player chooses one of its devices, and EAS stays device 0 and the
+  fallback. `all_modules` keeps upstream's order: `I_OAL_RegisterSong` asks
+  each module to open the song, and FluidSynth's refuses unless its synth is
+  the one initialised.
 - `textscreen/txt_fileselect.c` — `system()`/`fork()`-based external
   file-select dialogs (zenity/osascript) don't exist on iOS and `system()`
   is marked unavailable in the iOS SDK (hard compile error). On
@@ -619,7 +632,7 @@ only ever runs once):
   may still write it out. `M_DebugStringDefaultsLive()` counts at the
   allocation and free sites and feeds `cfgstr=` in
   `WoofIOS_DebugSessionStartState()`, which `SessionStartStateTests` pins
-  at 12.
+  at 13 (12 until FluidSynth was compiled in and bound `soundfont_dirs`, #607).
 
 - `src/w_zip.c` -- a `.wad` at the root of a zip or pk3 is decompressed by
   `AddWadInMem` into a `malloc`'d buffer that its lumps point into
@@ -1064,8 +1077,8 @@ the schedule is this repository's own (issue #79):
   (`App/Sources/Library/LoadoutArguments.swift` hands imported files straight
   to the engine). Woof's commit log and miniz's `ChangeLog.md` are where such
   fixes show; `cc1d13e9`, `42470994` and miniz 3.1.2 were all of this kind.
-- **How each pin moves.** Woof: the procedure above. SDL, OpenAL Soft, SONiVOX
-  and the libsndfile stack: Renovate's pull request, or by hand the same
+- **How each pin moves.** Woof: the procedure above. SDL, OpenAL Soft, SONiVOX,
+  the libsndfile stack and FluidSynth: Renovate's pull request, or by hand the same
   way: edit the tag in `Scripts/build-deps.sh`; any local
   fix lives in `Scripts/patches/<dep>/` and the build refuses a patch that no
   longer applies either way. Freedoom: `FREEDOOM_VERSION` in
@@ -1101,6 +1114,7 @@ build (`Scripts/release-due.sh` counts both scripts as binary inputs).
 | `LIBFLAC_TAG` | xiph/flac releases, `X.Y.Z` | semver | linked into the engine |
 | `LIBOPUS_TAG` | xiph/opus tags, `vX.Y` or `vX.Y.Z` (releases lag the tags) | regex | linked into the engine |
 | `LIBSNDFILE_TAG` | libsndfile/libsndfile releases, `X.Y.Z` | semver | linked into the engine |
+| `FLUIDSYNTH_TAG` | FluidSynth/fluidsynth releases, `vX.Y.Z`; builds with its `gcem` submodule at the commit that tag records (`signalsmith-audio-basics` is configured out: its CMake downloads at configure time) | semver | linked into the engine |
 | `FREEDOOM_VERSION` | freedoom/freedoom releases, `vX.Y.Z`, pin without the `v` | semver | game data in the bundle |
 
 What the one-line change carries with it, and what it does not:

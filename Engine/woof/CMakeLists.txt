@@ -179,7 +179,10 @@ if(WITH_SNDFILE)
 endif()
 
 if(WITH_FLUIDSYNTH)
-    find_package(FluidSynth)
+    # Waddle patch (#607): REQUIRED, as WITH_SONIVOX is. Upstream's quiet find
+    # would drop the FluidSynth module from a build that asked for it, with
+    # no error, if the library were ever missing.
+    find_package(FluidSynth REQUIRED)
     if(FluidSynth_FOUND)
         set(HAVE_FLUIDSYNTH TRUE)
     endif()

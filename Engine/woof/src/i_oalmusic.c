@@ -67,9 +67,6 @@ static stream_module_t *stream_modules[] =
 
 static stream_module_t *midi_modules[] =
 {
-#if defined (HAVE_FLUIDSYNTH)
-    &stream_fl_module,
-#endif
 // Waddle patch (#116): ahead of OPL3 deliberately. I_SetMidiPlayer's fallback
 // takes the first module that initialises, so this ordering is what makes the
 // wavetable synth the default on a fresh install.
@@ -77,6 +74,15 @@ static stream_module_t *midi_modules[] =
     &stream_eas_module,
 #endif
     &stream_opl_module,
+// Waddle patch (#607): FluidSynth LAST, where upstream has it first. A fresh
+// config selects device 0 and a failed one falls back to the first module
+// that initialises, so first place made FluidSynth the default whenever it
+// had anything to play: a SoundFont in its folder, or a SNDFONT lump in any
+// loaded WAD (measured for #596). Here it plays only when a player picks one
+// of its devices; EAS stays device 0 and the fallback.
+#if defined (HAVE_FLUIDSYNTH)
+    &stream_fl_module,
+#endif
 };
 
 static stream_module_t *active_module;
