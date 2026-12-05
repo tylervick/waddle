@@ -1,4 +1,5 @@
 import XCTest
+// THROWAWAY (issue #617 demonstration): this line is removed before merge.
 
 /// A panel taken down and kept, when its game is hidden or deleted from the
 /// game's own page (issue #574).

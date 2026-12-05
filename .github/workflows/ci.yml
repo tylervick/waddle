@@ -160,6 +160,12 @@ jobs:
           # no shard of ui-tests.yml's full legs, or in two, so a new class
           # cannot silently drop out of every full run (issue #599).
           Scripts/test-check-ui-test-shards.sh
+          # Compiles a small module with swiftc and checks which classes a
+          # change selects: a class's file, an extension file, a helper
+          # reached by symbol, by @objc selector and through another helper,
+          # and the fail-closed cases. ui-tests.yml uses it to run the UI
+          # tests a pull request changes (issue #617).
+          Scripts/test-ui-test-selection.sh
           # Hermetic fixtures plus one live case: refuses testflight.yml
           # pushing with the job token, which cannot create a tag once main's
           # workflow files have moved past the tagged commit (build 277).
