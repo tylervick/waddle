@@ -1,5 +1,4 @@
 import XCTest
-// THROWAWAY (issue #617 demonstration): this line is removed before merge.
 
 /// Issue #111: backgrounding the app in the middle of a level must pause the
 /// game and save it, so a session iOS reclaims while backgrounded loses
