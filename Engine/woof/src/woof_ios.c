@@ -35,6 +35,7 @@
 #include "doomtype.h" // `boolean` typedef backing the `menuactive` extern below
 #include "i_printf.h"
 #include "m_argv.h"
+#include "m_array.h"
 #include "z_zone.h"  // pu_tag for the session-start seam
 // Weapon-select grid (WoofIOS_GetWeaponSelectState and friends):
 #include "d_items.h"  // weaponinfo[]
@@ -1677,6 +1678,46 @@ const char *WoofIOS_DebugWindowState(void)
     int w, h;
     I_DebugWindowSize(&w, &h);
     snprintf(buf, sizeof(buf), "win=%dx%d", w, h);
+    return buf;
+}
+
+// Issue #608: SoundFonts. The folder is copied, so the caller's string need
+// not outlive the call; it applies from the next session's I_InitMusic.
+void WoofIOS_SetSoundFontDirectory(const char *path)
+{
+#if defined (HAVE_FLUIDSYNTH)
+    extern void I_FL_SetSoundFontDirectory(const char *dir);
+    I_FL_SetSoundFontDirectory(path);
+#else
+    (void)path;
+#endif
+}
+
+const char *WoofIOS_MusicFallback(void)
+{
+    extern const char *I_MusicFallback(void);
+    return I_MusicFallback();
+}
+
+const char *WoofIOS_DebugMusicState(void)
+{
+    extern const char *I_DebugMusicDevice(void);
+    extern const char *I_DebugMusicFormat(void);
+    extern const char *I_MusicFallback(void);
+    extern const char **I_DeviceList(void);
+    static char buf[256];
+    const char **devices = I_DeviceList();
+    int fluidsynth = 0;
+    for (int i = 0; i < array_size(devices); ++i)
+    {
+        if (!strncmp(devices[i], "FluidSynth: ", 12))
+        {
+            fluidsynth++;
+        }
+    }
+    snprintf(buf, sizeof(buf), "dev=%s|fmt=%s|fallback=%s|fldevices=%d",
+             I_DebugMusicDevice(), I_DebugMusicFormat(), I_MusicFallback(),
+             fluidsynth);
     return buf;
 }
 

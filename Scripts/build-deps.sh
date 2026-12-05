@@ -232,6 +232,9 @@ build() { # srcdir platform extra-cmake-args...
         echo "error: $(basename "$bdir"): configure fetched sources into $bdir/_deps." >&2
         echo "       Nothing may be downloaded at configure time; vendor it as a pin" >&2
         echo "       in this script, or configure the feature that needs it out." >&2
+        echo "       A _deps/ left by a local build from before this check (FluidSynth" >&2
+        echo "       with signalsmith on) fails here too; delete that build directory" >&2
+        echo "       and build again: rm -rf \"$bdir\"" >&2
         exit 1
     fi
     cmake --build "$bdir"

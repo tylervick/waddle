@@ -135,6 +135,22 @@ const char *WoofIOS_DebugZipWadBuffers(void);
 // (issue #111). Counted where the acts happen, never reset.
 const char *WoofIOS_DebugBackgroundState(void);
 
+// Issue #608, SoundFonts for the FluidSynth music device. The folder the
+// engine lists SoundFonts from (and the only one it reads); NULL or "" lists
+// none. Call before WoofIOS_Run; it applies from that session on.
+void WoofIOS_SetSoundFontDirectory(const char *path);
+
+// After a session: the SoundFont the player chose that the session could not
+// use (missing from the folder, or unreadable), as its file name; "" if the
+// session played what was chosen. The music played with SONiVOX EAS instead.
+// Cleared when the next session starts its music.
+const char *WoofIOS_MusicFallback(void);
+
+// Debug/test telemetry only:
+// "dev=<device that played>|fmt=<last song's format>|fallback=<as above>|fldevices=<n>"
+// for the most recent session, n being the FluidSynth devices it listed.
+const char *WoofIOS_DebugMusicState(void);
+
 // Debug/test telemetry only: "win=<w>x<h>", the engine's SDL window size in
 // points right now (0x0 before it exists). In the in-game debug HUD so a UI
 // test can compare it with the screen: a session started with the device in
