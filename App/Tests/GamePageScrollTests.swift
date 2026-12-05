@@ -14,11 +14,10 @@ import XCTest
 /// area of `barCompaction` at the top that shrinks point for point as the
 /// page scrolls, which is what the Duo's bar does to the form. The window is
 /// the closed Duo's width and a height at which the art is capped by the
-/// viewport and off its floor, so it would move with the viewport. (At the
-/// Duo's own 678 pt a hosted page, which has no status column, puts the art
-/// on its floor, where nothing moves it.)
+/// viewport and off its floor, so it would move with the viewport.
 @MainActor
 final class GamePageScrollTests: XCTestCase {
+    private let windowWidth: CGFloat = 466
     private let windowSize = CGSize(width: 466, height: 780)
     private let barCompaction: CGFloat = 30
 
@@ -94,17 +93,33 @@ final class GamePageScrollTests: XCTestCase {
         return (art, button, page.scrollView.contentOffset.y)
     }
 
+    /// A page hosted in a window of the closed Duo's width, at the first
+    /// height where the art is capped by the viewport and off its floor, by
+    /// more than the bar compacts either way, so a height read off the
+    /// scrolled form would move it. Searched rather than written down: what
+    /// the test window takes off the page differs by device (a closed Duo's
+    /// status column, an iPad's bars), and at one fixed height the art was
+    /// capped on one CI leg and not on another.
+    private func pageWhereTheArtIsCapped() throws -> (page: Hosted, rest: (art: CGRect, button: CGRect, offset: CGFloat)) {
+        for height in stride(from: CGFloat(600), through: 1100, by: 20) {
+            let page = try host(size: CGSize(width: windowWidth, height: height))
+            let rest = try scroll(page, to: 0)
+            let natural = PlayableDetailLayout.artHeight(contentWidth: try XCTUnwrap(measured).artContentWidth,
+                                                         viewportHeight: .infinity)
+            if rest.art.height > PlayableDetailLayout.minimumArtHeight + barCompaction,
+               rest.art.height < natural - barCompaction {
+                return (page, rest)
+            }
+            page.window.isHidden = true
+            page.window.rootViewController = nil
+        }
+        // A failure, not a skip: a test that cannot see the art move proves nothing.
+        return (try XCTUnwrap(nil as Hosted?, "no window from 600 to 1100 pt caps the art off its floor here"),
+                (.zero, .zero, 0))
+    }
+
     func testTheArtKeepsItsSizeAndTheRowsTheirPlaceWhileThePageScrolls() throws {
-        let page = try host(size: windowSize)
-        let rest = try scroll(page, to: 0)
-        let natural = PlayableDetailLayout.artHeight(contentWidth: try XCTUnwrap(measured).artContentWidth,
-                                                     viewportHeight: .infinity)
-        // Off the floor and under its natural height by more than the bar
-        // compacts, so a height read off the scrolled form would move it.
-        XCTAssertGreaterThan(rest.art.height, PlayableDetailLayout.minimumArtHeight + 1,
-                             "the art is on its floor here, so the test cannot see it move")
-        XCTAssertLessThan(rest.art.height, natural - barCompaction,
-                          "the art is not capped by the viewport here, so the test cannot see it move")
+        let (page, rest) = try pageWhereTheArtIsCapped()
 
         for distance: CGFloat in [5, 10, 20, 30, 45, 80, 30, 10] {
             let now = try scroll(page, to: distance)
