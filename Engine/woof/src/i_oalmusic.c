@@ -67,9 +67,6 @@ static stream_module_t *stream_modules[] =
 
 static stream_module_t *midi_modules[] =
 {
-#if defined (HAVE_FLUIDSYNTH)
-    &stream_fl_module,
-#endif
 // Waddle patch (#116): ahead of OPL3 deliberately. I_SetMidiPlayer's fallback
 // takes the first module that initialises, so this ordering is what makes the
 // wavetable synth the default on a fresh install.
@@ -77,6 +74,11 @@ static stream_module_t *midi_modules[] =
     &stream_eas_module,
 #endif
     &stream_opl_module,
+// Waddle spike (#596): FluidSynth LAST, so it is never the fallback device
+// and device 0 on a fresh config stays EAS, whatever SoundFonts are present.
+#if defined (HAVE_FLUIDSYNTH)
+    &stream_fl_module,
+#endif
 };
 
 static stream_module_t *active_module;
@@ -262,7 +264,22 @@ static boolean UpdatePlayer(void)
 
         // Read the next chunk of data, refill the buffer, and queue it back on
         // the source.
+        // SPIKE (#596): time spent synthesising, per second of audio.
+        Uint64 spike_t0 = SDL_GetTicksNS();
         frames = active_module->I_FillStream(player.data, BUFFER_SAMPLES);
+        {
+            static Uint64 spike_ns, spike_frames;
+            spike_ns += SDL_GetTicksNS() - spike_t0;
+            spike_frames += frames;
+            if (spike_frames >= 10 * SND_SAMPLERATE)
+            {
+                double audio_s = (double)spike_frames / SND_SAMPLERATE;
+                I_Printf(VB_INFO, "SPIKE synth %s: %.2f ms render per 1 s audio (%.2f%% of one core) over %.1f s",
+                         active_module->I_MusicFormat(),
+                         spike_ns / 1e6 / audio_s, spike_ns / 1e7 / audio_s, audio_s);
+                spike_ns = spike_frames = 0;
+            }
+        }
 
         if (frames > 0)
         {

@@ -19,6 +19,7 @@
 //-----------------------------------------------------------------------------
 
 #include <string.h>
+#include <SDL3/SDL.h>
 
 #include "i_sound.h"
 
@@ -659,10 +660,13 @@ void I_SetMidiPlayer(void)
         if (device >= count_devices
             && device < count_devices + array_size(strings))
         {
+            Uint64 spike_t0 = SDL_GetTicksNS();
             if (music_modules[i]->I_InitMusic(device - count_devices))
             {
                 midi_module = music_modules[i];
                 midi_player_string = strings[device - count_devices];
+                I_Printf(VB_INFO, "SPIKE midi device %d '%s' init %.1f ms (selected)",
+                         device, midi_player_string, (SDL_GetTicksNS() - spike_t0) / 1e6);
                 return;
             }
         }
@@ -683,6 +687,8 @@ void I_SetMidiPlayer(void)
             midi_module = music_modules[i];
             midi_player_menu = count_devices;
             midi_player_string = strings[0];
+            I_Printf(VB_INFO, "SPIKE midi device %d '%s' (fallback)",
+                     midi_player_menu, midi_player_string);
             return;
         }
 
@@ -738,6 +744,12 @@ boolean I_InitMusic(void)
     }
 
     const char **strings = I_DeviceList();
+    for (int i = 0; i < array_size(strings); ++i)
+    {
+        I_Printf(VB_INFO, "SPIKE midi list %d: '%s'", i, strings[i]);
+    }
+    I_Printf(VB_INFO, "SPIKE saved midi_player_string '%s' menu %d",
+             midi_player_string, midi_player_menu);
     for (int i = 0; i < array_size(strings); ++i)
     {
         if (!strcasecmp(strings[i], midi_player_string))

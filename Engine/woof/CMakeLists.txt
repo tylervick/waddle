@@ -179,7 +179,8 @@ if(WITH_SNDFILE)
 endif()
 
 if(WITH_FLUIDSYNTH)
-    find_package(FluidSynth)
+    # Waddle spike (#596): REQUIRED, as WITH_SONIVOX is.
+    find_package(FluidSynth REQUIRED)
     if(FluidSynth_FOUND)
         set(HAVE_FLUIDSYNTH TRUE)
     endif()

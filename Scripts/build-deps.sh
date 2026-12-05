@@ -34,6 +34,10 @@ LIBSNDFILE_TAG="1.2.2"
 LIBFLAC_TAG="1.5.0"
 # renovate: datasource=github-tags depName=xiph/opus versioning=regex:^v(?<major>\d+)\.(?<minor>\d+)(?:\.(?<patch>\d+))?$
 LIBOPUS_TAG="v1.6.1"
+# SPIKE (#596): FluidSynth, opt-in MIDI synth for player-supplied SoundFonts.
+# 2.6 uses its C++11 OS layer by default, so there is no glib dependency.
+# renovate: datasource=github-releases depName=FluidSynth/fluidsynth versioning=semver
+FLUIDSYNTH_TAG="v2.6.3"
 IOS_DEPLOYMENT_TARGET="26.0"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -152,6 +156,10 @@ fetch vorbis https://github.com/xiph/vorbis.git "$LIBVORBIS_TAG"
 fetch flac https://github.com/xiph/flac.git "$LIBFLAC_TAG"
 fetch opus https://github.com/xiph/opus.git "$LIBOPUS_TAG"
 fetch libsndfile https://github.com/libsndfile/libsndfile.git "$LIBSNDFILE_TAG"
+fetch fluidsynth https://github.com/FluidSynth/fluidsynth.git "$FLUIDSYNTH_TAG"
+# Two header-only submodules the library build needs (gcem: Apache-2.0,
+# signalsmith-audio-basics: MIT). test/manual is test data and is skipped.
+git -C "$SRC/fluidsynth" submodule update --init --depth 1 gcem signalsmith-audio-basics
 
 build() { # srcdir platform extra-cmake-args...
     local src="$1" platform="$2"
@@ -242,6 +250,24 @@ for platform in iphoneos iphonesimulator; do
         echo "error: libsndfile for $platform was configured without the Xiph" >&2
         echo "       codecs -- it cannot decode Ogg, which is why it is here." >&2
         echo "       check that ogg/vorbis/flac/opus installed to $OUT/$platform" >&2
+        exit 1
+    fi
+    # SPIKE (#596). CMAKE_MACOSX_BUNDLE=OFF: iOS makes the (unshipped) CLI
+    # an app bundle and its install() has no BUNDLE DESTINATION.
+    # CMAKE_FIND_PACKAGE_PREFER_CONFIG=ON: the legacy sndfile finder cannot
+    # see the Xiph codecs when cross-compiling and silently drops SF3.
+    build "$SRC/fluidsynth" "$platform" \
+        -DBUILD_SHARED_LIBS=OFF -DCMAKE_MACOSX_BUNDLE=OFF \
+        -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON -Denable-framework=OFF \
+        -Dosal=cpp11 -Denable-libsndfile=ON \
+        -Denable-coreaudio=OFF -Denable-coremidi=OFF -Denable-sdl3=OFF \
+        -Denable-network=OFF -Denable-ipv6=OFF -Denable-ladspa=OFF \
+        -Denable-readline=OFF -Denable-openmp=OFF -Denable-aufile=OFF \
+        -Denable-dbus=OFF -Denable-jack=OFF -Denable-pulseaudio=OFF \
+        -Denable-pipewire=OFF -Denable-alsa=OFF -Denable-oss=OFF \
+        -Denable-midishare=OFF -Denable-portaudio=OFF -Denable-threads=OFF
+    if ! grep -q 'define LIBSNDFILE_HASVORBIS 1' "$ROOT/Vendor/build/fluidsynth-$platform/config.h"; then
+        echo "error: FluidSynth for $platform was configured without SF3 support" >&2
         exit 1
     fi
     build "$SRC/sonivox" "$platform" \
