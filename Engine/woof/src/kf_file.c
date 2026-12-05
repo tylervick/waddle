@@ -859,7 +859,7 @@ static void read_ceiling_t(ceiling_t *str, thinker_class_t tc, json_t *obj)
     str->newspecial = JS_GetIntegerValue(obj, "newspecial");
     str->oldspecial = JS_GetIntegerValue(obj, "oldspecial");
     str->texture = R_SavedFlatNum(JS_GetIntegerValue(obj, "texture"),
-                                  str->sector ? str->sector->ceilingpic : 0);
+                                  str->sector ? str->sector->ceilingpic : NO_TEXTURE);
     str->direction = JS_GetIntegerValue(obj, "direction");
     str->tag = JS_GetIntegerValue(obj, "tag");
     str->olddirection = JS_GetIntegerValue(obj, "olddirection");
@@ -935,7 +935,7 @@ static void read_floormove_t(floormove_t *str, thinker_class_t tc, json_t *obj)
     str->newspecial = JS_GetIntegerValue(obj, "newspecial");
     str->oldspecial = JS_GetIntegerValue(obj, "oldspecial");
     str->texture = R_SavedFlatNum(JS_GetIntegerValue(obj, "texture"),
-                                  str->sector ? str->sector->floorpic : 0);
+                                  str->sector ? str->sector->floorpic : NO_TEXTURE);
     str->floordestheight = JS_GetIntegerValue(obj, "floordestheight");
     str->speed = JS_GetIntegerValue(obj, "speed");
 }

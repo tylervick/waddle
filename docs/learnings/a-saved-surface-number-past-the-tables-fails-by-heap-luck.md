@@ -48,6 +48,22 @@ Every number is overwritten rather than one, because a wall the player is not
 looking at is never drawn. A test that passes with a guard removed has not
 proved the guard is unneeded: re-run it before concluding anything.
 
+So the test no longer leans on the crash. `surfaceProbe`
+(`WoofIOS_DebugSurfaceState`) counts the floors and ceilings that are not a
+drawable flat and the walls past the texture table, and every case asserts
+both are 0 after the load, which fails whether or not that run survived.
+
+## In range is not enough for a flat
+
+`numflats` counts every lump between `F_START` and `F_END`, the inner
+markers `F1_START` ... `F3_END` among them: Freedoom Phase 1's flats 0 and
+241 to 245 are zero-length lumps. A saved number landing on one passed a
+range check, and `R_DrawSpan` crashed on the NULL `V_CacheFlatNum` gave it
+(found by the review of pull request #601, 2026-12-04). Upstream's `[crispy]`
+guard in p_saveg.c checks the lump length for this reason; `R_FlatIsDrawable`
+is the shared check. A flat's number can also be `NO_TEXTURE` (-1), a flat
+the level names and the WADs lack, which is legitimate and kept.
+
 ## Rules
 
 - An out-of-bounds *read* in the engine is as heap-dependent as the write in
@@ -61,3 +77,20 @@ proved the guard is unneeded: re-run it before concluding anything.
   lump lengths. Any number in it that indexes something outside the map
   (flats, textures) must be checked against the loaded game on load;
   `R_SavedFlatNum` and `R_SavedTextureNum` (r_data.c) are where.
+
+## Never judge a flat through the lump cache
+
+`lumpcache[]` holds two different things for a PNG flat: the raw lump when
+`W_CacheLumpNum` filled it, and the decoded 64x64 pixels once
+`V_CacheFlatNum` has run (it records their size in `lumpinfo[].fmt_size`).
+The first version of `R_FlatIsDrawable` looked for the PNG signature through
+`W_CacheLumpNum`. After `R_PrecacheLevel` every PNG flat in the level was
+judged undrawable (`badpic=364` on E1M1, found by the review of pull request
+#604, 2026-12-04), so a normal save lost its in-play flat changes; and where
+the cache was empty it filled it with raw PNG bytes, which the next
+`V_CacheFlatNum` returns undecoded. Read a lump's bytes for a check with
+`W_ReadLumpSize` into your own buffer, and read the *whole* lump: a lump in a
+pk3 cannot be read in part (miniz refuses a buffer smaller than the entry, and
+`W_ZIP_Read` turns that into `I_Error`). `testAnUnmodifiedSaveLoadsUnchangedWhenTheFlatsArePNGs`
+is the check.
+
