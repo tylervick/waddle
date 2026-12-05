@@ -10,10 +10,13 @@ extension XCTestCase {
     /// Launches with a 10 s autoquit and waits for the launcher.
     /// `environment` is added to the launch environment first. Freedoom comes
     /// from the runner through `provideFreedoom()` (issue #504), not the app
-    /// bundle: these games are built on Freedoom bases.
+    /// bundle: these games are built on Freedoom bases. The store is kept:
+    /// `RealWADTests` plays WADs provisioned into this simulator's Documents
+    /// by hand, and a caller that wants a clean one passes
+    /// `WADDLE_RESET_STORE` in `environment`, as `UnrecognizedIWADTests` does.
     func launchForGameSessions(environment: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()
-        app.provideFreedoom()
+        app.provideFreedoom(keepingStore: true)
         app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "10"
         app.launchEnvironment.merge(environment) { _, new in new }
         app.launch()

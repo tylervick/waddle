@@ -474,7 +474,7 @@ extension PlayTabTests {
                       file: file, line: line)
         app.terminate()
         let fresh = XCUIApplication()
-        fresh.provideFreedoom()
+        fresh.provideFreedoom(keepingStore: true)
         fresh.launch()
         XCTAssertTrue(waitForShelf(in: fresh), "the shelf never appeared",
                       file: file, line: line)
@@ -507,7 +507,7 @@ extension PlayTabTests {
         first.terminate()
 
         let app = XCUIApplication()
-        app.provideFreedoom()
+        app.provideFreedoom(keepingStore: true)
         app.launchEnvironment["WADDLE_TEST_SEED_SAVE_FOR"] = Self.savedCopyName
         for (key, value) in environment { app.launchEnvironment[key] = value }
         app.launch()

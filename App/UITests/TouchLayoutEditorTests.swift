@@ -75,7 +75,7 @@ final class TouchLayoutEditorTests: XCTestCase {
         // the persisted layout.
         app.terminate()
         app = XCUIApplication()
-        app.provideFreedoom()
+        app.provideFreedoom(keepingStore: true)
         app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "12"
         app.holdAutoquit()
         app.launchEnvironment["WADDLE_FORCE_TOUCH_OVERLAY"] = "1"

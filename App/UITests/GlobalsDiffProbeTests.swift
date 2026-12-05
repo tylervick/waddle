@@ -41,7 +41,9 @@ final class GlobalsDiffProbeTests: XCTestCase {
             "a diff needs at least two sessions; got \(sequence)")
 
         let app = XCUIApplication()
-        app.provideFreedoom()
+        // The store is kept: a sequence may name IWADs provisioned by hand
+        // (DOOM2, TNT), which a reset would delete.
+        app.provideFreedoom(keepingStore: true)
         app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "\(Int(autoquitSeconds))"
         app.launchEnvironment["WADDLE_DEBUG_GLOBALS_DIFF"] = "1"
         app.launch()
