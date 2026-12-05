@@ -169,6 +169,17 @@ jobs:
           # would run after a failed or cancelled one. The gate is a list of
           # jobs now, where it used to be the one job everything ran in.
           Scripts/test-check-release-gate.sh
+          # Hermetic fixtures behind a ninja stub, plus one live case: the real
+          # manifest against the real notices file, so a pull request that
+          # deletes a notice section or a row fails here, where the engine is
+          # never built. The guard itself also runs in the unit-test legs,
+          # against the real build tree (issue #614).
+          Scripts/test-check-bundled-notices.sh
+          # Compiles Woof's real m_misc.c for this Mac, with and without
+          # WOOF_IOS, against stub SDL headers: pins the C-library
+          # M_strcasestr that replaces a CC BY-SA 3.0 Stack Overflow answer,
+          # and the string-replace callers that rely on it (PR #619).
+          Scripts/test-m-strcasestr.sh
           # Both hermetic: test-asc-jwt.sh generates its own throwaway EC key
           # and never reads the real App Store Connect key; test-whats-to-test.sh
           # stubs git, curl and the token minter and never reaches the network.
@@ -365,11 +376,46 @@ jobs:
       # history lives in helper-suites. The only git reader on this path is
       # generate-build-info.sh, which wants HEAD alone.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # HEAD and its first parent, for the next step's diff. On a pull
+          # request HEAD is the merge commit, whose first parent is the base.
+          fetch-depth: 2
+
+      # Scripts/check-bundled-notices.sh judges what ships against the
+      # manifest, so a change to the manifest, the notices or the check is a
+      # change to its verdict -- and none of them is in either cache key, so
+      # such a pull request would hit both caches, have no build trees, and
+      # check only the manifest's own consistency (the review of PR #619
+      # showed a deleted row merging green that way). On those pull requests
+      # the iPhone leg builds SDL, the libsndfile stack and the engine from
+      # source instead, about nine minutes more (cold-build.yml's
+      # measurement), and the guard runs with --require-build. Every other
+      # pull request, and the other two legs, are unchanged.
+      - name: Decide whether the notices need a cold build
+        id: notices
+        shell: bash
+        env:
+          LEG: ${{ matrix.slug }}
+        run: |
+          cold=false
+          if [ "$LEG" = iphone ]; then
+            if ! changed="$(git diff --name-only HEAD^1 HEAD)"; then
+              echo "::error::could not diff HEAD against its first parent"
+              exit 1
+            fi
+            # A here-string, not a pipe: grep -q exiting early would make the
+            # writer fail under pipefail and read as "no match".
+            if grep -qxE 'Scripts/bundled-notices\.tsv|Scripts/check-bundled-notices\.sh|App/Resources/Licenses/.+' <<< "$changed"; then
+              cold=true
+            fi
+          fi
+          echo "cold=$cold" | tee -a "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/setup-waddle-build
         id: setup
         with:
           xcode-version: ${{ env.XCODE_VERSION }}
+          skip-cache: ${{ steps.notices.outputs.cold }}
 
       # The two SONiVOX guards read Vendor/src/sonivox, which only exists when
       # build-deps.sh actually ran. On a cache hit it did not, and only
@@ -405,6 +451,26 @@ jobs:
           ! grep -q '^skip - ' "$RUNNER_TEMP/eas-bank.txt"
           Scripts/check-eas-realtime.sh | tee "$RUNNER_TEMP/eas-rtf.txt"
           ! grep -q '^skip - ' "$RUNNER_TEMP/eas-rtf.txt"
+
+      # Everything third-party that ships -- woof.pk3's assets and every file
+      # compiled into the engine -- is covered by a notice (issue #614).
+      # woof.pk3 comes with the engine cache, so its half runs on every leg.
+      # The compiled half needs the build trees, which exist on a cache miss
+      # (the engine, a pin or a build script changed) and on the cold build
+      # the step above forces when the manifest, the notices or the guard
+      # changed; there it runs with --require-build, so a missing tree fails
+      # instead of printing `skip -`. A failure means what ships and
+      # Scripts/bundled-notices.tsv disagree; the guard's header says what
+      # to do.
+      - name: Verify the bundled-code notices
+        env:
+          COLD: ${{ steps.notices.outputs.cold }}
+        run: |
+          if [ "$COLD" = true ]; then
+            Scripts/check-bundled-notices.sh --require-build
+          else
+            Scripts/check-bundled-notices.sh
+          fi
 
       # The matrix cannot read the workflow's `env:` pins (that context does
       # not exist where a matrix is defined), so the leg's name is turned into

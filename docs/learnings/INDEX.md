@@ -5,6 +5,7 @@ One file per hard-won fact. Add an entry here in the same PR that adds the file 
 
 - [The Woof pin is a master commit, not a release tag](woof-engine-pin.md) — why `woof_15.3.0` must never be used
 - [Re-vendoring Woof is a three-way merge, and "auto-merged" is not "correct"](revendor-woof-with-a-three-way-merge.md) — merge the patch set in a scratch clone of upstream, then re-read every `WOOF_IOS` free against the allocation it mirrors; the pristine-to-head file list is the integrity check
+- [A project-level licence list misses the code vendored inside each project](project-licence-lists-miss-vendored-code.md) — NOTICES.md named every linked project and none of the miniz, PFFFT, Nuked OPL3, ALAC... compiled inside them (#614); a per-directory audit missed nine more, a 60-line head scan missed alu.cpp's BSD block, and one GPL row hid Woof's MIT and CC assets (review of #619); `Scripts/check-bundled-notices.sh` checks every compiled file and woof.pk3 entry by row, licence family, licence-file directory and copyright holder
 - [Engine resource paths are load-bearing and non-obvious](engine-resource-layout.md) — woof.pk3, GameData/, and the `-save` flag
 - [SDL startup and signal handling inside the SwiftUI-owned app](sdl-main-ready-and-sigterm.md) — SDL_SetMainReady and the SIGTERM bracket
 - [Orientation support needs both halves, or it silently does nothing](orientation-needs-both-halves.md) — Info.plist *and* SDL_HINT_ORIENTATIONS
