@@ -164,6 +164,10 @@ jobs:
           # pushing with the job token, which cannot create a tag once main's
           # workflow files have moved past the tagged commit (build 277).
           Scripts/test-check-release-tag-token.sh
+          # Hermetic: stubs nm, otool and swift-demangle. Refuses an app whose
+          # privacy manifest does not match the required-reason APIs its
+          # binary references, either way (issue #564).
+          Scripts/test-check-required-reason-apis.sh
           # Hermetic fixtures plus one live case: refuses a ci.yml whose
           # testflight job does not wait for every check job in this file, or
           # would run after a failed or cancelled one. The gate is a list of
@@ -568,6 +572,30 @@ jobs:
             -only-testing:WaddleTests \
             -resultBundlePath TestResults.xcresult \
             test
+
+      # The app the step above just built, against its own privacy manifest:
+      # every required-reason API category its machine code references must
+      # be declared, and none declared that nothing references. Issue #564
+      # shipped two months of System boot time calls (the overlay's
+      # systemUptime, SDL's mach_absolute_time) undeclared, because nothing
+      # looked at the binary. Scripts/archive.sh runs the same check on the
+      # Release archive it uploads; this one catches it on the pull request.
+      # One leg: all three build the same app. Seconds, no simulator.
+      - name: Check the privacy manifest against the binary
+        if: matrix.leg == 'iPhone'
+        shell: bash
+        env:
+          DESTINATION: platform=iOS Simulator,name=${{ env.LEG_DEVICE }},OS=${{ env.LEG_OS }}
+        run: |
+          settings="$(xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
+            -destination "$DESTINATION" -showBuildSettings)"
+          app="$(printf '%s\n' "$settings" | awk '
+            /^Build settings for action build and target / { t = $NF }
+            t == "Waddle:" && $1 == "CODESIGNING_FOLDER_PATH" {
+              sub(/^[[:space:]]*CODESIGNING_FOLDER_PATH = /, ""); print }')"
+          [ -n "$app" ] && [ -d "$app" ] \
+            || { echo "::error::no built Waddle.app found (got \"$app\")"; exit 1; }
+          Scripts/check-required-reason-apis.sh "$app"
 
       # What the runner had left when the leg ended, however it ended. It is
       # here for issue #415: unit-test jobs are cancelled from outside with
