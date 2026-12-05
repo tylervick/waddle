@@ -150,6 +150,30 @@ void P_StartButton
 }
 
 //
+// P_SavedButtonTexture()
+//
+// A button from a savegame carries the texture its switch goes back to, as a
+// number in the tables of the WADs the save was made with. One past the end
+// of this game's tables would be put on the wall when the button runs out,
+// so it becomes the texture the wall has now and the switch stays as it is.
+//
+int P_SavedButtonTexture(const line_t *line, bwhere_e w, int texture)
+{
+  int current = 0;
+
+  if (line && line->sidenum[0] != NO_INDEX)
+  {
+    const side_t *side = &sides[line->sidenum[0]];
+
+    current = w == top ? side->toptexture
+            : w == middle ? side->midtexture
+            : side->bottomtexture;
+  }
+
+  return R_SavedTextureNum(texture, current);
+}
+
+//
 // P_ChangeSwitchTexture()
 //
 // Function that changes switch wall texture on activation.

@@ -207,6 +207,39 @@ Current patches:
   loads a 64x64 `STDISK` over Freedoom. **Drop this entry when a Woof pin
   contains `ae2e5b3e`**: the merge then takes upstream's identical lines.
 
+- `src/r_data.c`, `src/r_data.h`, `src/p_switch.c`, `src/p_spec.h`,
+  `src/kf_file.c`, `src/kf_legacy.c`, `src/p_saveg.c` — issue #594: a save
+  names every floor, ceiling and wall picture by its number in the flat and
+  texture tables of the WADs it was made with, and the only check before a
+  load is `G_Signature`, a sum over the saved map's own lumps, which a PWAD's
+  map passes under any IWAD. Loaded under WADs with smaller tables (a game
+  moved from Freedoom to a commercial IWAD), a number past the end of them
+  reached the renderer: a wall's crashed in `R_GetColumn`
+  (`texturewidth[tex]`), a flat's crashed in `V_CacheFlatNum` or ended the
+  session in `I_Error` (`<n> >= numlumps`), by what `flattranslation[]` read
+  past its end happened to hold. New
+  `R_SavedFlatNum(num, fallback)` and `R_SavedTextureNum(num, fallback)`
+  (r_data.c) return `num` when it indexes this game's tables and `fallback`
+  when it does not, and every flat or texture number a loader reads goes
+  through one: `floorpic`, `ceilingpic`, `toptexture`, `bottomtexture`,
+  `midtexture` (fallback: the level's own, from `P_SetupLevel`, which is what
+  upstream's `[crispy]` flat guard in p_saveg.c already kept), a dirty side's
+  clean textures (the level's own; `UnArchiveDirty` runs before
+  `UnArchiveWorld`), a floor or ceiling mover's `texture` (the sector's
+  current flat) and a button's `btexture` (`P_SavedButtonTexture`,
+  p_switch.c: the texture now on that part of the line, so the switch stays
+  as it is). kf_file.c passes the JSON integer, not the `short` it is stored
+  in, so `65536 + n` is refused rather than narrowed to `n`. p_saveg.c keeps
+  upstream's flat guard as it is (it also checks the lump's length) and gains
+  the rest. Not under `WOOF_IOS`: nothing here is about iOS, upstream master
+  (checked 2026-11-30) reads the same numbers unchecked, and the fix belongs
+  there. `SaveSurfaceNumberTests` covers kf_file.c and kf_legacy.c, walls and
+  flats each; p_saveg.c's lines have no test, because nothing in the repo can
+  write a Woof 15 or older save. When re-vendoring: if upstream has guarded
+  these reads itself, take upstream's and drop this entry; otherwise re-apply
+  at each read (`grep -n 'R_Saved\|P_SavedButtonTexture' src/`), and check
+  any flat or texture number a new upstream thinker saves.
+
 ### Task 10: quit/relaunch stale-global fixes
 
 `WoofIOS_Run` may run more than once in the same process (Task 9's

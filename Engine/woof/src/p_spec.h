@@ -538,6 +538,11 @@ typedef struct
 
 void P_StartButton(struct line_s *line, bwhere_e w, int texture, int time);
 
+// A button's texture number read from a savegame: the number, or the texture
+// now on that part of the line when this game has no such texture (see
+// R_SavedTextureNum).
+int P_SavedButtonTexture(const struct line_s *line, bwhere_e w, int texture);
+
 // p_lights
 
 typedef struct
