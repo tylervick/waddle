@@ -440,11 +440,12 @@ jobs:
       # against 6.7 s, no launch lagging 10 s. Moving it to another simulator
       # would cost a boot; revisit if a first test after it starts to fail.
       #
-      # Its budget output is the "Run UI tests" step's timeout: 45 minutes for
-      # the smoke subset (its tests took 27.6 to 31 in the runs measured, and
-      # the step 29.8 to 43.0 with its build) plus 10 per class added (the
-      # longest single class on the phone is about 8.6), at most 150 (the
-      # whole suite is about 88 minutes of phone tests).
+      # Its budget output is the "Run UI tests" step's timeout: 60 minutes for
+      # the smoke subset (its tests took 27.6 to 34.9 in the runs measured,
+      # 34.9 in 47552566764, where GamePageTests alone ran 6.7 against 4.6 on
+      # main) plus 10 per class added (the longest single class on the phone
+      # is about 8.6), at most 150 (the whole suite is about 88 minutes of
+      # phone tests).
       - name: Pick the UI tests this pull request changes
         id: pick
         if: matrix.select == 'true'
@@ -483,7 +484,7 @@ jobs:
           while IFS= read -r arg; do
             case "$smoke" in *" ${arg#-only-testing:WaddleUITests/} "*) ;; *) added=$((added + 1)) ;; esac
           done < "$args"
-          budget=$((45 + 10 * added))
+          budget=$((60 + 10 * added))
           [ "$budget" -le 150 ] || budget=150
           echo "Budget for the phone's tests: $budget minutes ($added class(es) beyond the smoke subset)."
           {
