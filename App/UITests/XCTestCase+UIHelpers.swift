@@ -339,7 +339,11 @@ extension XCUIApplication {
     /// that game as the Continue hero and no `playFreedoom1` tile, and every
     /// class that taps the tile failed after them. Pass `keepingStore: true`
     /// only for a launch that reads back what an earlier launch in the same
-    /// test stored.
+    /// test stored, or that needs WADs provisioned into the simulator by hand
+    /// or by a script (`Scripts/provision-test-wads.sh`,
+    /// `Scripts/duo-layout-sweep.sh`): adoption deletes the loose original
+    /// once the file is in the store, and the reset deletes the store's copy,
+    /// so a provisioned WAD would survive only the first launch after it.
     ///
     /// The path is the .xctest bundle inside the runner's container. On the
     /// simulator the app process reads it directly; nothing here runs on a

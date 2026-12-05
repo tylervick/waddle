@@ -135,7 +135,13 @@ final class DuoLayoutSweepTests: XCTestCase {
     @MainActor
     private func launch(env: [String: String] = [:], arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.provideFreedoom()
+        // The store is kept: Scripts/duo-layout-sweep.sh reinstalls the app
+        // for each pose and provisions the map sets (SCYTHE is `moddedGame`)
+        // before this runs, and later steps build on earlier ones: the
+        // Continue hero needs `testA_Session`'s game as the last played, and
+        // `testH_HiddenGames` hides a game in one launch and shows it in the
+        // next.
+        app.provideFreedoom(keepingStore: true)
         for (key, value) in env { app.launchEnvironment[key] = value }
         app.launchArguments += arguments
         app.launch()

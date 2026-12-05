@@ -34,7 +34,11 @@ Two things about the Freedoom seam that are easy to trip on:
   (issue #602: 28 failures on `main` after `SaveSurfaceNumberTests` landed
   next to them in class order). So `provideFreedoom()` sets
   `WADDLE_RESET_STORE` itself; pass `keepingStore: true` only on a relaunch
-  that reads back what an earlier launch in the same test stored.
+  that reads back what an earlier launch in the same test stored, or on a
+  launch that needs WADs provisioned by hand or by a script. Adoption deletes
+  the loose original, so a reset would leave such a WAD for one run only:
+  `DemoLoopReplayTests`, `GlobalsDiffProbeTests`, `RealWADTests` and the
+  whole `DuoLayoutSweepTests` keep the store.
 - **Imported Freedoom is not factory state.** `LibraryService.isFactoryState()`
   is false as soon as a non-bundled file exists, so a seam launch never shows
   the welcome card. Every reset test that taps a first-row tile used to check,
