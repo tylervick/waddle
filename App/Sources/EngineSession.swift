@@ -32,12 +32,31 @@ enum EngineSession {
     }
 
     private(set) static var isRunning = false
+
+    #if DEBUG
+    /// Test-only: makes the SoundFont folder hold exactly the files in
+    /// `source` (WADDLE_TEST_SOUNDFONT_DIR, issue #608).
+    private static func mirrorTestSoundFonts(from source: URL) {
+        let fm = FileManager.default
+        let folder = SoundFontFolder.url
+        try? fm.removeItem(at: folder)
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        for file in (try? fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)) ?? [] {
+            try? fm.copyItem(at: file, to: folder.appendingPathComponent(file.lastPathComponent))
+        }
+    }
+    #endif
     private(set) static var sessionGeneration = 0
 
     /// Engine error text from the most recent session; nil on clean exit.
     /// Captured from the engine's errmsg buffer right after WoofIOS_Run
     /// returns (the buffer itself is reset at the next session start).
     private(set) static var lastErrorMessage: String?
+
+    /// The SoundFont the most recent session was set to play but could not
+    /// (issue #608): missing, or unreadable. The music played with SONiVOX
+    /// instead, and the shelf tells the player. Nil when nothing fell back.
+    private(set) static var lastMusicFallback: String?
 
     #if DEBUG
     /// Sessions started in this launch; WADDLE_TEST_DEH_SESSIONS counts them.
@@ -218,6 +237,57 @@ enum EngineSession {
                 effectiveArguments += ["-file", url.path]
             }
         }
+        // Test-only (issue #608): SoundFonts and the engine's music choice.
+        // WADDLE_TEST_SOUNDFONT_DIR is a folder in the UI-test runner (the
+        // simulator lets the app read it, see
+        // docs/learnings/ui-tests-hand-the-app-files-by-path.md) whose files
+        // replace the SoundFont folder's before EVERY session, so a test can
+        // add or delete one between two sessions of a launch.
+        // WADDLE_TEST_ENGINE_PREF_SOUNDFONT is a file copied into the folder
+        // upstream Woof scans and this port must not.
+        // WADDLE_TEST_ENGINE_CONFIG names a config file the engine uses
+        // instead of woof.cfg (-config), so a test's music choice never
+        // reaches a later test class's sessions. Before the launch's first
+        // session only, WADDLE_TEST_FRESH_ENGINE_CONFIG deletes it and
+        // WADDLE_TEST_MIDI_PLAYER writes the engine's saved device into it;
+        // later sessions read what the engine itself saved.
+        // WADDLE_TEST_PWAD_<n> is a WAD path loaded with -file into the n-th
+        // session.
+        if let source = env["WADDLE_TEST_SOUNDFONT_DIR"] {
+            Self.mirrorTestSoundFonts(from: URL(fileURLWithPath: source))
+        }
+        let enginePrefDir = URL.applicationSupportDirectory.appendingPathComponent("woof")
+        if let file = env["WADDLE_TEST_ENGINE_PREF_SOUNDFONT"] {
+            let source = URL(fileURLWithPath: file)
+            let folder = enginePrefDir.appendingPathComponent("soundfonts")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let target = folder.appendingPathComponent(source.lastPathComponent)
+            try? FileManager.default.removeItem(at: target)
+            try? FileManager.default.copyItem(at: source, to: target)
+        }
+        if let name = env["WADDLE_TEST_ENGINE_CONFIG"] {
+            let config = enginePrefDir.appendingPathComponent(name)
+            effectiveArguments += ["-config", config.path]
+            if testSessionCount == 1 {
+                if env["WADDLE_TEST_FRESH_ENGINE_CONFIG"] != nil {
+                    try? FileManager.default.removeItem(at: config)
+                }
+                if let device = env["WADDLE_TEST_MIDI_PLAYER"] {
+                    try? FileManager.default.createDirectory(
+                        at: enginePrefDir, withIntermediateDirectories: true)
+                    let line = "midi_player_string \"\(device)\""
+                    let kept = ((try? String(contentsOf: config, encoding: .utf8)) ?? "")
+                        .split(separator: "\n", omittingEmptySubsequences: false)
+                        .filter { !$0.hasPrefix("midi_player_string ") }
+                        .map(String.init)
+                    try? ([line] + kept).joined(separator: "\n")
+                        .write(to: config, atomically: true, encoding: .utf8)
+                }
+            }
+        }
+        if let path = env["WADDLE_TEST_PWAD_\(testSessionCount)"] {
+            effectiveArguments += ["-file", path]
+        }
         #endif
         #if DEBUG || WADDLE_PROFILE_HARNESS
         // Profiling only (issue #246; see ProfileHarness for why this one
@@ -229,11 +299,16 @@ enum EngineSession {
             .engineArguments ?? []
         #endif
 
+        // The only folder the engine lists SoundFonts from (issue #608).
+        WoofIOS_SetSoundFontDirectory(SoundFontFolder.url.path)
+
         var argv: [UnsafeMutablePointer<CChar>?] = effectiveArguments.map { strdup($0) }
         defer { argv.forEach { free($0) } }
         let code = WoofIOS_Run(Int32(effectiveArguments.count), &argv)
         lastErrorMessage = code == 0 ? nil
             : String(cString: WoofIOS_LastErrorMessage())
+        let fallback = String(cString: WoofIOS_MusicFallback())
+        lastMusicFallback = fallback.isEmpty ? nil : fallback
         return code
     }
 }

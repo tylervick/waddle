@@ -322,6 +322,8 @@ if PATH="$X/bin:$PATH" STUB_FETCH=deps "$X/Scripts/build-deps.sh" >"$TMP/x.log" 
 fi
 grep -q "configure fetched sources into" "$TMP/x.log" \
     || fail "the refusal did not name the _deps download: $(tail -3 "$TMP/x.log")"
+grep -q "rm -rf \"$X/Vendor/build/fluidsynth-" "$TMP/x.log" \
+    || fail "the refusal does not say which build directory to delete: $(tail -3 "$TMP/x.log")"
 pass "refuses a configure that populated _deps/"
 
 # --- 9. a patch under Scripts/patches/<dep>/ is applied after the checkout --
