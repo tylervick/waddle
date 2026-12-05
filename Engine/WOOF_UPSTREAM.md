@@ -632,7 +632,7 @@ only ever runs once):
   may still write it out. `M_DebugStringDefaultsLive()` counts at the
   allocation and free sites and feeds `cfgstr=` in
   `WoofIOS_DebugSessionStartState()`, which `SessionStartStateTests` pins
-  at 12.
+  at 13 (12 until FluidSynth was compiled in and bound `soundfont_dirs`, #607).
 
 - `src/w_zip.c` -- a `.wad` at the root of a zip or pk3 is decompressed by
   `AddWadInMem` into a `malloc`'d buffer that its lumps point into
