@@ -137,10 +137,11 @@ jobs:
       ui-test-changes: ${{ steps.changes.outputs.list }}
     steps:
       # The whole history, so a pull request's merge base is here to diff
-      # against. Only this ubuntu job pays for it.
+      # against. Only this ubuntu job pays for it. The values are strings:
+      # `cond && 0 || 1` is always 1, because 0 is falsy in an expression.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
 
       # Every UI test class in exactly one shard, read from the sources: an
       # early warning before any runner is spent, and the same check ci.yml's
