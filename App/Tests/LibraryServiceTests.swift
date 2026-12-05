@@ -150,6 +150,27 @@ final class LibraryServiceTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
+    /// Issue #595: the game page asks before a base or file change from the
+    /// saves on disk at the moment of the change. A save written after the
+    /// page last looked (a session started from that page) must be counted
+    /// with nothing else re-read in between.
+    func testTheAskFirstDecisionReadsTheSavesOnDiskAtTheMomentOfTheChange() throws {
+        let id = UUID()
+        XCTAssertFalse(service.warnsBeforeApplying(.base(UUID()), toGameID: id))
+        XCTAssertFalse(service.warnsBeforeApplying(.files([UUID()]), toGameID: id))
+
+        let dir = try writeSave(forGameID: id)
+
+        XCTAssertTrue(service.warnsBeforeApplying(.base(UUID()), toGameID: id),
+                      "a save written since the last look must make a base change ask first")
+        XCTAssertTrue(service.warnsBeforeApplying(.files([]), toGameID: id),
+                      "a save written since the last look must make a file change ask first")
+
+        try FileManager.default.removeItem(at: dir)
+        XCTAssertFalse(service.warnsBeforeApplying(.base(UUID()), toGameID: id),
+                       "with the save gone again there is nothing to ask about")
+    }
+
     // MARK: - File inventory (Plan D)
 
     /// Writes real bytes into the service's store directory so status/size

@@ -172,6 +172,15 @@ struct GamePageView: View {
         // would be a second step for no gain (spec §3.2: "edits apply in place").
         .environment(\.editMode, .constant(.active))
         .onAppear(perform: reload)
+        // A session started from this page's own Play or Continue runs over
+        // the page without taking it off screen, so `onAppear` does not run
+        // when it ends, and the page went on showing the saves it had before
+        // it: Play instead of Continue after a session that saved (issue
+        // #595). Every session's end is heard here, wherever it started:
+        // `gameInSession` going back to nil.
+        .onReceive(NotificationCenter.default.publisher(for: .gameSessionDidChange)) { _ in
+            if library.gameInSession == nil { reload() }
+        }
         .alert("Rename", isPresented: host.presented({ shown.showRename },
                                                      dismiss: { shown.showRename = false })) {
             TextField("Name", text: Binding(get: { shown.draftName }, set: { shown.draftName = $0 }))
@@ -228,6 +237,7 @@ struct GamePageView: View {
             Button("Change Anyway", role: .destructive) { apply(edit) }
                 .accessibilityIdentifier("changeAnywayAction")
             Button("Cancel", role: .cancel) { reload() }
+                .accessibilityIdentifier("cancelEditAction")
         } message: { _ in
             Text(GamePage.saveWarningMessage)
         }
@@ -677,8 +687,15 @@ struct GamePageView: View {
 
     /// Applies a base or file edit, or stages it behind the change-with-saves
     /// confirmation (spec §3.2).
+    ///
+    /// Decided from the saves on disk now, not from `saves`: whatever left
+    /// this page's copy stale (a session, the engine's own Save Game, a path
+    /// nobody has found yet), a change that damages saves is not applied
+    /// unasked (issue #595). `saves` is read again first so the dialog's
+    /// title counts what is there.
     private func attempt(_ edit: GameEdit) {
-        if GamePage.warnsBeforeApplying(edit, saveCount: saves.count) {
+        saves = library.saveSlots(forKey: game.id)
+        if library.warnsBeforeApplying(edit, toGameID: game.id) {
             shown.pendingEdit = edit
         } else {
             apply(edit)
