@@ -1390,6 +1390,16 @@ final class LibraryService {
         Self.saveSlots(forGameID: id)
     }
 
+    /// Whether a base or file-list edit to the game with this id is asked
+    /// about first (spec §3.2, `GamePage.warnsBeforeApplying`), decided from
+    /// the saves in its folder at this moment. Never from a count a view is
+    /// holding: a page that started a session kept the count it had before
+    /// it, and applied a base change on a game that now had a save with no
+    /// question (issue #595).
+    func warnsBeforeApplying(_ edit: GameEdit, toGameID id: UUID) -> Bool {
+        GamePage.warnsBeforeApplying(edit, saveCount: saveSlots(forKey: id).count)
+    }
+
     /// `saveSlots(forKey:)`, off the main actor.
     nonisolated static func saveSlots(forGameID id: UUID) -> [SaveSlot] {
         let dir = savesDirectory(forGameID: id)
