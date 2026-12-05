@@ -225,7 +225,10 @@ Current patches:
   has no picture (`R_FlatIsDrawable`: `numflats` counts the inner markers
   `F1_START`, `F2_END`, ..., zero-length lumps that `V_CacheFlatNum` returns
   as NULL and `R_DrawSpan` crashed on; a PNG flat shorter than `FLATSIZE`
-  is allowed) and keeps `NO_TEXTURE` (-1), a flat the WADs lack, as the
+  is allowed, recognised by `fmt_size` once `V_CacheFlatNum` has decoded it
+  and by its signature read with `W_ReadLumpSize` before that, never through
+  `lumpcache[]`, which holds the decoded pixels or would hand raw PNG bytes
+  to the renderer) and keeps `NO_TEXTURE` (-1), a flat the WADs lack, as the
   loaders did before. The numbers: `floorpic`, `ceilingpic`, `toptexture`, `bottomtexture`,
   `midtexture` (fallback: the level's own, from `P_SetupLevel`, which is what
   upstream's `[crispy]` flat guard in p_saveg.c already kept), a dirty side's
@@ -239,8 +242,10 @@ Current patches:
   the rest. Not under `WOOF_IOS`: nothing here is about iOS, upstream master
   (checked 2026-11-30) reads the same numbers unchecked, and the fix belongs
   there. `SaveSurfaceNumberTests` covers kf_file.c and kf_legacy.c, walls,
-  flats past the end and marker flats each, and `NO_TEXTURE` kept, reading
-  the result through `WoofIOS_DebugSurfaceState` (woof_ios.c, iOS-only); p_saveg.c's lines have no test, because nothing in the repo can
+  flats past the end and marker flats each, and `NO_TEXTURE` kept, PNG flats
+  on an unmodified save, reading the result through
+  `WoofIOS_DebugSurfaceState` (woof_ios.c, iOS-only) and the count
+  `R_SavedSurfaceFallbacks` keeps; p_saveg.c's lines have no test, because nothing in the repo can
   write a Woof 15 or older save. When re-vendoring: if upstream has guarded
   these reads itself, take upstream's and drop this entry; otherwise re-apply
   at each read (`grep -n 'R_Saved\|P_SavedButtonTexture' src/`), and check

@@ -959,9 +959,15 @@ void R_InitTextures (void)
 //
 // R_InitFlats
 //
+// R_SavedFlatNum() and R_SavedTextureNum() count what they replace, for
+// R_SavedSurfaceFallbacks(); a new session starts again from 0.
+static int saved_surface_fallbacks;
+
 void R_InitFlats(void)
 {
   int i;
+
+  saved_surface_fallbacks = 0;
 
   firstflat = W_GetNumForName("F_START") + 1;
   lastflat  = W_GetNumForName("F_END") - 1;
@@ -1010,6 +1016,11 @@ void R_InitFlats(void)
 // checks the lump's length for this; a Woof 16 flat may also be a PNG
 // shorter than FLATSIZE, which V_CacheFlatNum() decodes, so one is allowed.
 //
+// Never look at a flat through the lump cache here. Once V_CacheFlatNum()
+// has decoded a PNG flat, lumpcache[] holds its pixels and fmt_size their
+// size, not the PNG; and a raw PNG put in lumpcache[] would be returned
+// undecoded by the next V_CacheFlatNum() and drawn as pixels.
+//
 
 boolean R_FlatIsDrawable(int num)
 {
@@ -1021,7 +1032,7 @@ boolean R_FlatIsDrawable(int num)
   const int lump = firstflat + num;
   const int length = W_LumpLength(lump);
 
-  if (length >= FLATSIZE)
+  if (length >= FLATSIZE || lumpinfo[lump].fmt_size)
   {
     return true;
   }
@@ -1030,7 +1041,10 @@ boolean R_FlatIsDrawable(int num)
     return false;
   }
 
-  const byte *data = W_CacheLumpNum(lump, PU_CACHE);
+  // The whole lump, not its first 8 bytes: a lump in a zip or pk3 cannot be
+  // read in part (miniz refuses a buffer smaller than the entry).
+  byte data[FLATSIZE];
+  W_ReadLumpSize(lump, data, length);
   return !memcmp(data, "\211PNG\r\n\032\n", 8);
 }
 
@@ -1043,6 +1057,7 @@ int R_SavedFlatNum(int num, int fallback)
     return num;
   }
 
+  saved_surface_fallbacks++;
   I_Printf(VB_DEBUG, "R_SavedFlatNum: flat %d is not one of %d drawable, keeping %d",
            num, numflats, fallback);
   return fallback;
@@ -1055,9 +1070,17 @@ int R_SavedTextureNum(int num, int fallback)
     return num;
   }
 
+  saved_surface_fallbacks++;
   I_Printf(VB_DEBUG, "R_SavedTextureNum: texture %d is not one of %d, keeping %d",
            num, numtextures, fallback);
   return fallback;
+}
+
+// How many numbers R_SavedFlatNum() and R_SavedTextureNum() have replaced
+// since this session's R_InitFlats() (debug telemetry).
+int R_SavedSurfaceFallbacks(void)
+{
+  return saved_surface_fallbacks;
 }
 
 //

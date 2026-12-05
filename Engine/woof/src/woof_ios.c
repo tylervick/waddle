@@ -1609,12 +1609,13 @@ const char *WoofIOS_DebugGameState(void)
 const char *WoofIOS_DebugSurfaceState(void)
 {
     extern boolean R_FlatIsDrawable(int num); // r_data.h
+    extern int R_SavedSurfaceFallbacks(void); // r_data.h
     extern int numtextures;                   // r_state.h
-    static char buf[64];
+    static char buf[96];
 
     if (gamestate != GS_LEVEL || !sectors || !sides)
     {
-        return "nopic=-1 badpic=-1 badtex=-1";
+        return "nopic=-1 badpic=-1 badtex=-1 fallback=-1";
     }
 
     int nopic = 0, badpic = 0, badtex = 0;
@@ -1645,8 +1646,8 @@ const char *WoofIOS_DebugSurfaceState(void)
             }
         }
     }
-    snprintf(buf, sizeof(buf), "nopic=%d badpic=%d badtex=%d", nopic, badpic,
-             badtex);
+    snprintf(buf, sizeof(buf), "nopic=%d badpic=%d badtex=%d fallback=%d",
+             nopic, badpic, badtex, R_SavedSurfaceFallbacks());
     return buf;
 }
 

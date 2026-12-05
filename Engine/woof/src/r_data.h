@@ -84,6 +84,7 @@ extern int numflats;
 boolean R_FlatIsDrawable(int num);
 int R_SavedFlatNum(int num, int fallback);
 int R_SavedTextureNum(int num, int fallback);
+int R_SavedSurfaceFallbacks(void);
 
 typedef enum
 {

@@ -77,3 +77,20 @@ the level names and the WADs lack, which is legitimate and kept.
   lump lengths. Any number in it that indexes something outside the map
   (flats, textures) must be checked against the loaded game on load;
   `R_SavedFlatNum` and `R_SavedTextureNum` (r_data.c) are where.
+
+## Never judge a flat through the lump cache
+
+`lumpcache[]` holds two different things for a PNG flat: the raw lump when
+`W_CacheLumpNum` filled it, and the decoded 64x64 pixels once
+`V_CacheFlatNum` has run (it records their size in `lumpinfo[].fmt_size`).
+The first version of `R_FlatIsDrawable` looked for the PNG signature through
+`W_CacheLumpNum`. After `R_PrecacheLevel` every PNG flat in the level was
+judged undrawable (`badpic=364` on E1M1, found by the review of pull request
+#604, 2026-12-04), so a normal save lost its in-play flat changes; and where
+the cache was empty it filled it with raw PNG bytes, which the next
+`V_CacheFlatNum` returns undecoded. Read a lump's bytes for a check with
+`W_ReadLumpSize` into your own buffer, and read the *whole* lump: a lump in a
+pk3 cannot be read in part (miniz refuses a buffer smaller than the entry, and
+`W_ZIP_Read` turns that into `I_Error`). `testAnUnmodifiedSaveLoadsUnchangedWhenTheFlatsArePNGs`
+is the check.
+

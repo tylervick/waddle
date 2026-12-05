@@ -151,15 +151,17 @@ const char *WoofIOS_DebugWindowState(void);
 // reaches a level within seconds), and from a -warp (load=-1).
 const char *WoofIOS_DebugGameState(void);
 
-// Debug/test telemetry only (issue 594): "nopic=<n> badpic=<n> badtex=<n>"
-// in a level, "nopic=-1 badpic=-1 badtex=-1" outside one. nopic counts the
-// sector floors and ceilings that are NO_TEXTURE (a flat the WADs lack, drawn
-// as the missing-flat pattern), badpic those that are neither that nor a flat
-// R_FlatIsDrawable() accepts, and badtex the wall textures past this game's
-// texture table. What a save loaded under other WADs leaves behind, read
-// without drawing it: a bad number crashes the renderer only on the frames
-// that happen to read through it. Too long for the HUD strip; the overlay
-// publishes it on its own accessibility element.
+// Debug/test telemetry only (issue 594): "nopic=<n> badpic=<n> badtex=<n>
+// fallback=<n>" in a level, all -1 outside one. nopic counts the sector
+// floors and ceilings that are NO_TEXTURE (a flat the WADs lack, drawn as
+// the missing-flat pattern), badpic those that are neither that nor a flat
+// R_FlatIsDrawable() accepts, badtex the wall textures past this game's
+// texture table, and fallback the saved flat and texture numbers the loaders
+// replaced in this session (R_SavedSurfaceFallbacks). What a save loaded
+// under other WADs leaves behind, read without drawing it: a bad number
+// crashes the renderer only on the frames that happen to read through it.
+// Reads only; it never fills the lump cache. Too long for the HUD strip;
+// the overlay publishes it, in Debug builds only, on its own element.
 const char *WoofIOS_DebugSurfaceState(void);
 // Debug/test telemetry only: the state the most recent session was handed at
 // entry, before D_DoomMain (issue #268) --
