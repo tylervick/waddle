@@ -472,7 +472,7 @@ static void read_ceiling_t(ceiling_t *str, thinker_class_t tc)
     str->newspecial = read32();
     str->oldspecial = read32();
     str->texture = R_SavedFlatNum(read16(),
-                                  str->sector ? str->sector->ceilingpic : 0);
+                                  str->sector ? str->sector->ceilingpic : NO_TEXTURE);
     str->direction = read32();
     str->tag = read32();
     str->olddirection = read32();
@@ -503,7 +503,7 @@ static void read_floormove_t(floormove_t *str, thinker_class_t tc)
     str->newspecial = read32();
     str->oldspecial = read32();
     str->texture = R_SavedFlatNum(read16(),
-                                  str->sector ? str->sector->floorpic : 0);
+                                  str->sector ? str->sector->floorpic : NO_TEXTURE);
     str->floordestheight = read32();
     str->speed = read32();
 }

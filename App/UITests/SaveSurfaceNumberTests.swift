@@ -32,14 +32,14 @@ final class SaveSurfaceNumberTests: XCTestCase {
         let save = try CurrentSave(fixture: currentFixtureBytes())
         let patched = try save.replacingNumbers(named: ["toptexture", "bottomtexture", "midtexture"],
                                                 with: Int(outOfRange))
-        try resume(patched, savedLevelTime: save.levelTime())
+        try resume(patched.packed(), savedLevelTime: save.levelTime())
     }
 
     @MainActor
     func testACurrentSaveNamingFlatsPastTheTablesLoads() throws {
         let save = try CurrentSave(fixture: currentFixtureBytes())
         let patched = try save.replacingNumbers(named: ["floorpic", "ceilingpic"], with: Int(outOfRange))
-        try resume(patched, savedLevelTime: save.levelTime())
+        try resume(patched.packed(), savedLevelTime: save.levelTime())
     }
 
     // MARK: A save written by Waddle 1.3 (binary, kf_legacy.c)
@@ -62,14 +62,60 @@ final class SaveSurfaceNumberTests: XCTestCase {
         try resume(bytes, savedLevelTime: legacyFixtureLevelTime)
     }
 
+    // MARK: Flat numbers in range that name a marker, not a picture
+
+    /// `numflats` counts the namespace's inner markers (`F1_START`, `F2_END`,
+    /// ...), zero-length lumps with no picture: drawing one crashed in
+    /// `R_DrawSpan` on a NULL flat. A save from another IWAD lands on them as
+    /// easily as past the end.
+    @MainActor
+    func testACurrentSaveNamingMarkerFlatsLoads() throws {
+        let markers = try FlatMarkers(wad: freedoom1())
+        let save = try CurrentSave(fixture: currentFixtureBytes())
+        let patched = try save.replacingNumbers(named: ["floorpic"], with: markers.first)
+            .replacingNumbers(named: ["ceilingpic"], with: markers.last)
+        try resume(patched.packed(), savedLevelTime: save.levelTime())
+    }
+
+    @MainActor
+    func testAWaddle13SaveNamingMarkerFlatsLoads() throws {
+        let markers = try FlatMarkers(wad: freedoom1())
+        var bytes = try legacyFixtureBytes()
+        let world = try LegacyWorld(save: bytes, wad: freedoom1())
+        for (i, offset) in world.flatOffsets.enumerated() {
+            bytes.writeInt16(Int16(i.isMultiple(of: 2) ? markers.first : markers.last), at: offset)
+        }
+        try resume(bytes, savedLevelTime: legacyFixtureLevelTime)
+    }
+
+    // MARK: A flat the WADs lack round-trips
+
+    /// `NO_TEXTURE` (-1) is a floor or ceiling a level names and its WADs do
+    /// not have; the renderer draws the missing-flat pattern. A save keeps
+    /// it, and loading must not turn it into the level's flat. Ceilings, not
+    /// floors: a floor's number also indexes `flatterrain[]` when something
+    /// lands on it, and upstream reads index -1 there.
+    @MainActor
+    func testACurrentSaveKeepsFlatsTheWADsLack() throws {
+        let save = try CurrentSave(fixture: currentFixtureBytes())
+        let patched = try save.replacingNumbers(named: ["ceilingpic"], with: -1)
+        try resume(patched.packed(), savedLevelTime: save.levelTime(),
+                   missingFlats: save.count(of: "ceilingpic"))
+    }
+
     // MARK: The run every case makes
 
     /// Installs `save`, taps Continue, and requires the session to load it
     /// into its level, play on for a second with the substituted surfaces on
-    /// screen, and end cleanly. Without the guards the app is gone within the
-    /// first frames: `R_GetColumn` for a wall, `V_CacheFlatNum` for a flat.
+    /// screen, and end cleanly. Without the guards the app is usually gone
+    /// within the first frames (`R_GetColumn` for a wall, `R_DrawSpan` or
+    /// `V_CacheFlatNum` for a flat), but not always: a read past a table can
+    /// land on something survivable. So the level's surfaces are also read
+    /// straight from the engine (`surfaceProbe`): no floor, ceiling or wall
+    /// may be left on a number the renderer cannot draw, and exactly
+    /// `missingFlats` of them are `NO_TEXTURE`.
     @MainActor
-    private func resume(_ save: Data, savedLevelTime: Int) throws {
+    private func resume(_ save: Data, savedLevelTime: Int, missingFlats: Int = 0) throws {
         // Autoquit after the HUD waits below, so a session that never reaches
         // the level is still on screen to report its state.
         let app = try launch(withSuspendSave: save, autoquitSeconds: 40)
@@ -88,6 +134,11 @@ final class SaveSurfaceNumberTests: XCTestCase {
                        "the save should load into its level, not be refused: \(lastSeenStrip)")
         XCTAssertGreaterThanOrEqual(Int(resumed["lt"] ?? "") ?? -1, savedLevelTime,
                                     "the level should continue from the saved leveltime: \(lastSeenStrip)")
+
+        let surfaces = surfaceCounts(app)
+        XCTAssertEqual(surfaces["badpic"], 0, "a floor or ceiling the renderer cannot draw: \(surfaces)")
+        XCTAssertEqual(surfaces["badtex"], 0, "a wall texture past the table: \(surfaces)")
+        XCTAssertEqual(surfaces["nopic"], missingFlats, "floors and ceilings left NO_TEXTURE: \(surfaces)")
 
         // The crash was in the renderer, a moment after the load: the session
         // has to go on drawing the level, not merely reach it.
@@ -162,6 +213,19 @@ final class SaveSurfaceNumberTests: XCTestCase {
         return app
     }
 
+    /// `WoofIOS_DebugSurfaceState`: "nopic=<n> badpic=<n> badtex=<n>".
+    @MainActor
+    private func surfaceCounts(_ app: XCUIApplication) -> [String: Int] {
+        let probe = app.descendants(matching: .any)["surfaceProbe"]
+        guard probe.waitForExistence(timeout: 5), let label = labelIfPresent(probe) else { return [:] }
+        var counts: [String: Int] = [:]
+        for pair in label.split(separator: " ") {
+            let parts = pair.split(separator: "=", maxSplits: 1)
+            if parts.count == 2, let value = Int(parts[1]) { counts[String(parts[0])] = value }
+        }
+        return counts
+    }
+
     private var lastSeenStrip = ""
 
     @MainActor
@@ -216,6 +280,12 @@ private struct CurrentSave {
     private let json: String
     private let trailer: Data
 
+    private init(description: Data, json: String, trailer: Data) {
+        self.description = description
+        self.json = json
+        self.trailer = trailer
+    }
+
     init(fixture: Data) throws {
         let bytes = [UInt8](fixture)
         XCTAssertGreaterThan(bytes.count, 34, "too short to be a save")
@@ -247,7 +317,7 @@ private struct CurrentSave {
     /// `value`. The engine writes compact JSON, so the pattern needs no
     /// whitespace; a key that matched nothing fails the test rather than
     /// handing over an unedited save.
-    func replacingNumbers(named keys: [String], with value: Int) throws -> Data {
+    func replacingNumbers(named keys: [String], with value: Int) throws -> CurrentSave {
         var text = json
         for key in keys {
             let regex = try NSRegularExpression(pattern: "\"\(key)\":-?[0-9]+")
@@ -256,8 +326,17 @@ private struct CurrentSave {
                                  "expected a level's worth of \(key) in the save")
             text = regex.stringByReplacingMatches(in: text, range: whole, withTemplate: "\"\(key)\":\(value)")
         }
-        return try packed(Data(text.utf8))
+        return CurrentSave(description: description, json: text, trailer: trailer)
     }
+
+    /// How many `"<key>":<integer>` the document holds.
+    func count(of key: String) throws -> Int {
+        let regex = try NSRegularExpression(pattern: "\"\(key)\":-?[0-9]+")
+        return regex.numberOfMatches(in: json, range: NSRange(json.startIndex..., in: json))
+    }
+
+    /// The save in the engine's layout again.
+    func packed() throws -> Data { try packed(Data(json.utf8)) }
 
     private func packed(_ json: Data) throws -> Data {
         var out = description
@@ -278,6 +357,33 @@ private struct CurrentSave {
             }
         }
         return b << 16 | a
+    }
+}
+
+// MARK: - The markers inside the flat namespace
+
+/// The flat numbers in a WAD that name an inner marker (`F1_START`, `F2_END`,
+/// ...) rather than a picture: zero-length lumps between `F_START` and
+/// `F_END`, numbered as the engine numbers flats, from the lump after
+/// `F_START`. Freedoom Phase 1 has six, 0 and 241 to 245.
+private struct FlatMarkers {
+    let first: Int
+    let last: Int
+
+    init(wad: Data) throws {
+        let count = Int(wad.int32(at: 4)), directory = Int(wad.int32(at: 8))
+        func name(_ i: Int) -> String {
+            let raw = wad[(directory + 16 * i + 8)..<(directory + 16 * i + 16)]
+            return String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        func size(_ i: Int) -> Int { Int(wad.int32(at: directory + 16 * i + 4)) }
+        let start = try XCTUnwrap((0..<count).first { name($0) == "F_START" }, "no F_START")
+        let end = try XCTUnwrap((start..<count).first { name($0) == "F_END" }, "no F_END")
+        let markers = ((start + 1)..<end).filter { size($0) == 0 }.map { $0 - start - 1 }
+        XCTAssertTrue(markers.contains(0), "F1_START should be flat 0: \(markers)")
+        first = try XCTUnwrap(markers.first)
+        last = try XCTUnwrap(markers.last)
+        XCTAssertNotEqual(first, last, "expected markers at both ends of the flats: \(markers)")
     }
 }
 

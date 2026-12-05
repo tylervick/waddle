@@ -150,6 +150,17 @@ const char *WoofIOS_DebugWindowState(void);
 // from the title a failed command-line load falls back to (whose demo loop
 // reaches a level within seconds), and from a -warp (load=-1).
 const char *WoofIOS_DebugGameState(void);
+
+// Debug/test telemetry only (issue 594): "nopic=<n> badpic=<n> badtex=<n>"
+// in a level, "nopic=-1 badpic=-1 badtex=-1" outside one. nopic counts the
+// sector floors and ceilings that are NO_TEXTURE (a flat the WADs lack, drawn
+// as the missing-flat pattern), badpic those that are neither that nor a flat
+// R_FlatIsDrawable() accepts, and badtex the wall textures past this game's
+// texture table. What a save loaded under other WADs leaves behind, read
+// without drawing it: a bad number crashes the renderer only on the frames
+// that happen to read through it. Too long for the HUD strip; the overlay
+// publishes it on its own accessibility element.
+const char *WoofIOS_DebugSurfaceState(void);
 // Debug/test telemetry only: the state the most recent session was handed at
 // entry, before D_DoomMain (issue #268) --
 //   "amlvl=<AM_Start's last map>/<episode> amstop=<automap stopped>

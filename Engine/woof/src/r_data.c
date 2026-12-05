@@ -1003,15 +1003,47 @@ void R_InitFlats(void)
 // this game has. Take the number as an int, before it is narrowed to the
 // short it is stored in, or 65536 + n comes back as n.
 //
+// A flat number in range is not enough: numflats counts every lump between
+// F_START and F_END, the inner markers (F1_START, F2_END, ...) among them,
+// and a marker has no picture. V_CacheFlatNum() hands one back as NULL and
+// R_DrawSpan() reads through it. Upstream's [crispy] guard in p_saveg.c
+// checks the lump's length for this; a Woof 16 flat may also be a PNG
+// shorter than FLATSIZE, which V_CacheFlatNum() decodes, so one is allowed.
+//
+
+boolean R_FlatIsDrawable(int num)
+{
+  if (num < 0 || num >= numflats)
+  {
+    return false;
+  }
+
+  const int lump = firstflat + num;
+  const int length = W_LumpLength(lump);
+
+  if (length >= FLATSIZE)
+  {
+    return true;
+  }
+  if (length < 8)
+  {
+    return false;
+  }
+
+  const byte *data = W_CacheLumpNum(lump, PU_CACHE);
+  return !memcmp(data, "\211PNG\r\n\032\n", 8);
+}
 
 int R_SavedFlatNum(int num, int fallback)
 {
-  if (num >= 0 && num < numflats)
+  // NO_TEXTURE is a flat a level names and the WADs lack (R_FlatNumForName);
+  // the renderer draws it as the missing-flat pattern, and a save keeps it.
+  if (num == NO_TEXTURE || R_FlatIsDrawable(num))
   {
     return num;
   }
 
-  I_Printf(VB_DEBUG, "R_SavedFlatNum: flat %d is not one of %d, keeping %d",
+  I_Printf(VB_DEBUG, "R_SavedFlatNum: flat %d is not one of %d drawable, keeping %d",
            num, numflats, fallback);
   return fallback;
 }

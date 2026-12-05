@@ -1606,6 +1606,50 @@ const char *WoofIOS_DebugGameState(void)
     return buf;
 }
 
+const char *WoofIOS_DebugSurfaceState(void)
+{
+    extern boolean R_FlatIsDrawable(int num); // r_data.h
+    extern int numtextures;                   // r_state.h
+    static char buf[64];
+
+    if (gamestate != GS_LEVEL || !sectors || !sides)
+    {
+        return "nopic=-1 badpic=-1 badtex=-1";
+    }
+
+    int nopic = 0, badpic = 0, badtex = 0;
+    for (int i = 0; i < numsectors; i++)
+    {
+        const short pics[2] = {sectors[i].floorpic, sectors[i].ceilingpic};
+        for (int j = 0; j < 2; j++)
+        {
+            if (pics[j] == NO_TEXTURE)
+            {
+                nopic++;
+            }
+            else if (!R_FlatIsDrawable(pics[j]))
+            {
+                badpic++;
+            }
+        }
+    }
+    for (int i = 0; i < numsides; i++)
+    {
+        const short tex[3] = {sides[i].toptexture, sides[i].bottomtexture,
+                              sides[i].midtexture};
+        for (int j = 0; j < 3; j++)
+        {
+            if (tex[j] < 0 || tex[j] >= numtextures)
+            {
+                badtex++;
+            }
+        }
+    }
+    snprintf(buf, sizeof(buf), "nopic=%d badpic=%d badtex=%d", nopic, badpic,
+             badtex);
+    return buf;
+}
+
 bool WoofIOS_GetPictureRect(float *x, float *y, float *w, float *h)
 {
     extern boolean I_PictureRectInWindow(float *, float *, float *, float *);

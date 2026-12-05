@@ -148,6 +148,9 @@ final class TouchOverlayView: UIView {
     /// draws. Its own element because it runs to a thousand characters, and
     /// the HUD strip is drawn over the game. Present only with the debug HUD.
     private let setupProbeMarker = UIView()
+    /// WoofIOS_DebugSurfaceState on its own element: SaveSurfaceNumberTests
+    /// reads what a loaded save left on the level's floors and walls.
+    private let surfaceProbeMarker = UIView()
 
     init(gamepad: TouchGamepad, scheme: TouchControlScheme,
          tuning: TouchTuning, debugHUDEnabled: Bool,
@@ -370,6 +373,11 @@ final class TouchOverlayView: UIView {
             setupProbeMarker.isAccessibilityElement = true
             setupProbeMarker.isUserInteractionEnabled = false
             addSubview(setupProbeMarker)
+            surfaceProbeMarker.frame = CGRect(x: 22, y: 2, width: 2, height: 2)
+            surfaceProbeMarker.accessibilityIdentifier = "surfaceProbe"
+            surfaceProbeMarker.isAccessibilityElement = true
+            surfaceProbeMarker.isUserInteractionEnabled = false
+            addSubview(surfaceProbeMarker)
             startDebugHUDTimer()
         }
     }
@@ -736,6 +744,7 @@ final class TouchOverlayView: UIView {
             String(cString: WoofIOS_DebugInputState()),
             String(cString: WoofIOS_DebugMenuState()))
         setupProbeMarker.accessibilityLabel = String(cString: WoofIOS_DebugSetupState())
+        surfaceProbeMarker.accessibilityLabel = String(cString: WoofIOS_DebugSurfaceState())
         // The line count can change with the text (a longer pad name, a
         // menu item), and the frame and the buttons below it follow it.
         if let debugHUDLabel, debugHUDLabel.frame.height != debugHUDStripHeight {

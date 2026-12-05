@@ -48,6 +48,22 @@ Every number is overwritten rather than one, because a wall the player is not
 looking at is never drawn. A test that passes with a guard removed has not
 proved the guard is unneeded: re-run it before concluding anything.
 
+So the test no longer leans on the crash. `surfaceProbe`
+(`WoofIOS_DebugSurfaceState`) counts the floors and ceilings that are not a
+drawable flat and the walls past the texture table, and every case asserts
+both are 0 after the load, which fails whether or not that run survived.
+
+## In range is not enough for a flat
+
+`numflats` counts every lump between `F_START` and `F_END`, the inner
+markers `F1_START` ... `F3_END` among them: Freedoom Phase 1's flats 0 and
+241 to 245 are zero-length lumps. A saved number landing on one passed a
+range check, and `R_DrawSpan` crashed on the NULL `V_CacheFlatNum` gave it
+(found by the review of pull request #601, 2026-12-04). Upstream's `[crispy]`
+guard in p_saveg.c checks the lump length for this reason; `R_FlatIsDrawable`
+is the shared check. A flat's number can also be `NO_TEXTURE` (-1), a flat
+the level names and the WADs lack, which is legitimate and kept.
+
 ## Rules
 
 - An out-of-bounds *read* in the engine is as heap-dependent as the write in
