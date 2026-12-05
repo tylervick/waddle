@@ -24,6 +24,17 @@ Two things about the Freedoom seam that are easy to trip on:
 - **It applies to one launch only.** A launch without `provideFreedoom()` runs
   the bundled seeder. Set it on every `XCUIApplication` in a test that plays
   Freedoom, including relaunches and cleanup launches.
+- **It resets the store, because the store outlives the class.** The app's
+  Documents and SwiftData store persist on the simulator from one test class
+  to the next, and `installFreedoomForTest` keeps an existing Freedoom row, so
+  its saves survive too. `LegacySaveLoadTests` left `suspend.dsg` on Freedoom
+  Phase 1; the next launch without `WADDLE_RESET_STORE` showed that game as
+  the Continue hero, the grid dropped its `playFreedoom1` tile, and every
+  class that taps it failed, but only when nothing that reset ran in between
+  (issue #602: 28 failures on `main` after `SaveSurfaceNumberTests` landed
+  next to them in class order). So `provideFreedoom()` sets
+  `WADDLE_RESET_STORE` itself; pass `keepingStore: true` only on a relaunch
+  that reads back what an earlier launch in the same test stored.
 - **Imported Freedoom is not factory state.** `LibraryService.isFactoryState()`
   is false as soon as a non-bundled file exists, so a seam launch never shows
   the welcome card. Every reset test that taps a first-row tile used to check,

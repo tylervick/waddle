@@ -327,15 +327,26 @@ extension XCUIApplication {
     /// (`WADDLE_TEST_FREEDOOM_DIR`, issue #504). The app then skips its
     /// bundled seeder, so the shelf's Freedoom tiles (`playFreedoom1`,
     /// `playFreedoom2`) come from here and not from the app's GameData/,
-    /// which #505 removes. Set it beside `WADDLE_RESET_STORE`, before
-    /// `launch()`, on every launch of a test that needs Freedoom: a launch
-    /// without it seeds from the bundle again.
+    /// which #505 removes. Call it before `launch()`, on every launch of a
+    /// test that needs Freedoom: a launch without it seeds from the bundle
+    /// again.
+    ///
+    /// It also sets `WADDLE_RESET_STORE`, so the launch starts from an empty
+    /// library and not from whatever the class before it left (issue #602).
+    /// The store outlives the app between classes: `LegacySaveLoadTests` and
+    /// `SaveSurfaceNumberTests` leave a `suspend.dsg` on Freedoom Phase 1,
+    /// whose row this seam keeps, so the next launch without a reset showed
+    /// that game as the Continue hero and no `playFreedoom1` tile, and every
+    /// class that taps the tile failed after them. Pass `keepingStore: true`
+    /// only for a launch that reads back what an earlier launch in the same
+    /// test stored.
     ///
     /// The path is the .xctest bundle inside the runner's container. On the
     /// simulator the app process reads it directly; nothing here runs on a
     /// device.
-    func provideFreedoom() {
+    func provideFreedoom(keepingStore: Bool = false) {
         launchEnvironment["WADDLE_TEST_FREEDOOM_DIR"] = Self.freedoomDirectory
+        if !keepingStore { launchEnvironment["WADDLE_RESET_STORE"] = "1" }
     }
 
     private static let freedoomDirectory: String = {
