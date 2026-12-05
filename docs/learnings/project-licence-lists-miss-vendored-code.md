@@ -34,12 +34,39 @@ project's own files:
 - In libopus: files by Parrot, Vidyo, Google and Arm, holders its COPYING
   does not name.
 
-So a reviewed list of directories is not enough. The check works per file:
-every file compiled into a shipped library falls under a manifest row, a
-directory carrying its own licence file needs a row of its own (that is how
-a newly vendored library shows up), and every copyright line near the top of
-a compiled file must name a holder the manifest knows for that path (that is
-how third-party code inside an already-listed directory shows up).
+The independent review of PR #619 then found what the first version of the
+check still passed:
+
+- **Woof's own non-GPL assets.** One `Engine/woof/` row filed everything
+  under Woof as GPL, including what Woof's own README "Legalese" credits
+  otherwise: woof.pk3's DMXOPL instrument bank (MIT) and CC BY 3.0 sprites,
+  sounds and icons, the window icon compiled from `src/icon.c`, and the
+  CC BY-SA 4.0 console font compiled from `textscreen/fonts/normal.h`. Binary
+  assets have no licence text or copyright line to find, so only a per-file
+  record can say what they are; Woof's README is that record.
+- **A BSD-3-Clause block at line 723 of OpenAL Soft's `alc/alu.cpp`**, below
+  the 60 lines the holder scan then read, naming its licence rather than
+  quoting it, under OpenAL Soft's top-level `BSD-3Clause` file, which the
+  licence-file glob did not match.
+
+Fixing those turned up three more of the same kinds: a CC BY-SA 3.0 Stack
+Overflow answer in Woof's `src/m_misc.c` (`M_strcasestr`), Sun's G.711 code
+in SONiVOX's `pcm_aulaw.h`, and libspng's NEON holders.
+
+So neither a reviewed list of directories nor a scan of file heads is
+enough. The check works per shipped file -- every file compiled into a
+shipped library, and every entry of woof.pk3 mapped back to
+`Engine/woof/base/` -- and requires that:
+
+- a manifest row covers it;
+- a directory carrying its own licence file has a row of its own (how a
+  newly vendored library shows up);
+- every copyright line anywhere in it names a holder the manifest knows for
+  that path (how third-party code inside a listed directory shows up);
+- every licence family it carries -- from licence text, a licence's name or
+  an SPDX tag in it, or for Woof's files from Woof's README -- is provided by
+  its row's covers. This is what stops one row blanketing a directory whose
+  files differ: the odd file out fails until it has a row of its own.
 
 ## Traps the check itself hit
 
@@ -59,17 +86,31 @@ how third-party code inside an already-listed directory shows up).
   way round: only declarations, but SDL's Vulkan support is compiled against
   them on iOS, so the notice ships anyway.
 
+- **Woof's README globs can miss the files they mean.** It credits
+  `base/all-all/sm*.png` and `base/all-all/dsdg*`, but the files are in
+  `graphics/` and `sounds/`, so its GPL default is what literally matches
+  them. Those rows name both covers and say why. A new asset the README
+  credits under a stale glob would be read as GPL; the review is what catches
+  that.
+
 ## What it does not cover
 
-- Build trees exist in CI only on an engine-cache miss, and SDL and the
-  libsndfile stack's trees only on a deps-cache miss. On a hit the check
-  prints `skip -` for what it could not see. Both cache keys hash every file
-  that could change the answer, so a skipped run is one whose compiled code is
-  byte-identical to a run that was checked; the weekly cold build runs it with
-  `--require-build`.
-- Only the first 60 lines of each file are scanned for copyright lines. A
-  notice buried deeper (spng.c's libpng notice is at line 6149) is caught only
-  if the file's head names a holder the manifest does not know.
+- **The verdict has two inputs: what ships, and the manifest.** The cache
+  keys hash only the first, so a pull request that changes only the manifest,
+  the notices or the check hits both caches and has no build trees. ci.yml
+  therefore builds the iPhone leg cold on exactly those pull requests and runs
+  the check with `--require-build` (about nine minutes more there). On every
+  other pull request woof.pk3 is checked (it comes with the engine cache) and
+  the compiled half runs only where the engine or a dependency was rebuilt;
+  the weekly cold build runs everything with `--require-build`.
+- **A holder row is a prefix, not a file.** `holder Engine/woof/ ceski`
+  passes a future file by ceski anywhere under Woof, though ceski also
+  holds MIT code there. Only the family check would then catch a non-GPL
+  licence, and only if the file states one. Keep holder rows as narrow as
+  the holder's files.
+- A file that states no licence and no holder -- a generated table, or
+  `textscreen/fonts/normal.h`, generated from a CC BY-SA font -- is known only
+  through its row.
 - Whether a notice is reproduced *correctly* is a reviewer's job: the check
   only knows a section exists.
 - ZIPFoundation is a Swift package, not part of the engine, and is outside

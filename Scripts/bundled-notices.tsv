@@ -1,49 +1,107 @@
-# What covers each piece of code compiled into WoofEngine.xcframework.
-# Read by Scripts/check-bundled-notices.sh (issue #614); see the header of
-# that script for what it checks, and
+# What covers each piece of third-party material that ships in Waddle: the
+# code compiled into WoofEngine.xcframework and the assets in woof.pk3.
+# Read by Scripts/check-bundled-notices.sh (issue #614, and the review of
+# PR #619); see the header of that script for what it checks, and
 # docs/learnings/project-licence-lists-miss-vendored-code.md for why.
 #
 # Columns are separated by TABS.
 #
-#   path    <path or dir/>    <covers>    <note>
-#     Every compiled file must fall under a path row; the longest match is
-#     the one that applies. <covers> is a comma-separated list of
+#   cover   <cover>           <families>
+#     The licence families a cover provides, comma-separated, from: gpl lgpl
+#     mit bsd zlib apache libpng notice pd cc0 cc-by cc-by-sa. Every
+#     section: and file: cover a path row uses must be declared here.
+#
+#   path    <path>            <covers>    <note>
+#     <path> is a file, a directory ending in "/", or a file-name prefix
+#     ending in "*". Every shipped file must fall under a path row; the
+#     longest match is the one that applies. <covers> is a comma-separated
+#     list of
 #       section:<name>  a "== <name> ==" section of
 #                       App/Resources/Licenses/BUNDLED-COMPONENTS.txt
 #       file:<NAME>     App/Resources/Licenses/<NAME>.txt or .md
-#       none            no notice is owed; <note> must say why
-#     A directory that carries its own licence file needs a row of its own.
+#       none:<family>   no notice is owed for that family; <note> says why
+#     Every licence family a file carries -- from licence text or SPDX tags
+#     in it, or, under Engine/woof/, from Woof's README "Legalese" -- must be
+#     provided by its row's covers. So a row cannot blanket a directory
+#     whose files are under different licences: the odd file out fails
+#     until it has a row of its own. A directory that carries its own
+#     licence file needs a row of its own too.
 #
 #   holder  <path prefix>     <text>
-#     A copyright line in a compiled file whose path starts with <path
-#     prefix> and that contains <text>
-#     is known. Adding one is a claim that whatever covers that path covers
-#     this holder's code too; if it does not, add a path row and a section.
+#     A copyright line anywhere in a shipped file whose path starts with
+#     <path prefix> and that contains <text> is known. Adding one is a claim
+#     that whatever covers that path covers this holder's work too; if it
+#     does not, add a path row and a section. Keep the prefix as narrow as
+#     the holder's files: a holder row for a whole project also passes a
+#     future file by the same holder elsewhere in it, under another licence,
+#     which then only the family check can catch.
 #
 # A new failure here usually means a pin moved and brought code with it.
 # Read the new file's licence, add its notice to BUNDLED-COMPONENTS.txt
 # copied from its own licence file, then add the rows.
 
+# --- Covers -----------------------------------------------------------------
+cover	file:APP-LICENSE-GPL3	gpl
+cover	file:FREEDOOM-BSD	bsd
+cover	file:SDL3-ZLIB	zlib
+cover	file:OPENALSOFT-LGPL	lgpl
+cover	file:SONIVOX-APACHE2	apache
+cover	file:SONIVOX-NOTICE	apache
+cover	file:LIBSNDFILE-LGPL	lgpl
+cover	file:LIBOGG-BSD	bsd
+cover	file:LIBVORBIS-BSD	bsd
+cover	file:LIBFLAC-BSD	bsd
+cover	file:LIBOPUS-BSD	bsd
+cover	section:miniz	mit
+cover	section:yyjson	mit
+cover	section:libebur128	mit
+cover	section:libspng	bsd,libpng
+cover	section:PFFFT	bsd
+cover	section:base64	bsd
+cover	section:Nuked OPL3	lgpl
+cover	section:DECORATE parser	bsd
+cover	section:Gyro and flick stick	mit
+cover	section:nano_bsp	mit
+cover	section:sRGB transform	mit
+cover	section:M_strcasestr from Stack Overflow	cc-by-sa
+cover	section:DMXOPL	mit
+cover	section:Woof! CC BY 3.0 artwork and sounds	cc-by,cc0
+cover	section:Hauge 8x18 font	cc-by-sa
+cover	section:yuv2rgb	bsd
+cover	section:fdlibm	notice
+cover	section:Khronos Vulkan headers	apache
+cover	section:bs2b	mit
+cover	section:ghc::filesystem	mit
+cover	section:Microsoft GSL	mit
+cover	section:{fmt}	mit
+cover	section:OpenAL Soft BSD-3-Clause portions	bsd
+cover	section:MIT KEMAR HRTF data	notice
+cover	section:Apple Lossless (ALAC)	apache
+cover	section:GSM 06.10	notice
+cover	section:Sun CCITT G.711 and G.72x code	notice,pd
+cover	section:Xiph.Org code in libsndfile	bsd
+cover	section:Opus additional holders	bsd
+
 # --- Woof! (GPL-2.0-or-later, conveyed under the app's GPL-3.0) -------------
 path	Engine/woof/	file:APP-LICENSE-GPL3
-path	Engine/woof/third-party/miniz/	section:miniz
+path	Engine/woof/third-party/miniz/	section:miniz,none:pd	miniz.c also carries the unlicense statement and Alex Evans's public-domain PNG writer
 path	Engine/woof/third-party/yyjson/	section:yyjson
 path	Engine/woof/third-party/libebur128/	section:libebur128
 path	Engine/woof/third-party/spng/	section:libspng
 path	Engine/woof/third-party/pffft/	section:PFFFT
 path	Engine/woof/third-party/base64/	section:base64
-path	Engine/woof/third-party/md5/	none	Colin Plumb's MD5: "no copyright is claimed", public domain
-path	Engine/woof/third-party/minimp3/	none	CC0 1.0 (its LICENSE): a public-domain dedication
+path	Engine/woof/third-party/md5/	none:pd	Colin Plumb's MD5: "no copyright is claimed", public domain
+path	Engine/woof/third-party/minimp3/	none:cc0,none:pd	CC0 1.0 (its LICENSE): a public-domain dedication
 path	Engine/woof/third-party/sha1/	file:APP-LICENSE-GPL3	GPL, Free Software Foundation; covered by the app's GPL
-path	Engine/woof/netlib/	file:APP-LICENSE-GPL3	adapted from SDL_net, zlib licence, which asks for no notice in binaries
-path	Engine/woof/opl/opl3.c	section:Nuked OPL3
-path	Engine/woof/opl/opl3.h	section:Nuked OPL3
-path	Engine/woof/opl/wf_rom.h	section:Nuked OPL3
-path	Engine/woof/src/decl_defs.h	section:DECORATE parser
-path	Engine/woof/src/decl_main.c	section:DECORATE parser
-path	Engine/woof/src/decl_main.h	section:DECORATE parser
-path	Engine/woof/src/decl_props.c	section:DECORATE parser
-path	Engine/woof/src/decl_states.c	section:DECORATE parser
+path	Engine/woof/netlib/	none:zlib	adapted from SDL_net, zlib licence, which asks for no notice in binaries
+path	Engine/woof/opl/opl3.c	file:APP-LICENSE-GPL3,section:Nuked OPL3	Woof's README lists opl/* as GPL-2.0+; the file's own header grants LGPL-2.1+
+path	Engine/woof/opl/opl3.h	file:APP-LICENSE-GPL3,section:Nuked OPL3	Woof's README lists opl/* as GPL-2.0+; the file's own header grants LGPL-2.1+
+path	Engine/woof/opl/wf_rom.h	file:APP-LICENSE-GPL3,section:Nuked OPL3	Woof's README lists opl/* as GPL-2.0+; the file's own header grants LGPL-2.1+
+path	Engine/woof/src/decl_defs.h	file:APP-LICENSE-GPL3,section:DECORATE parser	Woof's README files it under its GPL default; its own header is BSD-3-Clause
+path	Engine/woof/src/decl_main.c	file:APP-LICENSE-GPL3,section:DECORATE parser	Woof's README files it under its GPL default; its own header is BSD-3-Clause
+path	Engine/woof/src/decl_main.h	file:APP-LICENSE-GPL3,section:DECORATE parser	Woof's README files it under its GPL default; its own header is BSD-3-Clause
+path	Engine/woof/src/decl_props.c	file:APP-LICENSE-GPL3,section:DECORATE parser	Woof's README files it under its GPL default; its own header is BSD-3-Clause
+path	Engine/woof/src/decl_states.c	file:APP-LICENSE-GPL3,section:DECORATE parser	Woof's README files it under its GPL default; its own header is BSD-3-Clause
 path	Engine/woof/src/m_scanner.c	section:DECORATE parser
 path	Engine/woof/src/m_scanner.h	section:DECORATE parser
 path	Engine/woof/src/i_gyro.c	section:Gyro and flick stick
@@ -53,6 +111,16 @@ path	Engine/woof/src/i_flickstick.h	section:Gyro and flick stick
 path	Engine/woof/src/nano_bsp.c	section:nano_bsp
 path	Engine/woof/src/nano_bsp.h	section:nano_bsp
 path	Engine/woof/src/v_srgb.h	section:sRGB transform
+path	Engine/woof/src/icon.c	section:Woof! CC BY 3.0 artwork and sounds	the window icon, by Julia Nechaevskaya (Woof's README)
+path	Engine/woof/src/m_misc.c	file:APP-LICENSE-GPL3,section:M_strcasestr from Stack Overflow	M_strcasestr is a Stack Overflow answer under CC BY-SA 3.0; the rest is Woof's GPL
+path	Engine/woof/textscreen/fonts/normal.h	section:Hauge 8x18 font,file:APP-LICENSE-GPL3	Woof's README files textscreen/* under GPL and only the PNG under CC BY-SA; generated from hauge-8x18-v1-6.png (CC BY-SA 4.0, Woof's README); it carries no licence text of its own, so only this row records it
+path	Engine/woof/base/all-all/dmxopl.op2	section:DMXOPL
+path	Engine/woof/base/all-all/sounds/dsdg*	section:Woof! CC BY 3.0 artwork and sounds,file:APP-LICENSE-GPL3	the helper dog's sounds. Woof's README credits these as CC BY 3.0 under globs (base/all-all/dsdg*) that miss their real path, so the README's GPL default is what matches them; both covers are named
+path	Engine/woof/base/all-all/sprites/dogs*	section:Woof! CC BY 3.0 artwork and sounds	the helper dog's sprites (CC BY 3.0 and CC0)
+path	Engine/woof/base/all-all/sprites/bon*	section:Woof! CC BY 3.0 artwork and sounds	Amaruq Wulfe's bonus sprites
+path	Engine/woof/base/all-all/sprites/pls*	file:FREEDOOM-BSD	Freedoom's plasma sprites, BSD (Woof's README)
+path	Engine/woof/base/all-all/graphics/sm*	section:Woof! CC BY 3.0 artwork and sounds,file:APP-LICENSE-GPL3	Julia Nechaevskaya's weapon and inventory icons. Woof's README credits these as CC BY 3.0 under globs (base/all-all/sm*.png) that miss their real path, so the README's GPL default is what matches them; both covers are named
+path	Engine/woof/base/id1.wad/sm*	section:Woof! CC BY 3.0 artwork and sounds	DragonKnightKX's weapon icons
 
 holder	Engine/woof/	Id Software
 holder	Engine/woof/	id Software
@@ -76,6 +144,7 @@ holder	Engine/woof/	Raven Software
 holder	Engine/woof/	Simon Judd
 holder	Engine/woof/	Florian Schulze, Colin Phipps, Neil Stevens, Andrey
 holder	Engine/woof/	Tyler Vick
+holder	Engine/woof/src/f_wipe.c	Moritz "Ripper" Kroll
 holder	Engine/woof/src/decl_	Braden "Blzut3" Obrzut
 holder	Engine/woof/src/m_scanner.	Braden "Blzut3" Obrzut
 holder	Engine/woof/src/i_gyro.	Julian "Jibb" Smart
@@ -89,6 +158,13 @@ holder	Engine/woof/opl/	Nuke.YKT
 holder	Engine/woof/opl/	Tony Gies
 holder	Engine/woof/third-party/miniz/	RAD Game Tools and Valve Software
 holder	Engine/woof/third-party/miniz/	Rich Geldreich and Tenacious Software LLC
+holder	Engine/woof/third-party/miniz/	Martin Raiber
+holder	Engine/woof/third-party/spng/spng.c	The PNG Reference Library Authors
+holder	Engine/woof/third-party/spng/spng.c	Cosmin Truta
+holder	Engine/woof/third-party/spng/spng.c	Glenn Randers-Pehrson
+holder	Engine/woof/third-party/spng/spng.c	Andreas Dilger
+holder	Engine/woof/third-party/spng/spng.c	Guy Eric Schalnat, Group 42, Inc.
+holder	Engine/woof/third-party/spng/spng.c	Arm Holdings
 holder	Engine/woof/third-party/yyjson/	YaoYuan
 holder	Engine/woof/third-party/pffft/	Julien Pommier
 holder	Engine/woof/third-party/pffft/	University Corporation for Atmospheric
@@ -97,15 +173,15 @@ holder	Engine/woof/third-party/md5/	no copyright is claimed
 holder	Engine/woof/third-party/sha1/	Free Software Foundation
 
 # --- SDL 3 (zlib) -----------------------------------------------------------
-path	Vendor/src/SDL/	file:SDL3-ZLIB
-path	Vendor/out/iphoneos/include/SDL3/	file:SDL3-ZLIB
+path	Vendor/src/SDL/	file:SDL3-ZLIB,none:pd,none:cc0	SDL's own code is zlib; some files carry public-domain or CC0 pieces (CRCs, murmur3, Doug Lea's malloc, strtok_r, bit tricks, date algorithms, the debug font, float_to_half), which owe no notice
+path	Vendor/out/iphoneos/include/SDL3/	file:SDL3-ZLIB,none:pd	SDL_bits.h quotes a public-domain bit trick
 path	Vendor/src/SDL/src/video/yuv2rgb/	section:yuv2rgb
-path	Vendor/src/SDL/src/libm/	section:fdlibm
+path	Vendor/src/SDL/src/libm/	section:fdlibm,file:SDL3-ZLIB,none:pd	math_libm.h is SDL's zlib; s_isinf.c and s_isinff.c are public domain
 path	Vendor/src/SDL/src/video/khronos/	section:Khronos Vulkan headers
-path	Vendor/src/SDL/src/hidapi/	file:APP-LICENSE-GPL3	HIDAPI is offered under GPL-3.0 (this app's licence), BSD or its original licence (hidapi.h); SDL's own files here are zlib
-path	Vendor/src/SDL/src/events/imKStoUCS.c	none	X11 keysym table: its body is inside #if SDL_VIDEO_DRIVER_X11 || SDL_VIDEO_DRIVER_WAYLAND, which iOS does not define, so nothing of it is compiled
-path	Vendor/src/SDL/src/video/stb_image.h	none	stb_image is offered as public domain (its "ALTERNATIVE B"), which asks for no notice
-path	Vendor/src/SDL/src/video/miniz.h	none	miniz 1.15, released into the public domain (its "unlicense" statement)
+path	Vendor/src/SDL/src/hidapi/	file:APP-LICENSE-GPL3,file:SDL3-ZLIB	HIDAPI is offered under GPL-3.0 (this app's licence), BSD or its original licence (hidapi.h); SDL's own files here are zlib
+path	Vendor/src/SDL/src/events/imKStoUCS.c	none:mit	X11 keysym table: its body is inside #if SDL_VIDEO_DRIVER_X11 || SDL_VIDEO_DRIVER_WAYLAND, which iOS does not define, so nothing of it is compiled
+path	Vendor/src/SDL/src/video/stb_image.h	none:pd,none:mit	stb_image is offered under MIT or as public domain (its "ALTERNATIVE B"); Waddle takes the public-domain alternative, which asks for no notice
+path	Vendor/src/SDL/src/video/miniz.h	none:pd	miniz 1.15, released into the public domain (its "unlicense" statement)
 
 holder	Vendor/src/SDL/	Sam Lantinga
 holder	Vendor/out/iphoneos/include/SDL3/	Sam Lantinga
@@ -119,6 +195,11 @@ holder	Vendor/src/SDL/	Mitchell Cairns
 holder	Vendor/src/SDL/	Zuiki Inc.
 holder	Vendor/src/SDL/	Mark Callow
 holder	Vendor/src/SDL/src/video/SDL_rotate.c	Andreas Schiffler
+holder	Vendor/src/SDL/src/stdlib/SDL_qsort.c	Gareth McCaughan
+holder	Vendor/src/SDL/src/video/SDL_surface.c	Collabora Ltd., contributed to SDL under the ZLib license
+holder	Vendor/src/SDL/src/video/stb_image.h	Sean Barrett
+holder	Vendor/src/SDL/include/SDL3/SDL_init.h	"Copyright (c) 2024 MojoWorkshop, LLC" or whatnot
+holder	Vendor/out/iphoneos/include/SDL3/SDL_init.h	"Copyright (c) 2024 MojoWorkshop, LLC" or whatnot
 holder	Vendor/src/SDL/include/SDL3/SDL_hidapi.h	Alan Ott, Signal 11 Software
 holder	Vendor/out/iphoneos/include/SDL3/SDL_hidapi.h	Alan Ott, Signal 11 Software
 holder	Vendor/src/SDL/src/hidapi/	Alan Ott
@@ -131,8 +212,9 @@ holder	Vendor/src/SDL/src/events/imKStoUCS.c	Red Hat, Inc.
 holder	Vendor/src/SDL/src/events/imKStoUCS.c	Oracle and/or its affiliates
 
 # --- OpenAL Soft (LGPL-2.0, conveyed under the GPL) ---------------------------
-path	Vendor/src/openal-soft/	file:OPENALSOFT-LGPL
-path	Vendor/out/iphoneos/include/AL/	file:OPENALSOFT-LGPL	the public AL headers, dedicated to the public domain
+path	Vendor/src/openal-soft/	file:OPENALSOFT-LGPL,none:pd	the public AL headers are dedicated to the public domain, and cubic_tables.cpp builds on public-domain code by Near
+path	Vendor/src/openal-soft/common/dlopennote.h	file:SDL3-ZLIB	copied from SDL, zlib, Sam Lantinga
+path	Vendor/out/iphoneos/include/AL/	file:OPENALSOFT-LGPL,none:pd	the public AL headers, dedicated to the public domain
 path	Vendor/src/openal-soft/common/pffft.cpp	section:PFFFT
 path	Vendor/src/openal-soft/common/pffft.h	section:PFFFT
 path	Vendor/src/openal-soft/core/bs2b.cpp	section:bs2b
@@ -140,10 +222,11 @@ path	Vendor/src/openal-soft/core/bs2b.h	section:bs2b
 path	Vendor/src/openal-soft/common/filesystem.cpp	section:ghc::filesystem
 path	Vendor/src/openal-soft/common/filesystem.h	section:ghc::filesystem
 path	Vendor/src/openal-soft/gsl/	section:Microsoft GSL
-path	Vendor/src/openal-soft/fmt-11.2.0/	section:{fmt}
-path	Vendor/src/openal-soft/alc/effects/compressor.cpp	section:OpenAL Soft compressor and vocal morpher
-path	Vendor/src/openal-soft/alc/effects/vmorpher.cpp	section:OpenAL Soft compressor and vocal morpher
+path	Vendor/src/openal-soft/fmt-11.2.0/	section:{fmt},none:pd	format.h includes Christopher Wellons's public-domain UTF-8 decoder
+path	Vendor/src/openal-soft/alc/effects/compressor.cpp	section:OpenAL Soft BSD-3-Clause portions
+path	Vendor/src/openal-soft/alc/effects/vmorpher.cpp	section:OpenAL Soft BSD-3-Clause portions
 path	Vendor/src/openal-soft/hrtf/	section:MIT KEMAR HRTF data
+path	Vendor/src/openal-soft/alc/alu.cpp	file:OPENALSOFT-LGPL,section:OpenAL Soft BSD-3-Clause portions	its higher-order ambisonic rotation is adapted from Archontis Politis's BSD-3-Clause code
 
 holder	Vendor/src/openal-soft/	by authors.
 holder	Vendor/src/openal-soft/	Chris Robinson
@@ -152,6 +235,8 @@ holder	Vendor/src/openal-soft/	Raul Herraiz
 holder	Vendor/src/openal-soft/common/dlopennote.h	Sam Lantinga
 holder	Vendor/src/openal-soft/alc/effects/compressor.cpp	Anis A. Hireche
 holder	Vendor/src/openal-soft/alc/effects/vmorpher.cpp	Anis A. Hireche
+holder	Vendor/src/openal-soft/alc/alu.cpp	Archontis Politis
+holder	Vendor/src/openal-soft/alc/alu.cpp	Christopher Robinson
 holder	Vendor/src/openal-soft/common/pffft.	Julien Pommier
 holder	Vendor/src/openal-soft/common/pffft.	Christopher Robinson
 holder	Vendor/src/openal-soft/common/pffft.	University Corporation for Atmospheric
@@ -164,6 +249,7 @@ holder	Vendor/src/openal-soft/fmt-11.2.0/	Paul Dreik
 # --- SONiVOX EAS (Apache-2.0) -------------------------------------------------
 path	Vendor/src/sonivox/	file:SONIVOX-APACHE2,file:SONIVOX-NOTICE
 path	Vendor/src/sonivox/arm-wt-22k/	file:SONIVOX-APACHE2,file:SONIVOX-NOTICE
+path	Vendor/src/sonivox/arm-wt-22k/lib_src/pcm_aulaw.h	section:Sun CCITT G.711 and G.72x code	Sun's G.711 code, under Sun's notice
 path	Vendor/out/iphoneos/include/sonivox/	file:SONIVOX-APACHE2,file:SONIVOX-NOTICE
 
 holder	Vendor/src/sonivox/	Sonic Network Inc.
@@ -175,8 +261,10 @@ holder	Vendor/out/iphoneos/include/sonivox/	Sonic Network Inc.
 path	Vendor/src/libsndfile/	file:LIBSNDFILE-LGPL
 path	Vendor/out/iphoneos/include/sndfile.h	file:LIBSNDFILE-LGPL
 path	Vendor/src/libsndfile/src/ALAC/	section:Apple Lossless (ALAC)
+path	Vendor/src/libsndfile/src/ALAC/shift.h	file:LIBSNDFILE-LGPL	Erik de Castro Lopo's own LGPL helper
 path	Vendor/src/libsndfile/src/GSM610/	section:GSM 06.10
-path	Vendor/src/libsndfile/src/G72x/	section:CCITT G.72x
+path	Vendor/src/libsndfile/src/G72x/	section:Sun CCITT G.711 and G.72x code
+path	Vendor/src/libsndfile/src/G72x/g72x.h	file:LIBSNDFILE-LGPL	Erik de Castro Lopo's own LGPL header
 path	Vendor/src/libsndfile/src/ogg.c	file:LIBSNDFILE-LGPL,section:Xiph.Org code in libsndfile
 path	Vendor/src/libsndfile/src/ogg_opus.c	file:LIBSNDFILE-LGPL,section:Xiph.Org code in libsndfile
 path	Vendor/src/libsndfile/src/ogg_vorbis.c	file:LIBSNDFILE-LGPL,section:Xiph.Org code in libsndfile
@@ -205,12 +293,12 @@ holder	Vendor/src/libsndfile/src/GSM610/	Jutta Degener and Carsten Bormann
 holder	Vendor/src/libsndfile/src/G72x/	SUN MICROSYSTEMS
 
 # --- libogg, libvorbis, libFLAC (BSD-3-Clause) --------------------------------
-path	Vendor/src/ogg/	file:LIBOGG-BSD
+path	Vendor/src/ogg/	file:LIBOGG-BSD,none:pd	framing.c's CRC derives from public-domain code
 path	Vendor/out/iphoneos/include/ogg/	file:LIBOGG-BSD
 path	Vendor/src/vorbis/	file:LIBVORBIS-BSD
 path	Vendor/out/iphoneos/include/vorbis/	file:LIBVORBIS-BSD
 path	Vendor/src/vorbis/lib/lpc.c	file:LIBVORBIS-BSD,section:GSM 06.10
-path	Vendor/src/flac/	file:LIBFLAC-BSD
+path	Vendor/src/flac/	file:LIBFLAC-BSD,none:pd,none:cc0	md5.c is Colin Plumb's public-domain MD5; bitmath.h quotes Timothy B. Terriberry's CC0 code
 path	Vendor/out/iphoneos/include/FLAC/	file:LIBFLAC-BSD
 
 holder	Vendor/src/ogg/	OggVorbis SOURCE CODE IS (C) COPYRIGHT

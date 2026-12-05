@@ -1,6 +1,6 @@
 #!/bin/bash
-# Refuses a build whose engine compiles third-party code that the shipped
-# licence notices do not cover.
+# Refuses a build whose engine compiles, or whose woof.pk3 ships, third-party
+# material that the shipped licence notices do not cover.
 #
 # Issue #614: App/Resources/Licenses/NOTICES.md listed every vendored
 # *project* (Woof, SDL, OpenAL Soft, libsndfile...) and none of the code
@@ -8,40 +8,51 @@
 # and more -- although that code is compiled into the same binary under
 # licences of its own, several of which require their notice in binary
 # redistributions. Every TestFlight and App Store build had shipped without
-# them. The project-level list could not see the gap, so this check works
-# from what the build actually compiles. See
+# them. The review of PR #619 then found the first version of this check
+# passing two more gaps: Woof's MIT and Creative Commons assets (woof.pk3's
+# DMXOPL bank and CC-BY sprites, the icon, the CC BY-SA console font), which
+# one `Engine/woof/` row filed as GPL, and a BSD-3-Clause block at line 723
+# of OpenAL Soft's alu.cpp, below the 60 lines it then scanned. See
 # docs/learnings/project-licence-lists-miss-vendored-code.md.
 #
-# Scripts/bundled-notices.tsv is the reviewed manifest. Its `path` rows map
-# every compiled path to what covers it: a section of
-# App/Resources/Licenses/BUNDLED-COMPONENTS.txt, a licence file in that
-# directory, or `none` with the reason no notice is owed. Its `holder` rows
-# list the copyright holders known to appear under a path.
+# Scripts/bundled-notices.tsv is the reviewed manifest:
+#   cover   what a section of App/Resources/Licenses/BUNDLED-COMPONENTS.txt
+#           or a licence file there provides, as licence families;
+#   path    which covers apply under a path (longest match wins);
+#   holder  the copyright holders known to appear under a path.
 #
-# Always checked, with or without a build tree:
-#   - every manifest row is well formed, names a section the notices file
-#     has or a licence file that exists, and gives a reason for `none`;
-#   - every section of the notices file is named by some row.
-# Checked against each Vendor/build/*-iphoneos tree that exists, over every
-# source and header `ninja -t deps` records for the objects in the libraries
-# Scripts/build-engine.sh merges into WoofEngine.xcframework, plus their
-# other inputs (OpenAL Soft embeds its default HRTF data file):
-#   - every compiled file falls under a `path` row;
-#   - every directory on a compiled file's path that carries its own licence
-#     file (LICENSE*, COPYING*, COPYRIGHT*, NOTICE*...) has a row of its own,
-#     because that is how a newly vendored library shows up;
-#   - every copyright line in the first 60 lines of a compiled file matches a
-#     `holder` row for its path, because that is how third-party code inside
-#     an already-listed directory shows up (the DECORATE parser, gyro code,
-#     nano_bsp and sRGB transform in Engine/woof/src were found that way).
+# What ships, and so what is checked:
+#   - woof.pk3's entries. App/Resources/woof.pk3 is listed with `unzip -Z1`
+#     and each entry mapped to Engine/woof/base/<entry>, the file Woof's
+#     base/CMakeLists.txt packs into it; an entry with no such file fails.
+#     The pk3 is restored with the engine cache, so this part runs everywhere.
+#   - every source and header `ninja -t deps` records for the objects in the
+#     libraries Scripts/build-engine.sh merges into WoofEngine.xcframework,
+#     plus their other inputs (OpenAL Soft embeds its HRTF data), read from
+#     each Vendor/build/*-iphoneos tree that exists.
 #
-# With no build tree at all it checks the manifest half and prints a `skip -`
-# line for the rest. A tree that exists but cannot be read (ninja missing or
-# failing) fails closed. A library build-engine.sh names that no tree here
-# produced -- CI restores SDL and friends from cache without their build
-# trees -- is reported with `skip -` and not checked, unless --require-build
-# is given, which turns every such gap into a failure (the weekly cold build
-# uses it, since it builds everything).
+# For each shipped file:
+#   1. a `path` row covers it;
+#   2. every directory on its path that carries its own licence file
+#      (LICENSE*, COPYING*, NOTICE*, BSD-3Clause...) has a row of its own;
+#   3. every copyright line in it, anywhere in the file, matches a `holder`
+#      row for its path;
+#   4. every licence family it carries is provided by its row's covers. The
+#      families come from licence text and SPDX tags in the file, and, under
+#      Engine/woof/, from the per-file list in Woof's own README "Legalese",
+#      which is the only record for binary assets. This is what stops one
+#      row blanketing a directory whose files are under different licences.
+# And always, with or without anything built: every manifest row is well
+# formed, every cover it uses is declared, every section it names exists,
+# every section is named, every licence file it names exists.
+#
+# Without build trees the compiled half prints `skip -`; a tree that exists
+# but cannot be read fails closed. A library build-engine.sh names that no
+# tree here produced (CI restores SDL and friends from cache without their
+# trees) is a named `skip -` too. --require-build turns every such gap, and a
+# missing woof.pk3, into a failure: ci.yml passes it when a pull request
+# changes the manifest, the notices or this script, on a leg it builds cold,
+# and the weekly cold build always does.
 #
 # Usage: Scripts/check-bundled-notices.sh [--require-build]
 # BUNDLED_NOTICES_TREE points the check at another checkout (the test suite).
@@ -61,6 +72,9 @@ LICENSES="$TREE/App/Resources/Licenses"
 NOTICES="$LICENSES/BUNDLED-COMPONENTS.txt"
 BUILD_ROOT="$TREE/Vendor/build"
 ENGINE_SCRIPT="$TREE/Scripts/build-engine.sh"
+PK3="$TREE/App/Resources/woof.pk3"
+WOOF_README="$TREE/Engine/woof/README.md"
+FAMILIES=" gpl lgpl mit bsd zlib apache libpng notice pd cc0 cc-by cc-by-sa "
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -71,10 +85,13 @@ finish() {
     if [ "$errors" -gt 0 ]; then
         echo "check-bundled-notices: $errors problem(s). Add the notice to" >&2
         echo "  App/Resources/Licenses/BUNDLED-COMPONENTS.txt (copied from the" >&2
-        echo "  component's own licence file) and a row to Scripts/bundled-notices.tsv." >&2
+        echo "  component's own licence file) and rows to Scripts/bundled-notices.tsv." >&2
         exit 1
     fi
     exit 0
+}
+skip() {
+    if [ "$REQUIRE_BUILD" -eq 1 ]; then err "--require-build: $*"; else echo "skip - $*"; fi
 }
 
 for f in "$MANIFEST" "$NOTICES"; do
@@ -86,22 +103,32 @@ done
 
 # --- The manifest and the notices file ------------------------------------
 
-# Splits the manifest into path rules, holder rules and the covers they
-# reference; malformed rows are reported by line number. Fields are
-# tab-separated; `#` starts a comment line.
-awk -F'\t' -v work="$WORK" '
+# Splits the manifest into its three row types and the covers they use;
+# malformed rows are reported by line number. Fields are tab-separated; `#`
+# starts a comment line.
+awk -F'\t' -v work="$WORK" -v families="$FAMILIES" '
     function bad(msg) { print "line " NR ": " msg > (work "/malformed"); }
+    function family_ok(f) { return f != "" && index(families, " " f " ") > 0 }
     /^[[:space:]]*(#|$)/ { next }
+    $1 == "cover" {
+        if (NF != 3 || $2 !~ /^(section|file):./ || $3 == "") { bad("cover rows need a section: or file: cover and its families"); next }
+        if (declared[$2]++) { bad("cover " $2 " is declared twice"); next }
+        n = split($3, fs, ",")
+        for (i = 1; i <= n; i++) if (!family_ok(fs[i])) { bad("cover " $2 ": unknown licence family \"" fs[i] "\""); next }
+        print $2 "\t" $3 > (work "/covers")
+        next
+    }
     $1 == "path" {
         if (NF < 3 || $2 == "" || $3 == "") { bad("path rows need a path and a cover"); next }
         if (seen[$2]++) { bad("path " $2 " is listed twice"); next }
         n = split($3, covers, ",")
         for (i = 1; i <= n; i++) {
             c = covers[i]
-            if (c ~ /^section:./)      print substr(c, 9) > (work "/sections-used")
-            else if (c ~ /^file:./)    print substr(c, 6) > (work "/files-used")
-            else if (c == "none") {
-                if (NF < 4 || $4 == "") { bad("path " $2 ": none needs a reason in the fourth column"); next }
+            if (c ~ /^section:./)      { print substr(c, 9) > (work "/sections-used"); print c > (work "/covers-used") }
+            else if (c ~ /^file:./)    { print substr(c, 6) > (work "/files-used"); print c > (work "/covers-used") }
+            else if (c ~ /^none:/) {
+                if (!family_ok(substr(c, 6))) { bad("path " $2 ": unknown licence family in \"" c "\""); next }
+                if (NF < 4 || $4 == "") { bad("path " $2 ": " c " needs a reason in the fourth column"); next }
             } else { bad("path " $2 ": unknown cover \"" c "\""); next }
         }
         print $2 "\t" $3 > (work "/paths")
@@ -114,10 +141,15 @@ awk -F'\t' -v work="$WORK" '
     }
     { bad("unknown row type \"" $1 "\"") }
 ' "$MANIFEST"
-touch "$WORK/malformed" "$WORK/paths" "$WORK/holders" "$WORK/sections-used" "$WORK/files-used"
+touch "$WORK/malformed" "$WORK/paths" "$WORK/holders" "$WORK/covers" \
+    "$WORK/covers-used" "$WORK/sections-used" "$WORK/files-used"
 while IFS= read -r line; do
     err "Scripts/bundled-notices.tsv $line"
 done < "$WORK/malformed"
+
+while IFS= read -r c; do
+    err "the manifest uses cover $c, but no cover row says which licence families it provides"
+done < <(comm -23 <(sort -u "$WORK/covers-used") <(cut -f1 "$WORK/covers" | sort -u))
 
 sed -n 's/^== \(.*\) ==$/\1/p' "$NOTICES" | sort > "$WORK/sections-have"
 sort -u "$WORK/sections-used" > "$WORK/sections-used.sorted"
@@ -127,8 +159,8 @@ done < <(comm -23 "$WORK/sections-used.sorted" "$WORK/sections-have")
 while IFS= read -r s; do
     err "BUNDLED-COMPONENTS.txt section \"$s\" is not named by any row of Scripts/bundled-notices.tsv"
 done < <(comm -13 "$WORK/sections-used.sorted" "$WORK/sections-have")
-if [ "$(sort "$WORK/sections-have" | uniq -d)" != "" ]; then
-    err "BUNDLED-COMPONENTS.txt has duplicate sections: $(sort "$WORK/sections-have" | uniq -d | tr '\n' ' ')"
+if [ "$(uniq -d "$WORK/sections-have")" != "" ]; then
+    err "BUNDLED-COMPONENTS.txt has duplicate sections: $(uniq -d "$WORK/sections-have" | tr '\n' ' ')"
 fi
 while IFS= read -r f; do
     if [ ! -f "$LICENSES/$f.txt" ] && [ ! -f "$LICENSES/$f.md" ]; then
@@ -136,113 +168,142 @@ while IFS= read -r f; do
     fi
 done < <(sort -u "$WORK/files-used")
 
-# --- What the build compiles ----------------------------------------------
+# --- What ships: woof.pk3 -------------------------------------------------
+
+: > "$WORK/shipped"
+pk3_count=0
+if [ -f "$PK3" ]; then
+    if ! command -v unzip > /dev/null; then
+        err "unzip is not on PATH, so App/Resources/woof.pk3 cannot be listed"
+        finish
+    fi
+    if ! unzip -Z1 "$PK3" > "$WORK/pk3" 2> "$WORK/unzip.err"; then
+        err "could not list App/Resources/woof.pk3: $(head -1 "$WORK/unzip.err")"
+        finish
+    fi
+    while IFS= read -r entry; do
+        case "$entry" in */) continue ;; esac
+        pk3_count=$((pk3_count + 1))
+        if [ -f "$TREE/Engine/woof/base/$entry" ]; then
+            echo "Engine/woof/base/$entry" >> "$WORK/shipped"
+        else
+            err "woof.pk3 entry $entry has no source file Engine/woof/base/$entry, so it cannot be classified"
+        fi
+    done < "$WORK/pk3"
+else
+    skip "no App/Resources/woof.pk3; its assets were not checked"
+fi
+
+# --- What ships: the compiled engine ----------------------------------------
 
 trees=()
 for t in "$BUILD_ROOT"/*-iphoneos; do
     if [ -f "$t/build.ninja" ]; then trees+=("$t"); fi
 done
+lib_count=0
 if [ "${#trees[@]}" -eq 0 ]; then
-    if [ "$REQUIRE_BUILD" -eq 1 ]; then
-        err "--require-build, but there is no iphoneos build tree under Vendor/build"
-    else
-        echo "skip - no iphoneos build tree under Vendor/build; checked the manifest and notices file only"
-    fi
-    finish
-fi
-if ! command -v ninja > /dev/null; then
+    skip "no iphoneos build tree under Vendor/build; compiled sources were not checked"
+elif ! command -v ninja > /dev/null; then
     err "ninja is not on PATH, so the build trees under Vendor/build cannot be read"
     finish
+else
+    # The libraries build-engine.sh merges by name (woof's are merged by a
+    # find over its tree, so every one that was built counts).
+    grep -oE '\$OUT/\$platform/lib/lib[A-Za-z0-9_+.-]+\.a' "$ENGINE_SCRIPT" \
+        | sed 's#.*/##' | sort -u > "$WORK/named-libs" || true
+    if [ ! -s "$WORK/named-libs" ]; then
+        err "found no \$OUT/\$platform/lib/lib*.a in Scripts/build-engine.sh; cannot tell which libraries ship"
+        finish
+    fi
+
+    : > "$WORK/raw"
+    : > "$WORK/found-libs"
+    woof_seen=0
+    for t in "${trees[@]}"; do
+        name="${t##*/}"
+        if ! ninja -C "$t" -t targets all > "$WORK/targets" 2> "$WORK/ninja.err"; then
+            err "ninja could not list the targets of $name: $(head -1 "$WORK/ninja.err")"
+            continue
+        fi
+        : > "$WORK/libs"
+        while IFS= read -r lib; do
+            case "$name" in
+                woof-*)
+                    if [ -f "$t/$lib" ]; then echo "$lib" >> "$WORK/libs"; fi ;;
+                *)
+                    if grep -qxF "${lib##*/}" "$WORK/named-libs"; then
+                        echo "$lib" >> "$WORK/libs"
+                        echo "${lib##*/}" >> "$WORK/found-libs"
+                    fi ;;
+            esac
+        done < <(grep -E '^[^:]+\.a: ' "$WORK/targets" | grep -v ': phony$' | cut -d: -f1)
+        case "$name" in woof-*) woof_seen=1 ;; esac
+        while IFS= read -r lib; do
+            lib_count=$((lib_count + 1))
+            if ! ninja -C "$t" -t inputs "$lib" > "$WORK/inputs" 2> "$WORK/ninja.err"; then
+                err "ninja could not list the inputs of $name/$lib: $(head -1 "$WORK/ninja.err")"
+                continue
+            fi
+            grep -v '\.o$' "$WORK/inputs" | sed "s/^'//; s/'\$//" >> "$WORK/raw" || true
+            grep '\.o$' "$WORK/inputs" > "$WORK/objs" || true
+            if [ -s "$WORK/objs" ]; then
+                if ! (cd "$t" && tr '\n' '\0' < "$WORK/objs" | xargs -0 ninja -t deps) > "$WORK/deps" 2> "$WORK/ninja.err"; then
+                    err "ninja could not list the dependencies of $name/$lib: $(head -1 "$WORK/ninja.err")"
+                    continue
+                fi
+                sed -n 's/^    //p' "$WORK/deps" >> "$WORK/raw"
+            fi
+        done < "$WORK/libs"
+    done
+
+    if [ "$woof_seen" -eq 0 ]; then
+        skip "no woof-iphoneos build tree; the engine's own sources were not checked"
+    fi
+    while IFS= read -r lib; do
+        skip "no build tree here produced $lib (restored from cache?); its sources were not checked"
+    done < <(comm -23 "$WORK/named-libs" <(sort -u "$WORK/found-libs"))
+
+    # Paths inside the checkout, relative to it; drop the SDK, generated
+    # files in the build trees, and git metadata a version stamp depends on.
+    awk -v tree="$TREE/" '
+        index($0, tree) != 1 { next }
+        { p = substr($0, length(tree) + 1) }
+        p ~ /^Vendor\/build\// || p ~ /(^|\/)\.git\// { next }
+        { print p }
+    ' "$WORK/raw" >> "$WORK/shipped"
 fi
 
-# The libraries build-engine.sh merges by name (woof's are merged by a find
-# over its tree, so every one that was built counts).
-grep -oE '\$OUT/\$platform/lib/lib[A-Za-z0-9_+.-]+\.a' "$ENGINE_SCRIPT" \
-    | sed 's#.*/##' | sort -u > "$WORK/named-libs" || true
-if [ ! -s "$WORK/named-libs" ]; then
-    err "found no \$OUT/\$platform/lib/lib*.a in Scripts/build-engine.sh; cannot tell which libraries ship"
+sort -u "$WORK/shipped" > "$WORK/files"
+file_count="$(wc -l < "$WORK/files" | tr -d ' ')"
+if [ "$file_count" -eq 0 ]; then
+    echo "skip - nothing shipped was found to check; checked the manifest and notices file only"
     finish
 fi
 
-: > "$WORK/raw"
-: > "$WORK/found-libs"
-woof_seen=0
-lib_count=0
-for t in "${trees[@]}"; do
-    name="${t##*/}"
-    if ! ninja -C "$t" -t targets all > "$WORK/targets" 2> "$WORK/ninja.err"; then
-        err "ninja could not list the targets of $name: $(head -1 "$WORK/ninja.err")"
-        continue
-    fi
-    : > "$WORK/libs"
-    while IFS= read -r lib; do
-        case "$name" in
-            woof-*)
-                if [ -f "$t/$lib" ]; then echo "$lib" >> "$WORK/libs"; fi ;;
-            *)
-                if grep -qxF "${lib##*/}" "$WORK/named-libs"; then
-                    echo "$lib" >> "$WORK/libs"
-                    echo "${lib##*/}" >> "$WORK/found-libs"
-                fi ;;
-        esac
-    done < <(grep -E '^[^:]+\.a: ' "$WORK/targets" | grep -v ': phony$' | cut -d: -f1)
-    case "$name" in woof-*) woof_seen=1 ;; esac
-    while IFS= read -r lib; do
-        lib_count=$((lib_count + 1))
-        if ! ninja -C "$t" -t inputs "$lib" > "$WORK/inputs" 2> "$WORK/ninja.err"; then
-            err "ninja could not list the inputs of $name/$lib: $(head -1 "$WORK/ninja.err")"
-            continue
-        fi
-        grep -v '\.o$' "$WORK/inputs" | sed "s/^'//; s/'\$//" >> "$WORK/raw" || true
-        grep '\.o$' "$WORK/inputs" > "$WORK/objs" || true
-        if [ -s "$WORK/objs" ]; then
-            if ! (cd "$t" && tr '\n' '\0' < "$WORK/objs" | xargs -0 ninja -t deps) > "$WORK/deps" 2> "$WORK/ninja.err"; then
-                err "ninja could not list the dependencies of $name/$lib: $(head -1 "$WORK/ninja.err")"
-                continue
-            fi
-            sed -n 's/^    //p' "$WORK/deps" >> "$WORK/raw"
-        fi
-    done < "$WORK/libs"
-done
-
-if [ "$woof_seen" -eq 0 ]; then
-    if [ "$REQUIRE_BUILD" -eq 1 ]; then err "--require-build, but there is no woof-iphoneos build tree"
-    else echo "skip - no woof-iphoneos build tree; the engine's own sources were not checked"; fi
-fi
-while IFS= read -r lib; do
-    if [ "$REQUIRE_BUILD" -eq 1 ]; then
-        err "build-engine.sh merges $lib, but no build tree under Vendor/build produces it"
-    else
-        echo "skip - no build tree here produced $lib (restored from cache?); its sources were not checked"
-    fi
-done < <(comm -23 "$WORK/named-libs" <(sort -u "$WORK/found-libs"))
-
-# Paths inside the checkout, relative to it; drop the SDK, generated files in
-# the build trees, and git metadata a version stamp depends on.
-awk -v tree="$TREE/" '
-    index($0, tree) != 1 { next }
-    { p = substr($0, length(tree) + 1) }
-    p ~ /^Vendor\/build\// || p ~ /(^|\/)\.git\// { next }
-    { print p }
-' "$WORK/raw" | sort -u > "$WORK/compiled"
-compiled_count="$(wc -l < "$WORK/compiled" | tr -d ' ')"
-
-# 1. Every compiled file falls under a path row.
+# 1. Every shipped file falls under a path row; record which one.
 awk -F'\t' '
-    NR == FNR { rule[$1] = 1; next }
-    {
-        f = $0; hit = 0
-        for (p in rule)
-            if (f == p || (substr(p, length(p)) == "/" && index(f, p) == 1)) { hit = 1; break }
-        if (!hit) print f
+    # A row is a file, a directory ending in "/", or a file-name prefix
+    # ending in "*".
+    function matches(f, p,   last) {
+        last = substr(p, length(p))
+        if (last == "*") return index(f, substr(p, 1, length(p) - 1)) == 1
+        return f == p || (last == "/" && index(f, p) == 1)
     }
-' "$WORK/paths" "$WORK/compiled" > "$WORK/unclassified"
+    NR == FNR { rule[$1] = $2; next }
+    {
+        f = $0; best = ""
+        for (p in rule)
+            if (matches(f, p) && length(p) > length(best)) best = p
+        if (best == "") print f > "/dev/stderr"
+        else print f "\t" best "\t" rule[best]
+    }
+' "$WORK/paths" "$WORK/files" > "$WORK/classified" 2> "$WORK/unclassified"
 while IFS= read -r f; do
-    err "$f is compiled into the engine but no row of Scripts/bundled-notices.tsv covers it"
+    err "$f ships in the app but no row of Scripts/bundled-notices.tsv covers it"
 done < "$WORK/unclassified"
 
 # 2. A directory with its own licence file is a component of its own.
-awk -F/ '
+awk '
     {
         d = $0
         while (sub(/\/[^\/]*$/, "", d)) {
@@ -250,14 +311,19 @@ awk -F/ '
             if (!seen[d]++) print d
         }
     }
-' "$WORK/compiled" > "$WORK/dirs"
+' "$WORK/files" > "$WORK/dirs"
+cut -f1 "$WORK/paths" > "$WORK/path-prefixes"
 shopt -s nocasematch
 while IFS= read -r d; do
     for f in "$TREE/$d"/*; do
-        case "${f##*/}" in
-            licen[cs]e*|copying*|copyright*|unlicense*|notice*)
-                if ! cut -f1 "$WORK/paths" | grep -qxF "$d/"; then
-                    err "$d/ carries its own licence file (${f##*/}) but has no row in Scripts/bundled-notices.tsv"
+        n="${f##*/}"
+        case "$n" in
+            *.c|*.h|*.cpp|*.hpp|*.cc|*.m|*.mm|*.txt.in|*.cmake) continue ;;
+        esac
+        case "$n" in
+            licen[cs]e*|copying*|copyright*|unlicense*|notice*|bsd-*|bsd[0-9]*|mit-licen*|apache-*|lgpl*|gpl-*|gpl[0-9]*|cc-by*|ofl*)
+                if ! grep -qxF "$d/" "$WORK/path-prefixes"; then
+                    err "$d/ carries its own licence file ($n) but has no row in Scripts/bundled-notices.tsv"
                 fi
                 break ;;
         esac
@@ -265,25 +331,49 @@ while IFS= read -r d; do
 done < "$WORK/dirs"
 shopt -u nocasematch
 
-# 3. Every copyright line near the top of a compiled file names a holder
-#    known for its path.
-#    LC_ALL=C because some compiled inputs are binary (woof.pk3's lumps, the
-#    HRTF data set), and awk in a UTF-8 locale aborts on them. A line ending
-#    in "by" is joined to the next, which is where Woof puts the names
-#    ("Copyright (C) 1999 by" / "id Software, Chi Hoang, Lee Killough...").
-if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/compiled" | LC_ALL=C xargs -0 awk '
-    FNR == 1 && held != "" { print prev "\t" held; held = "" }
-    held != "" { print FILENAME "\t" held " " $0; held = ""; next }
-    FNR > 60 { nextfile }
+# 3 and 4 read every shipped file whole. LC_ALL=C because many are binary
+# (woof.pk3's lumps, the HRTF data set), and awk in a UTF-8 locale aborts on
+# them. A copyright line ending in "by" is joined to the next, which is where
+# Woof puts the names ("Copyright (C) 1999 by" / "id Software, Chi Hoang...").
+if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copyright="$WORK/copyright-lines" -v marks="$WORK/marks" '
+    function mark(fam) { print FILENAME "\t" fam > marks }
+    FNR == 1 && held != "" { print prev "\t" held > copyright; held = "" }
+    held != "" { print FILENAME "\t" held " " $0 > copyright; held = ""; next }
     /[Cc]opyright|COPYRIGHT/ && /(19|20)[0-9][0-9]|\([Cc]\)|©/ {
-        if ($0 ~ /[[:space:]]by[[:space:]]*$/) { held = $0; prev = FILENAME; next }
-        print FILENAME "\t" $0
+        if ($0 ~ /[[:space:]]by[[:space:]]*$/) { held = $0; prev = FILENAME }
+        else print FILENAME "\t" $0 > copyright
     }
-    END { if (held != "") print prev "\t" held }
-') > "$WORK/copyright-lines" 2> "$WORK/scan.err"; then
-    err "could not scan the compiled files for copyright lines: $(head -1 "$WORK/scan.err")"
+    /SPDX-License-Identifier:/ {
+        s = $0; sub(/.*SPDX-License-Identifier:[[:space:]]*/, "", s)
+        if (s ~ /LGPL/) mark("lgpl"); else if (s ~ /GPL/) mark("gpl")
+        if (s ~ /MIT/) mark("mit"); if (s ~ /BSD/) mark("bsd"); if (s ~ /Zlib/) mark("zlib")
+        if (s ~ /Apache/) mark("apache"); if (s ~ /libpng/) mark("libpng"); if (s ~ /CC0/) mark("cc0")
+        if (s ~ /CC-BY-SA/) mark("cc-by-sa"); else if (s ~ /CC-BY/) mark("cc-by")
+    }
+    /(Lesser|Library) General Public License/ { mark("lgpl") }
+    # "GNU General Public License" only: a wrapped LGPL header ("...the GNU
+    # Lesser" / "General Public License for more details") is not the GPL.
+    /GNU General Public License/ { mark("gpl") }
+    # The licence text, or its name: alu.cpp says only "provided
+    # under the BSD 3-Clause license" above its holders.
+    /Permission is hereby granted, free of charge|MIT [Ll]icen[cs]e/ { mark("mit") }
+    /Redistribution and use (of the Software )?in source and binary forms|BSD[- ][23][- ]?[Cc]lause/ { mark("bsd") }
+    /This notice may not be removed or altered from any source distribution|[Zz][Ll]ib [Ll]icen[cs]e/ { mark("zlib") }
+    /Apache License/ { mark("apache") }
+    /PNG Reference Library License/ { mark("libpng") }
+    /provided that this notice|for unrestricted use/ { mark("notice") }
+    /[Pp]ublic [Dd]omain|[Uu]nlicense/ { mark("pd") }
+    /creativecommons\.org\/publicdomain\/zero|CC0[- ](1|[Ll]icen)/ { mark("cc0") }
+    /creativecommons\.org\/licenses\/by-sa|CC BY-SA|CC-BY-SA/ { mark("cc-by-sa") }
+    /creativecommons\.org\/licenses\/by\/|CC BY [0-9]|CC-BY-[0-9]/ { mark("cc-by") }
+    END { if (held != "") print prev "\t" held > copyright }
+') 2> "$WORK/scan.err"; then
+    err "could not scan the shipped files: $(head -1 "$WORK/scan.err")"
     finish
 fi
+touch "$WORK/copyright-lines" "$WORK/marks"
+
+# 3. Every copyright line names a holder known for its path.
 LC_ALL=C awk -F'\t' '
     NR == FNR { n++; hp[n] = $1; hs[n] = $2; next }
     {
@@ -294,12 +384,109 @@ LC_ALL=C awk -F'\t' '
         gsub(/^[[:space:]\/*#;-]+|[[:space:]*\/]+$/, "", line)
         print f "\t" line
     }
-' "$WORK/holders" "$WORK/copyright-lines" > "$WORK/unknown-holders"
+' "$WORK/holders" "$WORK/copyright-lines" | sort -u > "$WORK/unknown-holders"
 while IFS='	' read -r f line; do
     err "$f: copyright line matches no holder row: $line"
 done < "$WORK/unknown-holders"
 
+# 4a. Woof's own per-file licence list. In README.md's "# Legalese" section,
+#     each "Files:" stanza names globs relative to Engine/woof and a
+#     "License:" line; as in a Debian copyright file, the last stanza that
+#     matches a file wins. Every licence name must be mapped below, so a new
+#     one fails here rather than being read as nothing.
+if grep -q '^Engine/woof/' "$WORK/files"; then
+    if [ ! -f "$WOOF_README" ] || ! grep -q '^# Legalese' "$WOOF_README"; then
+        err "Engine/woof/README.md has no \"# Legalese\" section; cannot tell which Woof files are not GPL"
+    else
+        awk '
+            /^# Legalese/ { on = 1; next }
+            on && /^# / { on = 0 }
+            !on { next }
+            /^Files:/ {
+                s = $0; sub(/^Files:[[:space:]]*/, "", s); gsub(/`|[[:space:]]+$/, "", s)
+                files = s; next
+            }
+            /^License:/ {
+                s = $0; sub(/^License:[[:space:]]*/, "", s); sub(/[[:space:]]+$/, "", s)
+                lic = ""
+                while (match(s, /\[[^]]*\]/)) { lic = lic (lic == "" ? "" : ";") substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH) }
+                if (lic == "") lic = s
+                print files "\t" lic
+            }
+        ' "$WOOF_README" > "$WORK/legalese"
+        if [ ! -s "$WORK/legalese" ]; then
+            err "Engine/woof/README.md's Legalese section has no Files:/License: stanzas"
+        fi
+        awk -F'\t' '
+            function fam(name) {
+                if (name ~ /^L?GPL-/) return name ~ /^LGPL/ ? "lgpl" : "gpl"
+                if (name == "MIT") return "mit"
+                if (name ~ /^BSD-[23]-Clause$/ || name == "FFTPACK License") return "bsd"
+                if (name == "zlib") return "zlib"
+                if (name == "public-domain") return "pd"
+                if (name == "CC0-1.0") return "cc0"
+                if (name ~ /^CC-BY-[0-9.]+$/) return "cc-by"
+                if (name == "CC BY-SA" || name ~ /^CC-BY-SA-/) return "cc-by-sa"
+                return ""
+            }
+            function glob2re(g,   r) {
+                r = g; gsub(/\./, "\\.", r); gsub(/\?/, ".", r); gsub(/\*/, ".*", r)
+                return "^" r "$"
+            }
+            NR == FNR {
+                n++; nl = split($2, names, ";"); fams[n] = ""
+                for (i = 1; i <= nl; i++) {
+                    f = fam(names[i])
+                    if (f == "") { print "UNKNOWN\t" names[i]; f = "?" }
+                    fams[n] = fams[n] (fams[n] == "" ? "" : ",") f
+                }
+                ng = split($1, gl, /,[[:space:]]*/); pats[n] = ""
+                for (i = 1; i <= ng; i++) pats[n] = pats[n] (i > 1 ? "\t" : "") glob2re(gl[i])
+                next
+            }
+            /^Engine\/woof\// {
+                rel = substr($0, length("Engine/woof/") + 1); hit = 0
+                for (k = n; k >= 1 && !hit; k--) {
+                    np = split(pats[k], pp, "\t")
+                    for (i = 1; i <= np; i++) if (rel ~ pp[i]) { hit = k; break }
+                }
+                if (hit) {
+                    nf = split(fams[hit], ff, ",")
+                    for (i = 1; i <= nf; i++) print $0 "\t" ff[i]
+                }
+            }
+        ' "$WORK/legalese" "$WORK/files" > "$WORK/legalese-marks"
+        while IFS='	' read -r tag name; do
+            err "Engine/woof/README.md's Legalese names licence \"$name\", which this check does not map to a family"
+        done < <(grep '^UNKNOWN	' "$WORK/legalese-marks" || true)
+        grep -v '^UNKNOWN	' "$WORK/legalese-marks" | awk -F'\t' '{ print $1 "\t" $2 "\tWoof README" }' > "$WORK/legalese-tagged" || true
+    fi
+fi
+touch "$WORK/legalese-tagged"
+
+# 4b. Every family a file carries is provided by its row's covers.
+awk -F'\t' '{ print $1 "\t" $2 "\tlicence text" }' "$WORK/marks" \
+    | cat - "$WORK/legalese-tagged" | sort -u > "$WORK/carried"
+awk -F'\t' '
+    FILENAME == ARGV[1] { provides[$1] = $2; next }
+    FILENAME == ARGV[2] { row[$1] = $2; covers[$1] = $3; next }
+    {
+        f = $1; want = $2; src = $3
+        if (!(f in row)) next
+        n = split(covers[f], cs, ","); have = ""
+        for (i = 1; i <= n; i++) {
+            c = cs[i]
+            have = have "," (c ~ /^none:/ ? substr(c, 6) : provides[c])
+        }
+        if (index(have ",", "," want ",") == 0)
+            print f "\t" want "\t" src "\t" row[f] "\t" substr(have, 2)
+    }
+' "$WORK/covers" "$WORK/classified" "$WORK/carried" > "$WORK/uncovered"
+while IFS='	' read -r f want src prefix have; do
+    err "$f carries $want (from its $src), but its row $prefix provides only $have"
+done < "$WORK/uncovered"
+
 if [ "$errors" -eq 0 ]; then
-    echo "ok - $compiled_count files compiled into $lib_count libraries, each covered by Scripts/bundled-notices.tsv; $(wc -l < "$WORK/sections-have" | tr -d ' ') notice sections"
+    echo "ok - $file_count shipped files ($pk3_count from woof.pk3, the rest compiled into $lib_count libraries), each covered by Scripts/bundled-notices.tsv; $(wc -l < "$WORK/sections-have" | tr -d ' ') notice sections"
 fi
 finish

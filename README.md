@@ -92,12 +92,12 @@ license texts ship in the app (About screen) and live in
 [`App/Resources/Licenses/`](App/Resources/Licenses/), with attribution
 notes in
 [`App/Resources/Licenses/NOTICES.md`](App/Resources/Licenses/NOTICES.md).
-Those projects carry third-party code of their own (miniz, PFFFT, Nuked
-OPL3, Apple's ALAC codec and others), compiled into the same binary; each
-notice is in
+Those projects carry third-party material of their own (miniz, PFFFT, Nuked
+OPL3, Apple's ALAC codec, Woof!'s CC BY artwork and others), compiled into
+the same binary or packed into `woof.pk3`; each notice is in
 [`App/Resources/Licenses/BUNDLED-COMPONENTS.txt`](App/Resources/Licenses/BUNDLED-COMPONENTS.txt),
 and [`Scripts/check-bundled-notices.sh`](Scripts/check-bundled-notices.sh)
-fails CI when the engine compiles code that file does not cover.
+fails CI when anything shipped is not covered.
 The engine's provenance and the iOS patch set carried on top of upstream
 are documented in [`Engine/WOOF_UPSTREAM.md`](Engine/WOOF_UPSTREAM.md).
 

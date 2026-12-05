@@ -1,11 +1,11 @@
-Third-party code compiled into Waddle's engine
-==============================================
+Third-party code and assets bundled in Waddle
+=============================================
 
-NOTICES.md lists the projects Waddle links: Woof!, SDL 3, OpenAL Soft, SONiVOX EAS, libsndfile, libogg, libvorbis, libFLAC, libopus and ZIPFoundation. Several of those projects carry code written by others, under licences of its own, and that code is compiled into the same binary. This file reproduces each such notice, copied from the vendored source at the version Waddle builds.
+NOTICES.md lists the projects Waddle links: Woof!, SDL 3, OpenAL Soft, SONiVOX EAS, libsndfile, libogg, libvorbis, libFLAC, libopus and ZIPFoundation. Several of those projects carry material made by others, under licences of its own: code compiled into the same binary, and artwork, sounds and an instrument bank in woof.pk3, which ships inside the app. This file reproduces each such notice, copied from the vendored source at the version Waddle builds, and gives the attribution the Creative Commons licences ask for: title, author, source, licence and whether it was changed.
 
-Each section names the component, where it sits in the source tree and its licence, then gives the notice as the component states it. Scripts/bundled-notices.tsv in the source repository (https://github.com/tylervick/waddle) maps every compiled file to the section or licence file that covers it, and Scripts/check-bundled-notices.sh fails the build checks when the engine compiles code this file does not cover.
+Each section names the component, where it sits in the source tree and its licence, then gives the notice as the component states it. Scripts/bundled-notices.tsv in the source repository (https://github.com/tylervick/waddle) maps every compiled file and every woof.pk3 entry to the section or licence file that covers it, and Scripts/check-bundled-notices.sh fails the build checks when anything shipped is not covered.
 
-The Apache License 2.0 text that the Apache-2.0 sections below refer to is SONIVOX-APACHE2.txt. The GNU LGPL 2.1 text is LIBSNDFILE-LGPL.txt.
+The Apache License 2.0 text that the Apache-2.0 sections below refer to is SONIVOX-APACHE2.txt. The GNU LGPL 2.1 text is LIBSNDFILE-LGPL.txt. The Creative Commons licences are linked in their sections.
 
 
 == miniz ==
@@ -148,6 +148,23 @@ subject to the following restrictions:
 
  3. This Copyright notice may not be removed or altered from any
     source or altered source distribution.
+
+The ARM NEON filter and palette functions it derives from libpng carry:
+
+NEON optimised filter functions
+Derived from filter_neon_intrinsics.c
+
+Copyright (c) 2018 Cosmin Truta
+Copyright (c) 2014,2016 Glenn Randers-Pehrson
+Written by James Yu <james.yu at linaro.org>, October 2013.
+Based on filter_neon.S, written by Mans Rullgard, 2011.
+
+NEON optimised palette expansion functions
+Derived from palette_neon_intrinsics.c
+
+Copyright (c) 2018-2019 Cosmin Truta
+Copyright (c) 2017-2018 Arm Holdings. All rights reserved.
+Written by Richard Townsend <Richard.Townsend@arm.com>, February 2017.
 
 
 == PFFFT ==
@@ -432,6 +449,78 @@ subject to the following conditions:
   Software.
 
 
+== M_strcasestr from Stack Overflow ==
+Woof!'s M_strcasestr, in Engine/woof/src/m_misc.c, is code from a Stack Overflow answer, licensed under the Creative Commons Attribution-ShareAlike 3.0 Unported licence (https://creativecommons.org/licenses/by-sa/3.0/). The rest of m_misc.c is Woof!'s GPL. As Woof!'s source states it:
+----------------------------------------
+Source - https://stackoverflow.com/questions/27303062/strstr-function-like-that-ignores-upper-or-lower-case
+Posted by chux, modified by community. See post 'Timeline' for change history
+Retrieved 2026-01-03, License - CC BY-SA 3.0
+
+Title: the answer by chux to "strstr function like that ignores upper or
+lower case". Author: chux, modified by the Stack Overflow community.
+Source: https://stackoverflow.com/questions/27303062/strstr-function-like-that-ignores-upper-or-lower-case
+Licence: CC BY-SA 3.0. Changes: none by Waddle; Woof!'s copy is as above.
+
+
+== DMXOPL ==
+DMXOPL, the OPL3 instrument bank Woof! uses for its "OPL3 Emulation: DMXOPL" music device (woof.pk3: all-all/dmxopl.op2), by Shannon Freeman (sneakernets). MIT. Woof!'s README credits it as "© 2017 Shannon Freeman"; the licence file in DMXOPL's repository leaves the holder blank. From https://github.com/sneakernets/DMXOPL, LICENSE at commit 26f475e6 on its DMXOPL3 branch:
+----------------------------------------
+MIT License
+
+Copyright (c) 2017 
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+== Woof! CC BY 3.0 artwork and sounds ==
+Artwork and sounds Woof! ships in woof.pk3 and compiles into the engine, licensed under the Creative Commons Attribution 3.0 Unported licence (https://creativecommons.org/licenses/by/3.0/). Credits are as Woof!'s README states them. Source: Woof! (https://github.com/fabiangreffrath/woof) at commit 1462fadc, the paths given. Waddle has not modified any of them.
+----------------------------------------
+MBF helper dog: sprites (woof.pk3: all-all/sprites/dogs*.png) and sounds
+(all-all/sounds/dsdg*.wav). © 2017 Nash Muhandes; © apolloaiello;
+© TobiasKosmos. CC BY 3.0 and CC0 1.0: Woof!'s README lists both licences
+for these files together, so Waddle treats all of them as CC BY 3.0.
+
+Bonus sprites (woof.pk3: all-all/sprites/bon3a0.png, bon4a0.png).
+© 2026 Amaruq Wulfe. CC BY 3.0.
+
+Weapon and inventory icons (woof.pk3: all-all/graphics/sm*.png) and the
+window icon compiled into the engine (Engine/woof/src/icon.c).
+© 2020-2026 Julia Nechaevskaya. CC BY 3.0.
+
+Weapon icons for the id1.wad add-on (woof.pk3: id1.wad/sm*.png).
+© 2026 DragonKnightKX. CC BY 3.0.
+
+
+== Hauge 8x18 font ==
+Hauge 8x18, version 1.6, by Zokum: the bitmap font Woof!'s text-mode screens are drawn in. Licensed under the Creative Commons Attribution-ShareAlike 4.0 International licence (https://creativecommons.org/licenses/by-sa/4.0/).
+----------------------------------------
+© 2025 Zokum. CC BY-SA 4.0, as Woof!'s README states it.
+
+Source: Woof! (https://github.com/fabiangreffrath/woof) at commit 1462fadc,
+textscreen/fonts/hauge-8x18-v1-6.png.
+
+Changes: Woof!'s textscreen/fonts/convert-font script converts the PNG into
+the C array in textscreen/fonts/normal.h, which is compiled into the engine.
+That is a change of format only; no glyph is altered. Waddle has made no
+further change.
+
+
 == yuv2rgb ==
 yuv2rgb (Vendor/src/SDL/src/video/yuv2rgb, vendored by SDL). BSD-3-Clause.
 ----------------------------------------
@@ -591,17 +680,21 @@ source code, you may redistribute such embedded portions in such object form
 without including the above copyright and permission notices.
 
 
-== OpenAL Soft compressor and vocal morpher ==
-OpenAL Soft's compressor and vocal morpher effects, by Anis A. Hireche (Vendor/src/openal-soft/alc/effects/compressor.cpp and vmorpher.cpp). BSD-3-Clause, where the rest of OpenAL Soft is LGPL.
+== OpenAL Soft BSD-3-Clause portions ==
+Parts of OpenAL Soft under the BSD 3-Clause licence, where the rest of OpenAL Soft is LGPL: the compressor and vocal morpher effects (alc/effects/compressor.cpp and vmorpher.cpp, by Anis A. Hireche) and the higher-order ambisonic rotation in alc/alu.cpp, adapted from Archontis Politis's Spherical-Harmonic-Transform. OpenAL Soft's BSD-3Clause file:
 ----------------------------------------
-Copyright (C) 2013 by Anis A. Hireche
-Copyright (C) 2019 by Anis A. Hireche
+Portions of this software are licensed under the BSD 3-Clause license.
+
+Copyright (c) 2015, Archontis Politis
+Copyright (c) 2019, Anis A. Hireche
+Copyright (c) 2019, Christopher Robinson
+All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
 
-* Redistributions of source code must retain the above copyright notice,
-  this list of conditions and the following disclaimer.
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
 
 * Redistributions in binary form must reproduce the above copyright notice,
   this list of conditions and the following disclaimer in the documentation
@@ -613,15 +706,18 @@ modification, are permitted provided that the following conditions are met:
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
 AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
-LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-POSSIBILITY OF SUCH DAMAGE.
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+compressor.cpp and vmorpher.cpp also state:
+Copyright (C) 2013 by Anis A. Hireche
+Copyright (C) 2019 by Anis A. Hireche
 
 
 == MIT KEMAR HRTF data ==
@@ -719,8 +815,8 @@ Jutta Degener
 Carsten Bormann
 
 
-== CCITT G.72x ==
-CCITT G.721 and G.723 ADPCM reference code from Sun Microsystems (Vendor/src/libsndfile/src/G72x, vendored by libsndfile).
+== Sun CCITT G.711 and G.72x code ==
+CCITT G.711, G.721 and G.723 reference code from Sun Microsystems: libsndfile's src/G72x (G.721 and G.723 ADPCM) and SONiVOX's arm-wt-22k/lib_src/pcm_aulaw.h (G.711 A-law and mu-law). Both carry this notice; pcm_aulaw.h's adds that its linear2alaw and linear2ulaw were updated by Borge Lindberg, Center for PersonKommunikation, Aalborg University, on December 30, 1994.
 ----------------------------------------
 This source code is a product of Sun Microsystems, Inc. and is provided
 for unrestricted use.  Users may copy or modify this source code without
