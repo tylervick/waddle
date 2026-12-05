@@ -61,15 +61,19 @@
 # and 5b/5c of its suite). So:
 #   - a Swift file of the build (added, modified, renamed to, copied to):
 #     itself and everything that uses it, as above;
-#   - a Swift file that is not in the build, or a DELETED Swift file: every
-#     test. A deletion leaves no edge to follow, and its callers can still
-#     build by binding to another overload or a protocol's default;
-#   - any other file, a fixture, added, modified or deleted: the Swift files
-#     whose text names it (its file name or its name without the extension),
-#     as uses; if none does, every test. Fixtures are read at run time
-#     (Bundle(for:).url(forResource:)), and the project takes the whole
-#     folder, so deleting one still builds and fails its readers. A renamed
-#     fixture is a change to its new name and a deletion of its old one;
+#   - a Swift file that is not in the build, a DELETED Swift file, or one
+#     renamed to a name that is not Swift (Helpers.swift.disabled): every
+#     test. Each leaves the build with no edge to follow, and its callers can
+#     still build by binding to another overload or a protocol's default;
+#   - a fixture (a file under App/UITests/Fixtures), added, modified or
+#     deleted: the Swift files whose text names it by its full file name, as
+#     a whole token, as uses; if none does, every test. Fixtures are read at
+#     run time (Bundle(for:).url(forResource:)), and the project takes the
+#     whole folder, so deleting one still builds and fails its readers. A
+#     renamed fixture is a change to its new name and a deletion of its old
+#     one. Its bare name is not enough: "Info" is inside "ProcessInfo";
+#   - any other file under App/UITests (an Info.plist, entitlements, an
+#     xcconfig, a test plan): every test, since it affects the whole bundle;
 #   - a Markdown file: nothing, the one stated exception. Fixtures/README.md
 #     documents the fixtures and no test loads a .md file;
 #   - a line of the change list it cannot read (an unknown status), or a path
@@ -226,20 +230,23 @@ swift_sources = sorted(objects)
 seeds, select_all, notes = {}, [], []
 
 def readers(path):
-    """The Swift files whose text names a non-Swift file, by name or stem."""
-    name = os.path.basename(path)
-    stem = name.rsplit(".", 1)[0] if "." in name else name
+    """The Swift files whose text names a fixture by its full file name, as a
+    whole token: not inside a longer name, though a sentence's full stop may
+    follow it."""
+    token = re.compile(r"(?<![\w.+-])" + re.escape(os.path.basename(path)) + r"(?![\w+-]|\.\w)")
     named = []
     for s in swift_sources:
         with open(s, encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
-        if name in text or stem in text:
-            named.append(s)
+            if token.search(fh.read()):
+                named.append(s)
     return named
 
 def non_swift(path, how):
     if path.endswith(".md"):
         notes.append("%s: Markdown (%s), selects nothing" % (path, how))
+        return
+    if path.split("/")[:3] != ["App", "UITests", "Fixtures"]:
+        select_all.append("%s is not a fixture and can affect the whole test bundle (%s)" % (path, how))
         return
     named = readers(path)
     if not named:
@@ -274,6 +281,9 @@ with open(changes_path) as f:
                 select_all.append("%s is deleted: its callers can rebind to another overload and leave no edge" % path)
             else:
                 non_swift(path, "deleted")
+            continue
+        if kind == "R" and old.endswith(".swift") and not path.endswith(".swift"):
+            select_all.append("%s is renamed to %s, out of the build: as a deletion, its callers can rebind" % (old, path))
             continue
         if kind == "R" and not old.endswith(".swift"):
             non_swift(old, "renamed away")

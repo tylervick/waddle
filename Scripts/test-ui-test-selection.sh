@@ -53,11 +53,15 @@ EOF
 cat > "$UIT/Beta.swift" <<'EOF'
 import Foundation
 class BetaTests: NSObject {
-    @objc func testSelector() { sharedTap() }
+    // Launch settings come from arguments, not from an Info.plist.
+    @objc func testSelector() { sharedTap(); _ = ProcessInfo.processInfo }
 }
 EOF
 cat > "$UIT/Gamma.swift" <<'EOF'
 import Foundation
+/// Reads Fixtures/blob.dat. Its helpers are in Middle.swift, and it once read
+/// Fixtures/middle.txt (comments naming files, which cases 5f and 8b must not
+/// take for readers).
 class GammaTests: NSObject {
     @objc func testDeep() { helperB(); _ = Bundle.main.url(forResource: "blob", withExtension: "dat") }
 }
@@ -203,6 +207,17 @@ pass "5b: a deleted fixture selects its readers, or everything"
 select_for "D	App/UITests/Gone.swift"
 [ "$STATUS" -eq 0 ] && [ "$OUT" = "$ALL" ] || fail "5c: exit $STATUS, selected '$OUT'"
 grep -q "every test: App/UITests/Gone.swift" "$TMP/err" || fail "5c: no reason given"
+
+# 5f. A Swift file renamed to a name that is not Swift (switched off as
+#     Middle.swift.disabled) leaves the build as a deletion does, so it
+#     selects everything. Mapping the new name like a fixture found Gamma's
+#     comment naming Middle.swift and narrowed to GammaTests.
+select_for "R090	App/UITests/Middle.swift	App/UITests/Middle.swift.disabled"
+[ "$OUT" = "$ALL" ] || fail "5f: a Swift file renamed away selected '$OUT'"
+# Even to a name a Swift file names as a fixture.
+select_for "R090	App/UITests/Middle.swift	App/UITests/Fixtures/middle.txt"
+[ "$OUT" = "$ALL" ] || fail "5f: a Swift file renamed to a named fixture selected '$OUT'"
+pass "5f: a Swift file renamed out of the build selects everything"
 pass "5c: a deleted Swift file selects everything"
 
 # 5d. Widen, never narrow: a path the script cannot map (a status it does
@@ -212,6 +227,7 @@ select_for "M	App/UITests/Alpha.swift" "X	App/UITests/Odd.swift"
 [ "$OUT" = "$ALL" ] || fail "5d: an unknown status selected '$OUT'"
 select_for "M	\"App/UITests/Caf\\303\\251Tests.swift\""
 [ "$OUT" = "$ALL" ] || fail "5d: a quoted path selected '$OUT'"
+grep -q "is a path git quoted" "$TMP/err" || fail "5d: a quoted path was not recognised as one"
 pass "5d: a change the script cannot map widens the selection to everything"
 
 # 5e. A fixture renamed away is a deletion of its old name: the files that
@@ -233,6 +249,18 @@ grep -q "every test: App/UITests/NotBuilt.swift" "$TMP/err" || fail "7a: no reas
 select_for "M	App/UITests/Fixtures/orphan.bin"
 [ "$OUT" = "$ALL" ] || fail "7b: selected '$OUT'"
 pass "7: an unknown Swift file or an unnamed fixture selects everything"
+
+# 8b. A file under App/UITests that is not a fixture (an Info.plist, an
+#     entitlements file, an xcconfig, a test plan) affects the whole bundle,
+#     so it selects everything, even when a Swift file's text contains its
+#     name: matching the stem "Info" found ProcessInfo in Beta.swift.
+select_for "A	App/UITests/Info.plist"
+[ "$OUT" = "$ALL" ] || fail "8b: Info.plist selected '$OUT' (Beta.swift names it in a comment)"
+# A fixture is named by its full file name, not its stem: Fixtures/Process.wad
+# is named by no Swift file, though "Process" is inside "ProcessInfo".
+select_for "A	App/UITests/Fixtures/Process.wad"
+[ "$OUT" = "$ALL" ] || fail "8b: a fixture matched by its stem selected '$OUT'"
+pass "8b: a bundle-wide file selects everything, and a stem names nothing"
 
 # 8. A fixture selects the files that name it.
 select_for "M	App/UITests/Fixtures/blob.dat"
