@@ -1,0 +1,264 @@
+# What covers each piece of code compiled into WoofEngine.xcframework.
+# Read by Scripts/check-bundled-notices.sh (issue #614); see the header of
+# that script for what it checks, and
+# docs/learnings/project-licence-lists-miss-vendored-code.md for why.
+#
+# Columns are separated by TABS.
+#
+#   path    <path or dir/>    <covers>    <note>
+#     Every compiled file must fall under a path row; the longest match is
+#     the one that applies. <covers> is a comma-separated list of
+#       section:<name>  a "== <name> ==" section of
+#                       App/Resources/Licenses/BUNDLED-COMPONENTS.txt
+#       file:<NAME>     App/Resources/Licenses/<NAME>.txt or .md
+#       none            no notice is owed; <note> must say why
+#     A directory that carries its own licence file needs a row of its own.
+#
+#   holder  <path prefix>     <text>
+#     A copyright line in a compiled file whose path starts with <path
+#     prefix> and that contains <text>
+#     is known. Adding one is a claim that whatever covers that path covers
+#     this holder's code too; if it does not, add a path row and a section.
+#
+# A new failure here usually means a pin moved and brought code with it.
+# Read the new file's licence, add its notice to BUNDLED-COMPONENTS.txt
+# copied from its own licence file, then add the rows.
+
+# --- Woof! (GPL-2.0-or-later, conveyed under the app's GPL-3.0) -------------
+path	Engine/woof/	file:APP-LICENSE-GPL3
+path	Engine/woof/third-party/miniz/	section:miniz
+path	Engine/woof/third-party/yyjson/	section:yyjson
+path	Engine/woof/third-party/libebur128/	section:libebur128
+path	Engine/woof/third-party/spng/	section:libspng
+path	Engine/woof/third-party/pffft/	section:PFFFT
+path	Engine/woof/third-party/base64/	section:base64
+path	Engine/woof/third-party/md5/	none	Colin Plumb's MD5: "no copyright is claimed", public domain
+path	Engine/woof/third-party/minimp3/	none	CC0 1.0 (its LICENSE): a public-domain dedication
+path	Engine/woof/third-party/sha1/	file:APP-LICENSE-GPL3	GPL, Free Software Foundation; covered by the app's GPL
+path	Engine/woof/netlib/	file:APP-LICENSE-GPL3	adapted from SDL_net, zlib licence, which asks for no notice in binaries
+path	Engine/woof/opl/opl3.c	section:Nuked OPL3
+path	Engine/woof/opl/opl3.h	section:Nuked OPL3
+path	Engine/woof/opl/wf_rom.h	section:Nuked OPL3
+path	Engine/woof/src/decl_defs.h	section:DECORATE parser
+path	Engine/woof/src/decl_main.c	section:DECORATE parser
+path	Engine/woof/src/decl_main.h	section:DECORATE parser
+path	Engine/woof/src/decl_props.c	section:DECORATE parser
+path	Engine/woof/src/decl_states.c	section:DECORATE parser
+path	Engine/woof/src/m_scanner.c	section:DECORATE parser
+path	Engine/woof/src/m_scanner.h	section:DECORATE parser
+path	Engine/woof/src/i_gyro.c	section:Gyro and flick stick
+path	Engine/woof/src/i_gyro.h	section:Gyro and flick stick
+path	Engine/woof/src/i_flickstick.c	section:Gyro and flick stick
+path	Engine/woof/src/i_flickstick.h	section:Gyro and flick stick
+path	Engine/woof/src/nano_bsp.c	section:nano_bsp
+path	Engine/woof/src/nano_bsp.h	section:nano_bsp
+path	Engine/woof/src/v_srgb.h	section:sRGB transform
+
+holder	Engine/woof/	Id Software
+holder	Engine/woof/	id Software
+holder	Engine/woof/	The Odamex Team
+holder	Engine/woof/	Simon Howard
+holder	Engine/woof/	Fabian Greffrath
+holder	Engine/woof/	Roman Fomin
+holder	Engine/woof/	ceski
+holder	Engine/woof/	Guilherme Miranda
+holder	Engine/woof/	James Haley
+holder	Engine/woof/	Lee Killough
+holder	Engine/woof/	Ryan Krafnick
+holder	Engine/woof/	Brad Harding
+holder	Engine/woof/	Christoph Oelckers
+holder	Engine/woof/	Marisa Heit
+holder	Engine/woof/	Andrew Apted
+holder	Engine/woof/	Ethan Watson
+holder	Engine/woof/	Ben Ryves
+holder	Engine/woof/	Paul Haeberli
+holder	Engine/woof/	Raven Software
+holder	Engine/woof/	Simon Judd
+holder	Engine/woof/	Florian Schulze, Colin Phipps, Neil Stevens, Andrey
+holder	Engine/woof/	Tyler Vick
+holder	Engine/woof/src/decl_	Braden "Blzut3" Obrzut
+holder	Engine/woof/src/m_scanner.	Braden "Blzut3" Obrzut
+holder	Engine/woof/src/i_gyro.	Julian "Jibb" Smart
+holder	Engine/woof/src/i_gyro.	Nicolas Lessard
+holder	Engine/woof/src/i_flickstick.	Julian "Jibb" Smart
+holder	Engine/woof/src/i_flickstick.	Nicolas Lessard
+holder	Engine/woof/src/v_srgb.h	Project Nayuki
+holder	Engine/woof/netlib/	Sam Lantinga
+holder	Engine/woof/netlib/	Simeon Maxein
+holder	Engine/woof/opl/	Nuke.YKT
+holder	Engine/woof/opl/	Tony Gies
+holder	Engine/woof/third-party/miniz/	RAD Game Tools and Valve Software
+holder	Engine/woof/third-party/miniz/	Rich Geldreich and Tenacious Software LLC
+holder	Engine/woof/third-party/yyjson/	YaoYuan
+holder	Engine/woof/third-party/pffft/	Julien Pommier
+holder	Engine/woof/third-party/pffft/	University Corporation for Atmospheric
+holder	Engine/woof/third-party/base64/	Jouni Malinen
+holder	Engine/woof/third-party/md5/	no copyright is claimed
+holder	Engine/woof/third-party/sha1/	Free Software Foundation
+
+# --- SDL 3 (zlib) -----------------------------------------------------------
+path	Vendor/src/SDL/	file:SDL3-ZLIB
+path	Vendor/out/iphoneos/include/SDL3/	file:SDL3-ZLIB
+path	Vendor/src/SDL/src/video/yuv2rgb/	section:yuv2rgb
+path	Vendor/src/SDL/src/libm/	section:fdlibm
+path	Vendor/src/SDL/src/video/khronos/	section:Khronos Vulkan headers
+path	Vendor/src/SDL/src/hidapi/	file:APP-LICENSE-GPL3	HIDAPI is offered under GPL-3.0 (this app's licence), BSD or its original licence (hidapi.h); SDL's own files here are zlib
+path	Vendor/src/SDL/src/events/imKStoUCS.c	none	X11 keysym table: its body is inside #if SDL_VIDEO_DRIVER_X11 || SDL_VIDEO_DRIVER_WAYLAND, which iOS does not define, so nothing of it is compiled
+path	Vendor/src/SDL/src/video/stb_image.h	none	stb_image is offered as public domain (its "ALTERNATIVE B"), which asks for no notice
+path	Vendor/src/SDL/src/video/miniz.h	none	miniz 1.15, released into the public domain (its "unlicense" statement)
+
+holder	Vendor/src/SDL/	Sam Lantinga
+holder	Vendor/out/iphoneos/include/SDL3/	Sam Lantinga
+holder	Vendor/src/SDL/	Valve Corporation
+holder	Vendor/src/SDL/	Katharine Chui
+holder	Vendor/src/SDL/	Michal Malý
+holder	Vendor/src/SDL/	Simon Wood
+holder	Vendor/src/SDL/	Bernat Arlandis
+holder	Vendor/src/SDL/	Max Maisel
+holder	Vendor/src/SDL/	Mitchell Cairns
+holder	Vendor/src/SDL/	Zuiki Inc.
+holder	Vendor/src/SDL/	Mark Callow
+holder	Vendor/src/SDL/src/video/SDL_rotate.c	Andreas Schiffler
+holder	Vendor/src/SDL/include/SDL3/SDL_hidapi.h	Alan Ott, Signal 11 Software
+holder	Vendor/out/iphoneos/include/SDL3/SDL_hidapi.h	Alan Ott, Signal 11 Software
+holder	Vendor/src/SDL/src/hidapi/	Alan Ott
+holder	Vendor/src/SDL/src/hidapi/	Copyright 2023, All Rights Reserved.
+holder	Vendor/src/SDL/src/video/yuv2rgb/	Adrien Descamps
+holder	Vendor/src/SDL/src/libm/	Sun Microsystems
+holder	Vendor/src/SDL/src/video/khronos/	The Khronos Group Inc.
+holder	Vendor/src/SDL/src/events/imKStoUCS.c	Jamey Sharp, Josh Triplett
+holder	Vendor/src/SDL/src/events/imKStoUCS.c	Red Hat, Inc.
+holder	Vendor/src/SDL/src/events/imKStoUCS.c	Oracle and/or its affiliates
+
+# --- OpenAL Soft (LGPL-2.0, conveyed under the GPL) ---------------------------
+path	Vendor/src/openal-soft/	file:OPENALSOFT-LGPL
+path	Vendor/out/iphoneos/include/AL/	file:OPENALSOFT-LGPL	the public AL headers, dedicated to the public domain
+path	Vendor/src/openal-soft/common/pffft.cpp	section:PFFFT
+path	Vendor/src/openal-soft/common/pffft.h	section:PFFFT
+path	Vendor/src/openal-soft/core/bs2b.cpp	section:bs2b
+path	Vendor/src/openal-soft/core/bs2b.h	section:bs2b
+path	Vendor/src/openal-soft/common/filesystem.cpp	section:ghc::filesystem
+path	Vendor/src/openal-soft/common/filesystem.h	section:ghc::filesystem
+path	Vendor/src/openal-soft/gsl/	section:Microsoft GSL
+path	Vendor/src/openal-soft/fmt-11.2.0/	section:{fmt}
+path	Vendor/src/openal-soft/alc/effects/compressor.cpp	section:OpenAL Soft compressor and vocal morpher
+path	Vendor/src/openal-soft/alc/effects/vmorpher.cpp	section:OpenAL Soft compressor and vocal morpher
+path	Vendor/src/openal-soft/hrtf/	section:MIT KEMAR HRTF data
+
+holder	Vendor/src/openal-soft/	by authors.
+holder	Vendor/src/openal-soft/	Chris Robinson
+holder	Vendor/src/openal-soft/	Mike Gorchak
+holder	Vendor/src/openal-soft/	Raul Herraiz
+holder	Vendor/src/openal-soft/common/dlopennote.h	Sam Lantinga
+holder	Vendor/src/openal-soft/alc/effects/compressor.cpp	Anis A. Hireche
+holder	Vendor/src/openal-soft/alc/effects/vmorpher.cpp	Anis A. Hireche
+holder	Vendor/src/openal-soft/common/pffft.	Julien Pommier
+holder	Vendor/src/openal-soft/common/pffft.	Christopher Robinson
+holder	Vendor/src/openal-soft/common/pffft.	University Corporation for Atmospheric
+holder	Vendor/src/openal-soft/core/bs2b.	Boris Mikhaylov
+holder	Vendor/src/openal-soft/common/filesystem.	Steffen Schümann
+holder	Vendor/src/openal-soft/gsl/	Microsoft Corporation
+holder	Vendor/src/openal-soft/fmt-11.2.0/	Victor Zverovich
+holder	Vendor/src/openal-soft/fmt-11.2.0/	Paul Dreik
+
+# --- SONiVOX EAS (Apache-2.0) -------------------------------------------------
+path	Vendor/src/sonivox/	file:SONIVOX-APACHE2,file:SONIVOX-NOTICE
+path	Vendor/src/sonivox/arm-wt-22k/	file:SONIVOX-APACHE2,file:SONIVOX-NOTICE
+path	Vendor/out/iphoneos/include/sonivox/	file:SONIVOX-APACHE2,file:SONIVOX-NOTICE
+
+holder	Vendor/src/sonivox/	Sonic Network Inc.
+holder	Vendor/src/sonivox/	The Android Open Source Project
+holder	Vendor/src/sonivox/	'icop' 'Copyright (C) 1996 Sonic Foundry'
+holder	Vendor/out/iphoneos/include/sonivox/	Sonic Network Inc.
+
+# --- libsndfile (LGPL-2.1, conveyed under the GPL) ----------------------------
+path	Vendor/src/libsndfile/	file:LIBSNDFILE-LGPL
+path	Vendor/out/iphoneos/include/sndfile.h	file:LIBSNDFILE-LGPL
+path	Vendor/src/libsndfile/src/ALAC/	section:Apple Lossless (ALAC)
+path	Vendor/src/libsndfile/src/GSM610/	section:GSM 06.10
+path	Vendor/src/libsndfile/src/G72x/	section:CCITT G.72x
+path	Vendor/src/libsndfile/src/ogg.c	file:LIBSNDFILE-LGPL,section:Xiph.Org code in libsndfile
+path	Vendor/src/libsndfile/src/ogg_opus.c	file:LIBSNDFILE-LGPL,section:Xiph.Org code in libsndfile
+path	Vendor/src/libsndfile/src/ogg_vorbis.c	file:LIBSNDFILE-LGPL,section:Xiph.Org code in libsndfile
+
+holder	Vendor/src/libsndfile/	Erik de Castro Lopo
+holder	Vendor/out/iphoneos/include/sndfile.h	Erik de Castro Lopo
+holder	Vendor/src/libsndfile/	Arthur Taylor
+holder	Vendor/src/libsndfile/	Chris Roberts
+holder	Vendor/src/libsndfile/	David Viens
+holder	Vendor/src/libsndfile/	IOhannes m zmoelnig
+holder	Vendor/src/libsndfile/	John ffitch
+holder	Vendor/src/libsndfile/	Michael Smith
+holder	Vendor/src/libsndfile/	Paavo Jumppanen
+holder	Vendor/src/libsndfile/	Paul Davis
+holder	Vendor/src/libsndfile/	Reuben Thomas
+holder	Vendor/src/libsndfile/	Ross Bencina
+holder	Vendor/src/libsndfile/	Tobias Gehrig
+holder	Vendor/src/libsndfile/	Uli Franke
+holder	Vendor/src/libsndfile/	<robs@users.sourceforge.net>
+holder	Vendor/src/libsndfile/src/dwvw.c	copyright 1993 by NuEdge Development
+holder	Vendor/src/libsndfile/src/ogg.c	Xiph.Org Foundation and contributors
+holder	Vendor/src/libsndfile/src/ogg_opus.c	Xiph.Org Foundation and contributors
+holder	Vendor/src/libsndfile/src/ogg_vorbis.c	Xiph.org Foundation
+holder	Vendor/src/libsndfile/src/ALAC/	Apple
+holder	Vendor/src/libsndfile/src/GSM610/	Jutta Degener and Carsten Bormann
+holder	Vendor/src/libsndfile/src/G72x/	SUN MICROSYSTEMS
+
+# --- libogg, libvorbis, libFLAC (BSD-3-Clause) --------------------------------
+path	Vendor/src/ogg/	file:LIBOGG-BSD
+path	Vendor/out/iphoneos/include/ogg/	file:LIBOGG-BSD
+path	Vendor/src/vorbis/	file:LIBVORBIS-BSD
+path	Vendor/out/iphoneos/include/vorbis/	file:LIBVORBIS-BSD
+path	Vendor/src/vorbis/lib/lpc.c	file:LIBVORBIS-BSD,section:GSM 06.10
+path	Vendor/src/flac/	file:LIBFLAC-BSD
+path	Vendor/out/iphoneos/include/FLAC/	file:LIBFLAC-BSD
+
+holder	Vendor/src/ogg/	OggVorbis SOURCE CODE IS (C) COPYRIGHT
+holder	Vendor/out/iphoneos/include/ogg/	OggVorbis SOURCE CODE IS (C) COPYRIGHT
+holder	Vendor/src/vorbis/	OggVorbis SOURCE CODE IS (C) COPYRIGHT
+holder	Vendor/out/iphoneos/include/vorbis/	OggVorbis SOURCE CODE IS (C) COPYRIGHT
+holder	Vendor/src/vorbis/lib/lpc.c	Jutta Degener and Carsten Bormann
+holder	Vendor/src/flac/	Josh Coalson
+holder	Vendor/src/flac/	Xiph.Org Foundation
+holder	Vendor/src/flac/	no copyright is claimed
+holder	Vendor/out/iphoneos/include/FLAC/	Josh Coalson
+holder	Vendor/out/iphoneos/include/FLAC/	Xiph.Org Foundation
+
+# --- libopus (BSD-3-Clause) ---------------------------------------------------
+path	Vendor/src/opus/	file:LIBOPUS-BSD
+path	Vendor/out/iphoneos/include/opus/	file:LIBOPUS-BSD
+path	Vendor/src/opus/celt/cpu_support.h	file:LIBOPUS-BSD,section:Opus additional holders
+path	Vendor/src/opus/silk/NSQ.h	file:LIBOPUS-BSD,section:Opus additional holders
+path	Vendor/src/opus/include/opus_projection.h	file:LIBOPUS-BSD,section:Opus additional holders
+path	Vendor/src/opus/src/mapping_matrix.c	file:LIBOPUS-BSD,section:Opus additional holders
+path	Vendor/src/opus/src/mapping_matrix.h	file:LIBOPUS-BSD,section:Opus additional holders
+path	Vendor/src/opus/src/opus_projection_decoder.c	file:LIBOPUS-BSD,section:Opus additional holders
+path	Vendor/src/opus/src/opus_projection_encoder.c	file:LIBOPUS-BSD,section:Opus additional holders
+path	Vendor/src/opus/celt/mathops.c	file:LIBOPUS-BSD,section:Opus additional holders
+path	Vendor/src/opus/celt/mathops.h	file:LIBOPUS-BSD,section:Opus additional holders
+path	Vendor/src/opus/src/opus.c	file:LIBOPUS-BSD,section:Opus additional holders
+path	Vendor/src/opus/src/opus_decoder.c	file:LIBOPUS-BSD,section:Opus additional holders
+
+# The holders LIBOPUS-BSD.txt itself names.
+holder	Vendor/src/opus/	Xiph.Org
+holder	Vendor/src/opus/	Skype Limited
+holder	Vendor/src/opus/	Octasic
+holder	Vendor/src/opus/	Jean-Marc Valin
+holder	Vendor/src/opus/	Timothy B. Terriberry
+holder	Vendor/src/opus/	CSIRO
+holder	Vendor/src/opus/	Gregory Maxwell
+holder	Vendor/src/opus/	Mark Borgerding
+holder	Vendor/src/opus/	Erik de Castro Lopo
+holder	Vendor/src/opus/	Amazon
+holder	Vendor/src/opus/	Koen Vos
+holder	Vendor/out/iphoneos/include/opus/	Xiph.Org
+holder	Vendor/out/iphoneos/include/opus/	Skype Limited
+# The holders the "Opus additional holders" section adds.
+holder	Vendor/src/opus/celt/cpu_support.h	Parrot
+holder	Vendor/src/opus/silk/NSQ.h	Vidyo
+holder	Vendor/src/opus/include/opus_projection.h	Google Inc.
+holder	Vendor/src/opus/src/mapping_matrix.	Google Inc.
+holder	Vendor/src/opus/src/opus_projection_	Google Inc.
+holder	Vendor/src/opus/celt/mathops.	Arm Limited
+holder	Vendor/src/opus/src/opus.c	Arm Limited
+holder	Vendor/src/opus/src/opus_decoder.c	Arm Limited

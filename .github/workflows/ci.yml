@@ -169,6 +169,12 @@ jobs:
           # would run after a failed or cancelled one. The gate is a list of
           # jobs now, where it used to be the one job everything ran in.
           Scripts/test-check-release-gate.sh
+          # Hermetic fixtures behind a ninja stub, plus one live case: the real
+          # manifest against the real notices file, so a pull request that
+          # deletes a notice section or a row fails here, where the engine is
+          # never built. The guard itself also runs in the unit-test legs,
+          # against the real build tree (issue #614).
+          Scripts/test-check-bundled-notices.sh
           # Both hermetic: test-asc-jwt.sh generates its own throwaway EC key
           # and never reads the real App Store Connect key; test-whats-to-test.sh
           # stubs git, curl and the token minter and never reaches the network.
@@ -405,6 +411,16 @@ jobs:
           ! grep -q '^skip - ' "$RUNNER_TEMP/eas-bank.txt"
           Scripts/check-eas-realtime.sh | tee "$RUNNER_TEMP/eas-rtf.txt"
           ! grep -q '^skip - ' "$RUNNER_TEMP/eas-rtf.txt"
+
+      # Every file compiled into the shipped engine is covered by a notice
+      # (issue #614). Unconditional: the build trees exist only on a cache
+      # miss, which is exactly when the engine, a pin or a build script
+      # changed, and the guard prints `skip -` for the part it cannot see. A
+      # failure here means the compiled code changed and
+      # App/Resources/Licenses/BUNDLED-COMPONENTS.txt and
+      # Scripts/bundled-notices.tsv did not; the guard's header says what to do.
+      - name: Verify the bundled-code notices
+        run: Scripts/check-bundled-notices.sh
 
       # The matrix cannot read the workflow's `env:` pins (that context does
       # not exist where a matrix is defined), so the leg's name is turned into

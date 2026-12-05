@@ -35,3 +35,29 @@ Complete corresponding source: https://github.com/tylervick/waddle
   Required because libsndfile gates Ogg, Vorbis, FLAC and Opus behind a single
   build flag; it is linked whether or not any WAD uses Opus.
 - ZIPFoundation — MIT (ZIPFOUNDATION-MIT.txt).
+
+Code inside those projects — the projects above vendor third-party code of
+their own, compiled into the same binary under licences of its own. Each
+notice is reproduced in BUNDLED-COMPONENTS.txt, copied from the component's
+licence file at the version Waddle builds:
+
+- In Woof!: miniz, yyjson, libebur128 (MIT); libspng (BSD-2-Clause, with
+  libpng-derived code under the PNG Reference Library License 2); PFFFT
+  (FFTPACK licence); base64 from wpa_supplicant (BSD-3-Clause); the DECORATE
+  parser (BSD-3-Clause); gyro and flick stick, nano_bsp and Project Nayuki's
+  sRGB transform (MIT); and Nuked OPL3 (LGPL-2.1-or-later). Nuked OPL3 is
+  statically linked and conveyed as part of this GPL-3.0 application per
+  LGPL §3, which permits conversion to GPL version 2 "or any later version",
+  with complete source available at the repository above.
+- In SDL 3: yuv2rgb (BSD-3-Clause), fdlibm (Sun Microsystems) and the Khronos
+  Vulkan headers (Apache-2.0).
+- In OpenAL Soft: PFFFT, bs2b, ghc::filesystem and Microsoft GSL (MIT); the
+  compressor and vocal morpher effects (BSD-3-Clause); the MIT KEMAR HRTF data
+  set, whose authors are cited there; and {fmt} (MIT). {fmt}'s licence has an
+  exception that lets object code embedding it omit its notice; Waddle relies
+  on that exception and reproduces the notice anyway.
+- In libsndfile: Apple Lossless (Apache-2.0), GSM 06.10 (Degener and Bormann,
+  TU Berlin; libvorbis preserves the same notice), CCITT G.72x (Sun
+  Microsystems) and Xiph.Org code (BSD-3-Clause).
+- In libopus: files by Parrot, Vidyo, Google and Arm, under the same BSD terms
+  as LIBOPUS-BSD.txt.
