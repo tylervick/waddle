@@ -261,8 +261,11 @@ jobs:
     # class order after PlayTabTests (its header says why the cut cannot
     # follow time alone), which leaves the iPad's first shard 59.3 of the
     # 98.9 minutes of tests: with the slowest settle seen, about 85 minutes
-    # of job. 110 leaves room for a slow runner and some growth; past that,
-    # move the cut rather than the limit. It used to be 180 for a whole leg
+    # of job. Measured on #599's verification dispatches (runs 47451046129
+    # and 47451049280, 2026-12-05): the shards took 60.0 and 52.1 minutes on
+    # the phone, 61.7 and 59.4 on the iPad, whose first shard settled in 4.5
+    # where its second took 17.7. 110 leaves room for a slow settle, a slow
+    # runner and some growth; past that, move the cut rather than the limit. It used to be 180 for a whole leg
     # (#590), which let a hung test hold a runner for three hours.
     #
     # A pull request's smoke job (34.6 to 65.3 minutes over 44 runs) and a
