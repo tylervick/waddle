@@ -281,6 +281,8 @@ static boolean I_FL_InitStream(int device)
     fluid_settings_setint(settings, "synth.reverb.active", fl_reverb);
     fluid_settings_setint(settings, "synth.chorus.active", fl_chorus);
     fluid_settings_setint(settings, "synth.note-cut", fl_note_cut);
+    // SPIKE (#596): load only the samples of presets actually selected.
+    if (getenv("WADDLE_SPIKE_DYNLOAD")) fluid_settings_setint(settings, "synth.dynamic-sample-loading", 1);
 
     if (fl_reverb)
     {
