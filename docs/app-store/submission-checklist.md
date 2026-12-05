@@ -329,7 +329,10 @@ existing version. The dry run only says what it would create; with
       collects nothing (matches
       `App/PrivacyInfo.xcprivacy`: `NSPrivacyCollectedDataTypes` empty,
       `NSPrivacyTracking` false, UserDefaults reason CA92.1,
-      FileTimestamp C617.1 and DiskSpace E174.1 only; DiskSpace since #562). The answer never changes, but the questionnaire
+      FileTimestamp C617.1, DiskSpace E174.1 and SystemBootTime 35F9.1
+      only; DiskSpace since #562, SystemBootTime since #564, and
+      `Scripts/check-required-reason-apis.sh` refuses a build whose binary
+      and manifest disagree). The answer never changes, but the questionnaire
       must still be **completed and published once** — that is the gate,
       not the value. Web UI only: App Privacy is absent from the REST API
       entirely (`appDataUsages` and friends 404 at the resource level), so
