@@ -23,6 +23,10 @@ pass() { echo "ok - $1"; }
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+# The FluidSynth fixture has submodules served over file://, which git (since
+# 2.38.1) refuses for submodules unless protocol.file.allow says otherwise.
+# Set through the environment so it reaches the script's own git calls too.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
 
 # --- fixture builders -------------------------------------------------
 
@@ -38,6 +42,20 @@ make_upstream "$TMP/upstream-sonivox"
 for dep in ogg vorbis flac opus libsndfile; do
     make_upstream "$TMP/upstream-$dep"
 done
+# FluidSynth (#607): the same two tags, plus three submodules recorded in both
+# commits -- the two its build needs and test/manual, which it must not fetch.
+for sub in gcem signalsmith testdata; do
+    git init -q -b main "$TMP/sub-$sub"
+    echo "$sub" > "$TMP/sub-$sub/s"; git -C "$TMP/sub-$sub" add s; git -C "$TMP/sub-$sub" commit -qm "$sub"
+done
+git init -q -b main "$TMP/upstream-fluidsynth"
+git -C "$TMP/upstream-fluidsynth" submodule -q add "file://$TMP/sub-gcem" gcem
+git -C "$TMP/upstream-fluidsynth" submodule -q add "file://$TMP/sub-signalsmith" signalsmith-audio-basics
+git -C "$TMP/upstream-fluidsynth" submodule -q add "file://$TMP/sub-testdata" test/manual
+echo one > "$TMP/upstream-fluidsynth/f"; git -C "$TMP/upstream-fluidsynth" add f
+git -C "$TMP/upstream-fluidsynth" commit -qm one; git -C "$TMP/upstream-fluidsynth" tag v1
+echo two > "$TMP/upstream-fluidsynth/f"; git -C "$TMP/upstream-fluidsynth" add f
+git -C "$TMP/upstream-fluidsynth" commit -qm two; git -C "$TMP/upstream-fluidsynth" tag v2
 
 # A copy of the REAL script with its two clone URLs repointed at those repos.
 # file:// (not a bare path) is required: a local-path clone ignores --depth.
@@ -51,6 +69,7 @@ make_fixture() { # dest
         -e "s|https://github.com/xiph/flac.git|file://$TMP/upstream-flac|" \
         -e "s|https://github.com/xiph/opus.git|file://$TMP/upstream-opus|" \
         -e "s|https://github.com/libsndfile/libsndfile.git|file://$TMP/upstream-libsndfile|" \
+        -e "s|https://github.com/FluidSynth/fluidsynth.git|file://$TMP/upstream-fluidsynth|" \
         "$SCRIPT" > "$1/Scripts/build-deps.sh"
     chmod +x "$1/Scripts/build-deps.sh"
     # build() runs the foreign-cache guard from its own Scripts/ (#72); the
@@ -62,7 +81,7 @@ make_fixture() { # dest
         || fail "fixture did not repoint the openal-soft clone URL -- this test would hit the network"
     grep -q "file://$TMP/upstream-sonivox" "$1/Scripts/build-deps.sh" \
         || fail "fixture did not repoint the sonivox clone URL -- this test would hit the network"
-    for dep in ogg vorbis flac opus libsndfile; do
+    for dep in ogg vorbis flac opus libsndfile fluidsynth; do
         grep -q "file://$TMP/upstream-$dep" "$1/Scripts/build-deps.sh" \
             || fail "fixture did not repoint the $dep clone URL -- this test would hit the network"
     done
@@ -86,6 +105,17 @@ case "$bdir" in
         mkdir -p "$bdir/src"
         printf '#define HAVE_EXTERNAL_XIPH_LIBS %s\n' "${SNDFILE_XIPH_VALUE:-1}" \
             > "$bdir/src/config.h"
+        ;;
+    *fluidsynth-*)
+        # FluidSynth's generated config says whether it found libsndfile
+        # with Vorbis, i.e. whether SF3 works (#607). FLUID_SF3_VALUE=0
+        # emits the silent-failure shape instead.
+        mkdir -p "$bdir"
+        if [ "${FLUID_SF3_VALUE:-1}" = 1 ]; then
+            printf '#define LIBSNDFILE_HASVORBIS 1\n' > "$bdir/config.h"
+        else
+            printf '/* #undef LIBSNDFILE_HASVORBIS */\n' > "$bdir/config.h"
+        fi
         ;;
 esac
 exit 0
@@ -122,7 +152,7 @@ assert_at() { # dir upstream tag msg
 # --- 1. cold clone ----------------------------------------------------
 A="$TMP/a"; make_fixture "$A"
 set_pin "$A" SDL_TAG v1; set_pin "$A" OPENAL_TAG v1; set_pin "$A" SONIVOX_TAG v1
-for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG; do set_pin "$A" "$v" v1; done
+for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG FLUIDSYNTH_TAG; do set_pin "$A" "$v" v1; done
 run_deps "$A"
 assert_at "$A/Vendor/src/SDL" "$TMP/upstream-sdl" v1 "cold clone of SDL"
 assert_at "$A/Vendor/src/openal-soft" "$TMP/upstream-openal" v1 "cold clone of openal-soft"
@@ -131,10 +161,20 @@ assert_at "$A/Vendor/src/sonivox" "$TMP/upstream-sonivox" v1 "cold clone of soni
 # FLAC and Opus behind one build flag and refuses to configure without all of
 # them -- so a checkout silently left behind on any one of them breaks the
 # build of the library that needs it, not just its own.
-for dep in ogg vorbis flac opus libsndfile; do
+for dep in ogg vorbis flac opus libsndfile fluidsynth; do
     assert_at "$A/Vendor/src/$dep" "$TMP/upstream-$dep" v1 "cold clone of $dep"
 done
 pass "clones each dep at its pinned tag when nothing exists yet"
+
+# FluidSynth's build needs two of its submodules; `clone --depth 1` fetches
+# none, and test/manual (test data) must not be fetched at all.
+[ "$(cat "$A/Vendor/src/fluidsynth/gcem/s" 2>/dev/null)" = gcem ] \
+    || fail "the gcem submodule was not fetched"
+[ "$(cat "$A/Vendor/src/fluidsynth/signalsmith-audio-basics/s" 2>/dev/null)" = signalsmith ] \
+    || fail "the signalsmith-audio-basics submodule was not fetched"
+[ ! -e "$A/Vendor/src/fluidsynth/test/manual/s" ] \
+    || fail "the test/manual submodule was fetched, but nothing builds from it"
+pass "fetches FluidSynth's two build submodules and not its test data"
 
 # --- 2. the bug in #13: a bumped pin under an existing checkout --------
 set_pin "$A" SDL_TAG v2
@@ -189,7 +229,7 @@ git init -q -b main "$B"
 echo enclosing > "$B/README"; git -C "$B" add README; git -C "$B" commit -qm enclosing
 git -C "$B" tag v1
 set_pin "$B" SDL_TAG v1; set_pin "$B" OPENAL_TAG v1; set_pin "$B" SONIVOX_TAG v1
-for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG; do set_pin "$B" "$v" v1; done
+for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG FLUIDSYNTH_TAG; do set_pin "$B" "$v" v1; done
 mkdir -p "$B/Vendor/src/SDL"
 run_deps "$B"
 assert_at "$B/Vendor/src/SDL" "$TMP/upstream-sdl" v1 "reused an empty dir inside the enclosing repo"
@@ -206,7 +246,7 @@ pass "replaces an empty directory nested inside an enclosing repo"
 # guards would be silent if it ever were.
 Z="$TMP/z"; make_fixture "$Z"
 set_pin "$Z" SDL_TAG v1; set_pin "$Z" OPENAL_TAG v1; set_pin "$Z" SONIVOX_TAG v1
-for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG; do set_pin "$Z" "$v" v1; done
+for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG FLUIDSYNTH_TAG; do set_pin "$Z" "$v" v1; done
 if PATH="$Z/bin:$PATH" SNDFILE_XIPH_VALUE=0 "$Z/Scripts/build-deps.sh" >"$TMP/z.log" 2>&1; then
     fail "accepted a libsndfile built without the Xiph codecs"
 fi
@@ -214,13 +254,26 @@ grep -q "without the Xiph" "$TMP/z.log" \
     || fail "the refusal did not explain the missing codecs: $(tail -3 "$TMP/z.log")"
 pass "refuses a libsndfile configured without the Xiph codecs"
 
+# --- 8b. a FluidSynth configured without SF3 is refused (#607) -----------
+# Without CMAKE_FIND_PACKAGE_PREFER_CONFIG, FluidSynth's fallback sndfile
+# finder cannot see Vorbis when cross-compiling and builds without SF3, green.
+Y="$TMP/y"; make_fixture "$Y"
+set_pin "$Y" SDL_TAG v1; set_pin "$Y" OPENAL_TAG v1; set_pin "$Y" SONIVOX_TAG v1
+for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG FLUIDSYNTH_TAG; do set_pin "$Y" "$v" v1; done
+if PATH="$Y/bin:$PATH" FLUID_SF3_VALUE=0 "$Y/Scripts/build-deps.sh" >"$TMP/y.log" 2>&1; then
+    fail "accepted a FluidSynth configured without SF3 support"
+fi
+grep -q "without SF3 support" "$TMP/y.log" \
+    || fail "the refusal did not explain the missing SF3 support: $(tail -3 "$TMP/y.log")"
+pass "refuses a FluidSynth configured without SF3 support"
+
 # --- 9. a patch under Scripts/patches/<dep>/ is applied after the checkout --
 # Fixes taken from upstream commits no pinnable release contains yet (issue
 # #291: SDL's iOS 27 orientation fix). The checkout stays at the pinned
 # commit; the patch is a working-tree change on top of it.
 P="$TMP/p"; make_fixture "$P"
 set_pin "$P" SDL_TAG v1; set_pin "$P" OPENAL_TAG v1; set_pin "$P" SONIVOX_TAG v1
-for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG; do set_pin "$P" "$v" v1; done
+for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG FLUIDSYNTH_TAG; do set_pin "$P" "$v" v1; done
 mkdir -p "$P/Scripts/patches/SDL"
 cat > "$P/Scripts/patches/SDL/0001-test.patch" <<'PATCH'
 A preamble line, as the real patches carry their provenance above the diff.
@@ -270,7 +323,7 @@ pass "refuses when a patch applies neither forward nor in reverse"
 REAL_GIT="$(command -v git)"
 R="$TMP/r"; make_fixture "$R"
 set_pin "$R" SDL_TAG v1; set_pin "$R" OPENAL_TAG v1; set_pin "$R" SONIVOX_TAG v1
-for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG; do set_pin "$R" "$v" v1; done
+for v in LIBOGG_TAG LIBVORBIS_TAG LIBFLAC_TAG LIBOPUS_TAG LIBSNDFILE_TAG FLUIDSYNTH_TAG; do set_pin "$R" "$v" v1; done
 cat > "$R/bin/git" <<GITSHIM
 #!/bin/bash
 if [ "\$1" = clone ] && [[ "\$*" == *upstream-sdl* ]]; then
@@ -311,5 +364,44 @@ grep -q "SDL: clone of v1 from .* failed 3 times" "$TMP/run.log" \
     || fail "the final refusal does not say the clone failed 3 times: $(tail -3 "$TMP/run.log")"
 [ ! -e "$R/Vendor/src/SDL" ] || fail "a failed clone left Vendor/src/SDL behind"
 pass "gives up after 3 failed clone attempts with git's error"
+
+# --- 14. a submodule fetch that fails transiently is retried (#607) -----
+# FluidSynth's submodules are a second network fetch on a cold runner, so
+# they get the clone's retry. The shim fails the first submodule update after
+# leaving nothing usable behind.
+rm -rf "$R/Vendor/src/fluidsynth"
+cat > "$R/bin/git" <<GITSHIM
+#!/bin/bash
+if [[ " \$* " == *" submodule update "* ]]; then
+    echo x >> "$TMP/sub-attempts"
+    if [ "\$(wc -l < "$TMP/sub-attempts")" -le "\${FAIL_SUBMODULES:-0}" ]; then
+        echo "fatal: unable to access 'https://github.com/kthohr/gcem.git/': Could not resolve host: github.com" >&2
+        exit 128
+    fi
+fi
+exec "$REAL_GIT" "\$@"
+GITSHIM
+chmod +x "$R/bin/git"
+: > "$TMP/sub-attempts"
+FAIL_SUBMODULES=1 run_deps "$R"
+[ "$(wc -l < "$TMP/sub-attempts")" -eq 2 ] \
+    || fail "expected 2 submodule fetch attempts, saw $(wc -l < "$TMP/sub-attempts")"
+[ "$(cat "$R/Vendor/src/fluidsynth/gcem/s" 2>/dev/null)" = gcem ] \
+    || fail "the retried submodule fetch left gcem empty"
+grep -q "submodule fetch failed (attempt 1 of 3)" "$TMP/run.log" \
+    || fail "a retried submodule fetch printed no note: $(cat "$TMP/run.log")"
+pass "retries a FluidSynth submodule fetch that failed transiently"
+
+# --- 15. a submodule fetch that keeps failing stops the build ---------------
+rm -rf "$R/Vendor/src/fluidsynth"
+: > "$TMP/sub-attempts"
+if FAIL_SUBMODULES=99 PATH="$R/bin:$PATH" "$R/Scripts/build-deps.sh" > "$TMP/run.log" 2>&1; then
+    fail "build-deps.sh succeeded although every submodule fetch failed"
+fi
+[ "$(wc -l < "$TMP/sub-attempts")" -eq 3 ] \
+    || fail "expected exactly 3 submodule fetch attempts, saw $(wc -l < "$TMP/sub-attempts")"
+grep -q "submodule fetch of gcem signalsmith-audio-basics failed 3 times" "$TMP/run.log" \
+    || fail "the final refusal does not name the submodules: $(tail -3 "$TMP/run.log")"
+pass "gives up after 3 failed submodule fetches"
 
 echo "all build-deps checkout-guard tests passed"

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds SDL3 and OpenAL Soft as static libs for iOS device + simulator.
+# Builds SDL3, OpenAL Soft and the other native dependencies as static libs
+# for iOS device + simulator.
 set -euo pipefail
 # The pins. Renovate opens a pull request when one falls behind: the
 # `# renovate:` line above each pin is read by the custom regex manager in
@@ -34,6 +35,14 @@ LIBSNDFILE_TAG="1.2.2"
 LIBFLAC_TAG="1.5.0"
 # renovate: datasource=github-tags depName=xiph/opus versioning=regex:^v(?<major>\d+)\.(?<minor>\d+)(?:\.(?<patch>\d+))?$
 LIBOPUS_TAG="v1.6.1"
+# FluidSynth (#596, #607): the opt-in MIDI synth for SoundFonts players
+# import themselves. Compiled in, last in the engine's device order, and used
+# only when a player chooses it; SONiVOX EAS stays the default. 2.6's default
+# OS layer is C++11 (osal=cpp11), so unlike the 2.x releases #116 looked at it
+# needs no glib. Its build needs two header-only git submodules, fetched by
+# fetch_submodules below.
+# renovate: datasource=github-releases depName=FluidSynth/fluidsynth versioning=semver
+FLUIDSYNTH_TAG="v2.6.3"
 IOS_DEPLOYMENT_TARGET="26.0"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -109,6 +118,31 @@ clone() { # dir url tag
     return 1
 }
 
+# A dependency whose build needs some of its git submodules: FluidSynth needs
+# gcem (Apache-2.0, constexpr maths that generates its DSP tables at build
+# time) and signalsmith-audio-basics (MIT, limiter and reverb); both are
+# header-only. Only the named ones are fetched -- FluidSynth's third,
+# test/manual, is test data. `git clone --depth 1` fetches no submodules, and
+# a checkout reused across runs keeps the ones it has, so on a warm checkout
+# this is a no-op that needs no network. Retried like clone(), for the same
+# reason (#531): it is a network fetch on a cold runner.
+fetch_submodules() { # dep submodule-path...
+    local dir="$SRC/$1" n
+    shift
+    for n in 1 2 3; do
+        if GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
+               git -C "$dir" submodule update --init --depth 1 -- "$@"; then
+            return 0
+        fi
+        if [ "$n" -lt 3 ]; then
+            echo "$(basename "$dir"): submodule fetch failed (attempt $n of 3) -- retrying in 5s" >&2
+            sleep 5
+        fi
+    done
+    echo "$(basename "$dir"): submodule fetch of $* failed 3 times" >&2
+    return 1
+}
+
 # Fixes taken from upstream commits that no release we can pin yet contains,
 # as files under Scripts/patches/<dep>/, each carrying its provenance above
 # the diff. There are none at present: the first, SDL's iOS 27 orientation
@@ -152,6 +186,8 @@ fetch vorbis https://github.com/xiph/vorbis.git "$LIBVORBIS_TAG"
 fetch flac https://github.com/xiph/flac.git "$LIBFLAC_TAG"
 fetch opus https://github.com/xiph/opus.git "$LIBOPUS_TAG"
 fetch libsndfile https://github.com/libsndfile/libsndfile.git "$LIBSNDFILE_TAG"
+fetch fluidsynth https://github.com/FluidSynth/fluidsynth.git "$FLUIDSYNTH_TAG"
+fetch_submodules fluidsynth gcem signalsmith-audio-basics
 
 build() { # srcdir platform extra-cmake-args...
     local src="$1" platform="$2"
@@ -242,6 +278,39 @@ for platform in iphoneos iphonesimulator; do
         echo "error: libsndfile for $platform was configured without the Xiph" >&2
         echo "       codecs -- it cannot decode Ogg, which is why it is here." >&2
         echo "       check that ogg/vorbis/flac/opus installed to $OUT/$platform" >&2
+        exit 1
+    fi
+    # FluidSynth (#607), after libsndfile because SF3 SoundFonts carry Vorbis
+    # samples that FluidSynth decodes through it. Everything that would open
+    # its own audio or MIDI device, a socket, a shell or a thread pool is off:
+    # the engine pulls samples from it with fluid_synth_write_float into its
+    # own OpenAL stream, exactly as it does from SONiVOX. Two flags are not
+    # about features (docs/learnings/fluidsynth-ios-build-traps.md):
+    #  - CMAKE_MACOSX_BUNDLE=OFF: CMake makes every iOS executable a bundle,
+    #    including FluidSynth's command-line tool (built, never shipped), and
+    #    its install() has no BUNDLE DESTINATION, so configure fails.
+    #  - CMAKE_FIND_PACKAGE_PREFER_CONFIG=ON: without it FluidSynth finds
+    #    libsndfile through its pkg-config fallback, which cannot see the
+    #    Xiph codecs when cross-compiling, prints a one-line note, and builds
+    #    without SF3 support -- green, and silently missing a format.
+    build "$SRC/fluidsynth" "$platform" \
+        -DBUILD_SHARED_LIBS=OFF -DCMAKE_MACOSX_BUNDLE=OFF \
+        -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON -Denable-framework=OFF \
+        -Dosal=cpp11 -Denable-libsndfile=ON \
+        -Denable-coreaudio=OFF -Denable-coremidi=OFF -Denable-sdl3=OFF \
+        -Denable-network=OFF -Denable-ipv6=OFF -Denable-ladspa=OFF \
+        -Denable-readline=OFF -Denable-openmp=OFF -Denable-aufile=OFF \
+        -Denable-dbus=OFF -Denable-jack=OFF -Denable-pulseaudio=OFF \
+        -Denable-pipewire=OFF -Denable-alsa=OFF -Denable-oss=OFF \
+        -Denable-midishare=OFF -Denable-portaudio=OFF -Denable-threads=OFF
+    # The second flag's failure is silent, so it is checked: FluidSynth's
+    # generated config says whether it found libsndfile WITH Vorbis.
+    flcfg="$ROOT/Vendor/build/fluidsynth-$platform/config.h"
+    if ! grep -q '^#define LIBSNDFILE_HASVORBIS 1' "$flcfg"; then
+        echo "error: FluidSynth for $platform was configured without SF3 support" >&2
+        echo "       (no LIBSNDFILE_HASVORBIS in $flcfg): it found libsndfile" >&2
+        echo "       but not its Vorbis codec. Check CMAKE_FIND_PACKAGE_PREFER_CONFIG" >&2
+        echo "       and that libsndfile installed its CMake config to $OUT/$platform." >&2
         exit 1
     fi
     build "$SRC/sonivox" "$platform" \

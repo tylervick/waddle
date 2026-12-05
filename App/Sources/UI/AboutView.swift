@@ -166,6 +166,10 @@ struct AboutView: View {
          ("libvorbis — BSD", "LIBVORBIS-BSD"),
          ("libFLAC — BSD", "LIBFLAC-BSD"),
          ("libopus — BSD", "LIBOPUS-BSD"),
+         ("FluidSynth — LGPL-2.1", "FLUIDSYNTH-LGPL"),
+         ("GCE-Math — Apache-2.0", "GCEM-APACHE2"),
+         ("GCE-Math — notice", "GCEM-NOTICE"),
+         ("Signalsmith Audio basics — MIT", "SIGNALSMITH-MIT"),
          ("ZIPFoundation — MIT", "ZIPFOUNDATION-MIT")]
     }
 
