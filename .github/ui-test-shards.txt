@@ -17,8 +17,8 @@
 # WADDLE_RESET_STORE and start from whatever store the class before them
 # left. On main LegacySaveLoadTests is always followed by
 # MenuStateAcrossSessionsTests, which resets it; a layout balanced by time
-# alone put OversizedDiskIconTests straight after it, and 64 tests in that
-# shard failed on a shelf with no Freedoom tile (run 47433922913, job
+# alone put OversizedDiskIconTests straight after it, and 29 tests in that
+# shard failed (64 assertion failures) on a shelf with no Freedoom tile (run 47433922913, job
 # 145395486394). In contiguous slices every class follows the same class as
 # on main, except the first of a shard, which starts on a fresh simulator
 # the way the first class of a whole leg does.

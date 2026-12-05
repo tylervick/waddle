@@ -8,10 +8,15 @@ while every shard stays green: the same way a suite no workflow named ran
 nowhere (`a-suite-no-workflow-names-runs-nowhere.md`).
 
 **`Scripts/check-ui-test-shards.sh` is the check**, for this and for the
-order trap below. It runs in the plan job of
-every UI Tests run and, through its suite, in `ci.yml`'s helper job on every
-pull request. When you add a class to `App/UITests`, add a line for it; tests
-added in an `extension` of an existing class need none.
+order trap below, in two modes. With `--built`, every full shard runs it on
+the tests its own build contains (`xcodebuild -enumerate-tests`), so a class
+counts however it is declared; that is the authority. Without it, the plan
+job and `ci.yml`'s helper job run it on the Swift sources before any build, as
+an early warning only: a one-line scan cannot see a class behind
+`@available(...)` or `@objc(Name)`, with its superclass on the next line, or
+derived through a `typealias`, and PR #600's review proved each. When you add
+a class to `App/UITests`, add a line for it; tests added in an `extension` of
+an existing class need none.
 
 ## Things that were measured while building it, so nobody re-measures them
 
@@ -29,6 +34,12 @@ added in an `extension` of an existing class need none.
   shared build uses `-destination 'generic/platform=iOS Simulator'` with
   `ARCHS=arm64` (`generic-simulator-destination-adds-x86_64.md`), so one
   product serves the phone and the iPad legs.
+- **`-enumerate-tests` lists the built bundle without running it**, in about
+  a minute on a booted simulator, and refuses to overwrite an existing
+  `-test-enumeration-output-path`. An `@objc(Name)` class is listed, and
+  must be sharded, under its runtime name. `import Testing` does not resolve
+  in this UI test target, and neither does a `package` declaration, so
+  neither can hide a test here.
 - **An empty `-only-testing` list is the whole suite.** A shard number with no
   classes would run everything, and pass. `Scripts/ui-test-shards.sh` refuses
   to print an empty shard, and the check refuses a gap in the numbers.
@@ -38,8 +49,8 @@ added in an `extension` of an existing class need none.
 Many classes launch without `WADDLE_RESET_STORE` and start from the store the
 class before them left. A first layout, balanced by time alone, gave
 `OversizedDiskIconTests` `LegacySaveLoadTests` as its predecessor instead of
-main's `PlayTabTests`, and 29 tests in that shard failed on a shelf with no
-Freedoom tile (run 47433922913, job 145395486394; issue #602). Nothing in the
+main's `MenuStateAcrossSessionsTests`, and 29 tests in that shard failed (64
+assertion failures) on a shelf with no Freedoom tile (run 47433922913, job 145395486394; issue #602). Nothing in the
 tests said so; every one of them passes on `main`.
 
 So each shard is one contiguous run of the class order (xcodebuild runs a

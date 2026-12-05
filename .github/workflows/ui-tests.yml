@@ -130,9 +130,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # Every UI test class in exactly one shard, so a class added without a
-      # line in the list fails here instead of running in no shard. ci.yml's
-      # helper suites run the same check on every pull request.
+      # Every UI test class in exactly one shard, read from the sources: an
+      # early warning before any runner is spent, and the same check ci.yml's
+      # helper suites run on every pull request. The authority is the shards'
+      # own check against the built bundle ("Check every built test class is
+      # in one shard"), which sees a class however it is declared.
       - name: Check every UI test class is in one shard
         run: Scripts/check-ui-test-shards.sh
 
@@ -440,6 +442,32 @@ jobs:
         env:
           SIM_UDID: ${{ steps.simulator.outputs.udid }}
         run: Scripts/ui-test-launch-report.sh "$SIM_UDID" UITestResults.xcresult simulator-log
+
+      # The authority for "every test class in exactly one shard". The plan
+      # job's check reads the Swift sources and misses a class declared in
+      # a form it does not parse (PR #600's review); this one asks the build
+      # these shards ran which tests it contains, as XCTest names them, and
+      # checks that list against .github/ui-test-shards.txt. It runs after
+      # the tests and the log collection, so nothing about the test session
+      # changes, and on a failed test run too (`!cancelled()`), so a red
+      # shard still reports a missing class. About a minute: xcodebuild
+      # launches the runner on the settled simulator to list the tests.
+      - name: Check every built test class is in one shard
+        if: ${{ !cancelled() && matrix.kind == 'full' && steps.simulator.outputs.udid != '' }}
+        run: |
+          out="$RUNNER_TEMP/ui-test-enumeration.json"
+          # xcodebuild refuses to overwrite an existing output file.
+          rm -f "$out"
+          xctestrun=(build/Build/Products/*.xctestrun)
+          xcodebuild test-without-building \
+            -xctestrun "${xctestrun[0]}" \
+            -destination "platform=iOS Simulator,name=$SIM_DEVICE,OS=$SIMULATOR_OS" \
+            -only-testing:WaddleUITests \
+            -enumerate-tests \
+            -test-enumeration-style flat \
+            -test-enumeration-format json \
+            -test-enumeration-output-path "$out"
+          Scripts/check-ui-test-shards.sh --built "$out"
 
       # The phone's single-job artifacts keep their old names; the iPad's
       # carry a suffix, and a shard's its number, so no two jobs of one run

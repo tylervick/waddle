@@ -176,7 +176,7 @@ pass "the reader prints a shard's classes and refuses an empty shard"
 
 # 12. A shard that is not one contiguous run of the class order gives some
 #     class a different predecessor from main's; with classes that inherit
-#     the store the one before them left, that failed 64 tests (run
+#     the store the one before them left, that failed 29 tests (run
 #     47433922913). Alpha, Beta, Gamma run in that order: 1, 2, 1 is refused.
 d="$TMP/c12"; make_fixture "$d"
 sed -i.bak -e 's/^1 BetaTests$/2 BetaTests/' -e 's/^2 GammaTests$/1 GammaTests/' "$d/shards.txt"
@@ -187,8 +187,99 @@ d="$TMP/c12b"; make_fixture "$d"
 sed -i.bak -e 's/^1 AlphaTests$/2 AlphaTests/' -e 's/^1 BetaTests$/2 BetaTests/' -e 's/^2 GammaTests$/1 GammaTests/' "$d/shards.txt"
 expect_fail "$d" "shards out of the class order are refused" "GammaTests is in shard 1 but runs after BetaTests in shard 2"
 
-# 13. LIVE: the real shard list covers the real UI test classes.
-"$GUARD" > "$TMP/live" 2>&1 || { cat "$TMP/live" >&2; fail "13: the real .github/ui-test-shards.txt does not cover App/UITests"; }
+# --built: the classes come from the built bundle's test enumeration
+# (`xcodebuild -enumerate-tests -test-enumeration-format json`), not from
+# the source text. enumeration <dir> <identifier>... writes one in that
+# shape, with a WaddleTests identifier mixed in that must be ignored.
+enumeration() { # dir identifier...
+    local d="$1"; shift
+    {
+        printf '{\n  "errors" : [\n\n  ],\n  "values" : [\n    {\n      "disabledTests" : [\n\n      ],\n      "enabledTests" : [\n'
+        printf '        {\n          "identifier" : "WaddleTests/UnitTests/testUnit()"\n        }'
+        for id in "$@"; do printf ',\n        {\n          "identifier" : "%s"\n        }' "$id"; done
+        printf '\n      ],\n      "testPlan" : "Waddle"\n    }\n  ]\n}\n'
+    } > "$d/enum.json"
+}
+
+run_built() { # dir -> status; output in $1/out
+    local status=0
+    UI_TEST_SHARDS_FILE="$1/shards.txt" UI_TEST_SHARDS_SOURCES="$1/nonexistent" \
+        UI_TEST_SHARDS_WORKFLOW="$1/ui-tests.yml" "$GUARD" --built "$1/enum.json" > "$1/out" 2>&1 || status=$?
+    return "$status"
+}
+
+BASE_IDS="WaddleUITests/AlphaTests/testOne() WaddleUITests/AlphaTests/testTwo() WaddleUITests/BetaTests/testOne() WaddleUITests/GammaTests/testOne() WaddleUITests/RealTests/testReal()"
+
+# 13. The baseline enumeration passes, and needs no sources at all.
+d="$TMP/c13"; make_fixture "$d"
+# shellcheck disable=SC2086
+enumeration "$d" $BASE_IDS
+run_built "$d" || { cat "$d/out" >&2; fail "13: --built refused a valid enumeration"; }
+grep -q "4 UI test classes" "$d/out" || { cat "$d/out" >&2; fail "13: expected 4 classes from the enumeration"; }
+pass "--built passes when every enumerated class is in one shard"
+
+# 14. PR #600's review: classes the source scan cannot see. Each of these
+#     compiles in WaddleUITests and was enumerated from a real build
+#     (2026-12-05); the source scan passed a tree holding all of them. The
+#     @objc class is enumerated, and must be listed, under its runtime name.
+d="$TMP/c14"; make_fixture "$d"
+cat > "$d/UITests/Unseen.swift" <<'SWIFT'
+@available(iOS 17.0, *) final class AvailTests: XCTestCase { func testA() {} }
+@objc(RenamedTests) final class ObjcNamedTests: XCTestCase { func testA() {} }
+final class MultiLineTests:
+    XCTestCase { func testA() {} }
+nonisolated final class NonisoTests: XCTestCase { func testA() {} }
+typealias UITestBase = XCTestCase
+final class AliasTests: UITestBase { func testA() {} }
+SWIFT
+# shellcheck disable=SC2086
+enumeration "$d" $BASE_IDS "WaddleUITests/AliasTests/testA()" "WaddleUITests/AvailTests/testA()" \
+    "WaddleUITests/MultiLineTests/testA()" "WaddleUITests/NonisoTests/testA()" "WaddleUITests/RenamedTests/testA"
+if run_built "$d"; then cat "$d/out" >&2; fail "14: --built passed classes in no shard"; fi
+for c in AliasTests AvailTests MultiLineTests NonisoTests RenamedTests; do
+    grep -q "$c is a UI test class in no shard" "$d/out" || { cat "$d/out" >&2; fail "14: --built did not name $c"; }
+done
+pass "--built refuses the classes a one-line source scan cannot see"
+
+# 15. A test outside any class: no -only-testing:WaddleUITests/<class> runs it.
+d="$TMP/c15"; make_fixture "$d"
+# shellcheck disable=SC2086
+enumeration "$d" $BASE_IDS "WaddleUITests/freeFunctionTest()"
+if run_built "$d"; then cat "$d/out" >&2; fail "15: --built passed a test in no class"; fi
+grep -q "WaddleUITests/freeFunctionTest() is a test in no class" "$d/out" || { cat "$d/out" >&2; fail "15: wrong message"; }
+pass "--built refuses a test that is in no class"
+
+# 16. A line for a class the build does not contain (renamed, deleted, or a
+#     stale project that never compiled it).
+d="$TMP/c16"; make_fixture "$d"
+enumeration "$d" "WaddleUITests/AlphaTests/testOne()" "WaddleUITests/BetaTests/testOne()" "WaddleUITests/RealTests/testReal()"
+if run_built "$d"; then cat "$d/out" >&2; fail "16: --built passed a line for a class not built"; fi
+grep -q "names GammaTests (shard 2), which is not a UI test class in the built bundle" "$d/out" || { cat "$d/out" >&2; fail "16: wrong message"; }
+pass "--built refuses a line for a class the build does not contain"
+
+# 17. An enumeration that failed, or found nothing, proves nothing.
+d="$TMP/c17"; make_fixture "$d"
+printf '{ "errors" : [ "Failed to enumerate" ], "values" : [ ] }\n' > "$d/enum.json"
+if run_built "$d"; then fail "17: --built passed an enumeration with errors"; fi
+grep -q "the enumeration reports errors" "$d/out" || { cat "$d/out" >&2; fail "17: wrong message for errors"; }
+enumeration "$d"
+if run_built "$d"; then fail "17: --built passed an enumeration with no WaddleUITests test"; fi
+grep -q "lists no WaddleUITests test" "$d/out" || { cat "$d/out" >&2; fail "17: wrong message for an empty enumeration"; }
+printf 'not json\n' > "$d/enum.json"
+if run_built "$d"; then fail "17: --built passed a file that is not JSON"; fi
+pass "--built fails closed on errors, an empty enumeration and unreadable JSON"
+
+# 17b. The other rules still apply in --built mode: a gap, and contiguity.
+d="$TMP/c17b"; make_fixture "$d"
+# shellcheck disable=SC2086
+enumeration "$d" $BASE_IDS
+sed -i.bak -e 's/^1 BetaTests$/2 BetaTests/' -e 's/^2 GammaTests$/1 GammaTests/' "$d/shards.txt"
+if run_built "$d"; then cat "$d/out" >&2; fail "17b: --built passed a non-contiguous layout"; fi
+grep -q "GammaTests is in shard 1 but runs after BetaTests in shard 2" "$d/out" || { cat "$d/out" >&2; fail "17b: wrong message"; }
+pass "--built applies the contiguity rule to the enumerated classes"
+
+# 18. LIVE: the real shard list covers the real UI test classes.
+"$GUARD" > "$TMP/live" 2>&1 || { cat "$TMP/live" >&2; fail "18: the real .github/ui-test-shards.txt does not cover App/UITests"; }
 pass "the real shard list covers every real UI test class once"
 
 echo "All check-ui-test-shards tests passed."
