@@ -23,43 +23,85 @@ struct EngineConfig: Sendable {
     static let sonivox = "SONiVOX EAS Wavetable"
     static let fluidSynthPrefix = "FluidSynth: "
 
+    /// The value saved after the player deletes the SoundFont the music
+    /// played (#610, review of PR #634): FluidSynth, with no SoundFont of the
+    /// player's. A game that carries its own SoundFont (a SNDFONT lump) still
+    /// plays it, as it did while the deleted one was chosen; every other game
+    /// plays SONiVOX, and the engine posts no missing-SoundFont notice for it
+    /// (#608, #620). Saving SONiVOX instead would have taken those games'
+    /// own music away.
+    static let wadSoundFontsOnly = fluidSynthPrefix + "SNDFONT"
+
+    enum ConfigError: Error, Equatable {
+        /// The file is there but is not UTF-8: it is never rewritten, since
+        /// lines the app cannot read could not be kept as they were.
+        case unreadable
+    }
+
+    /// The file's lines, split on "\n" only, so a CRLF line keeps its "\r"
+    /// and is written back as it was; nil when there is no file.
+    private func lines() throws -> [String]? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8) else { throw ConfigError.unreadable }
+        return text.components(separatedBy: "\n")
+    }
+
+    private static func withoutCR(_ line: String) -> Substring {
+        line.hasSuffix("\r") ? line.dropLast() : Substring(line)
+    }
+
+    private static func isKeyLine(_ line: String) -> Bool {
+        let body = withoutCR(line)
+        return body.hasPrefix(key + " ") || body.hasPrefix(key + "\t")
+    }
+
     /// The saved device, or nil when the file or the line is missing (a
-    /// config the engine has not written yet, which plays SONiVOX).
+    /// config the engine has not written yet, which plays SONiVOX) or the
+    /// file cannot be read. With the key on several lines the last one is
+    /// the one the engine applies (`M_ParseOption` takes them in order), so
+    /// it is the one read here.
     func midiPlayer() -> String? {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            guard line.hasPrefix(Self.key + " ") || line.hasPrefix(Self.key + "\t") else { continue }
-            let value = line.dropFirst(Self.key.count).trimmingCharacters(in: .whitespaces)
-            guard value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") else { return nil }
-            return String(value.dropFirst().dropLast())
-        }
-        return nil
+        guard let all = try? lines(), let line = all.last(where: Self.isKeyLine) else { return nil }
+        let value = Self.withoutCR(line).dropFirst(Self.key.count).trimmingCharacters(in: .whitespaces)
+        guard value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") else { return nil }
+        return String(value.dropFirst().dropLast())
     }
 
     /// The SoundFont file the saved device names, or nil if it names another
-    /// device. The engine names a SoundFont by its full file name (#608).
+    /// device, including `wadSoundFontsOnly`. The engine names a SoundFont by
+    /// its full file name (#608).
     func chosenSoundFont() -> String? {
-        guard let device = midiPlayer(), device.hasPrefix(Self.fluidSynthPrefix) else { return nil }
+        guard let device = midiPlayer(), device.hasPrefix(Self.fluidSynthPrefix),
+              device != Self.wadSoundFontsOnly else { return nil }
         return String(device.dropFirst(Self.fluidSynthPrefix.count))
     }
 
-    /// Saves `device` as the engine's MIDI device: the one line replaced in
-    /// place, every other line kept; the line added if missing, and the file
-    /// created if there is none (the engine fills in the rest at its next
-    /// session).
+    /// Saves `device` as the engine's MIDI device. Every line holding the key
+    /// is replaced in place, keeping a CRLF ending; every other line is kept
+    /// byte for byte; the line is added when missing, and the file created
+    /// when there is none (the engine fills in the rest at its next session).
+    /// Throws `ConfigError.unreadable`, writing nothing, for a file that is
+    /// there but cannot be read.
     func setMidiPlayer(_ device: String) throws {
         let line = "\(Self.key) \"\(device)\""
-        var lines = ((try? String(contentsOf: url, encoding: .utf8)) ?? "")
-            .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        if let index = lines.firstIndex(where: { $0.hasPrefix(Self.key + " ") || $0.hasPrefix(Self.key + "\t") }) {
-            lines[index] = line
-        } else if lines.last == "" {
-            lines.insert(line, at: lines.count - 1)
-        } else {
-            lines.append(line)
+        var all = try lines() ?? []
+        var replaced = false
+        for index in all.indices where Self.isKeyLine(all[index]) {
+            all[index] = all[index].hasSuffix("\r") ? line + "\r" : line
+            replaced = true
+        }
+        if !replaced {
+            if all.isEmpty {
+                all = [line, ""]
+            } else if all.last == "" {
+                all.insert(line, at: all.count - 1)
+            } else {
+                all.append(line)
+            }
         }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        try all.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
     }
 }

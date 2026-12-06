@@ -275,6 +275,22 @@ final class SoundFontSessionTests: XCTestCase {
         XCTAssertEqual(state["fldevices"], "1", "a hidden partial copy was listed: \(state)")
     }
 
+    /// Review of PR #634: what Files saves after the player deletes the
+    /// SoundFont the music played. A game with its own SNDFONT lump keeps
+    /// playing it, and every other game plays SONiVOX with no notice.
+    @MainActor
+    func testAfterTheChosenSoundFontIsDeletedGamesKeepTheirOwnSoundFonts() throws {
+        let wad = try temporaryWAD(lump: SoundFontFixture.data())
+        defer { try? FileManager.default.removeItem(at: wad) }
+        let app = launch(choosing: "FluidSynth: SNDFONT", extra: ["WADDLE_TEST_PWAD_1": wad.path])
+        let own = play(app, name: "s1-wad-soundfont")
+        XCTAssertEqual(own["dev"], "FluidSynth: SNDFONT", "\(own)")
+        XCTAssertEqual(own["fmt"], "MIDI (FluidSynth)", "\(own)")
+        let plain = play(app, name: "s2-no-lump")
+        XCTAssertEqual(plain["dev"], "SONiVOX EAS Wavetable", "\(plain)")
+        XCTAssertEqual(plain["fallback"], "", "a notice would follow a delete the player chose: \(plain)")
+    }
+
     /// Finding 3: a session that ends before its music starts (an engine
     /// error loading its WADs) reports no fallback, not the previous
     /// session's.

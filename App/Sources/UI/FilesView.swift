@@ -115,7 +115,7 @@ struct FilesView: View {
     static let soundFontsTitle = "SoundFonts"
     static let soundFontsFooter = "SoundFonts are not included in device backups."
     static let deleteChosenTitle = "Delete the SoundFont that plays the music?"
-    static let deleteChosenMessage = "Music uses this SoundFont. After deleting it, music plays with SONiVOX."
+    static let deleteChosenMessage = "Music uses this SoundFont. After deleting it, music plays with SONiVOX, or with a game's own SoundFont if it brings one."
     /// The row's status for the SoundFont the engine plays.
     static let chosenStatus = "Plays the music"
 
@@ -127,17 +127,26 @@ struct FilesView: View {
     }
 
     /// Deletes `names` from the SoundFont folder. When one is the SoundFont
-    /// the engine's saved device names, the device becomes SONiVOX, so the
-    /// next session plays it without #608's notice about a missing
-    /// SoundFont: the player chose this. Static and service-taking so it is
-    /// tested without a view.
-    static func deletingSoundFonts(_ names: [String], store: SoundFontStore, config: EngineConfig) {
+    /// the engine's saved device names, the saved device becomes
+    /// `EngineConfig.wadSoundFontsOnly`: games play SONiVOX without #608's
+    /// notice about a missing SoundFont (the player chose this), and a game
+    /// with its own SoundFont still plays it (review of PR #634). Returns
+    /// false when the config needed that change and could not take it (a
+    /// file that cannot be read is left untouched; the engine then falls back
+    /// with its notice). Static and service-taking so it is tested without a
+    /// view.
+    @discardableResult
+    static func deletingSoundFonts(_ names: [String], store: SoundFontStore, config: EngineConfig) -> Bool {
         let chosen = config.chosenSoundFont()
         for name in names {
             try? store.delete(filename: name)
         }
-        if deletesChosenSoundFont(names, chosen: chosen) {
-            try? config.setMidiPlayer(EngineConfig.sonivox)
+        guard deletesChosenSoundFont(names, chosen: chosen) else { return true }
+        do {
+            try config.setMidiPlayer(EngineConfig.wadSoundFontsOnly)
+            return true
+        } catch {
+            return false
         }
     }
 

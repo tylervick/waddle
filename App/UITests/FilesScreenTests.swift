@@ -104,9 +104,11 @@ final class FilesScreenTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         for name in names { try SoundFontFixture.write(to: dir.appendingPathComponent(name)) }
-        if device != "SONiVOX EAS Wavetable" {
-            // woof.cfg outlives the class: leave SONiVOX saved, or a later
-            // class's game would play a missing SoundFont and post a notice.
+        do {
+            // woof.cfg and the SoundFont folder outlive the class: leave
+            // SONiVOX saved and the folder empty (the reset clears it), or a
+            // later class's game would play a missing SoundFont and post a
+            // notice, and its Files screen would list ours.
             addTeardownBlock {
                 let cleanup = XCUIApplication()
                 cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
@@ -186,7 +188,7 @@ final class FilesScreenTests: XCTestCase {
         swipeToDelete(app, "Alpha.sf2")
         let alert = app.alerts["Delete the SoundFont that plays the music?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "no confirmation before deleting the chosen SoundFont")
-        XCTAssertTrue(alert.staticTexts["Music uses this SoundFont. After deleting it, music plays with SONiVOX."].exists)
+        XCTAssertTrue(alert.staticTexts["Music uses this SoundFont. After deleting it, music plays with SONiVOX, or with a game's own SoundFont if it brings one."].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "files-delete-chosen-soundfont"
         shot.lifetime = .keepAlways

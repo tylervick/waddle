@@ -95,15 +95,18 @@ final class SoundFontFilesTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: config.url), before)
     }
 
-    /// The chosen one: the file goes, and the saved device becomes SONiVOX,
-    /// so the next session plays it without #608's missing-SoundFont notice.
-    func testDeletingTheChosenSoundFontSetsSONiVOX() throws {
+    /// The chosen one: the file goes, and the saved device becomes
+    /// FluidSynth with no SoundFont of the player's, so games play SONiVOX
+    /// without #608's missing-SoundFont notice while a game with its own
+    /// SNDFONT lump keeps playing it (review of PR #634: saving SONiVOX took
+    /// those games' own music away).
+    func testDeletingTheChosenSoundFontKeepsGamesOwnSoundFonts() throws {
         try addSoundFont("Alpha.sf2", bytes: 10)
         try writeConfig(engineLines)
-        FilesView.deletingSoundFonts(["Alpha.sf2"], store: store, config: config)
+        XCTAssertTrue(FilesView.deletingSoundFonts(["Alpha.sf2"], store: store, config: config))
         XCTAssertEqual(store.filenames(), [])
-        XCTAssertEqual(config.midiPlayer(), EngineConfig.sonivox)
-        XCTAssertNil(config.chosenSoundFont())
+        XCTAssertEqual(config.midiPlayer(), "FluidSynth: SNDFONT")
+        XCTAssertNil(config.chosenSoundFont(), "the WAD-SoundFont value marked a file as chosen")
         let text = try String(contentsOf: config.url, encoding: .utf8)
         XCTAssertTrue(text.contains(engineLines[0]) && text.contains(engineLines[2]), text)
     }
@@ -113,5 +116,54 @@ final class SoundFontFilesTests: XCTestCase {
         try Data([1]).write(to: outside)
         try? store.delete(filename: "../outside.sf2")
         XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+    }
+
+    // MARK: Review of PR #634: a rewrite never loses what it cannot read
+
+    /// A file that is there but not UTF-8 is never rewritten: setMidiPlayer
+    /// throws and the bytes stay as they were; a delete still removes the
+    /// SoundFont and says the config was not updated.
+    func testAConfigThatIsNotUTF8IsLeftUntouched() throws {
+        var bytes = Data(engineLines.joined(separator: "\n").utf8)
+        bytes.insert(0xFF, at: 5)
+        try FileManager.default.createDirectory(at: config.url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try bytes.write(to: config.url)
+        XCTAssertThrowsError(try config.setMidiPlayer(EngineConfig.sonivox)) { error in
+            XCTAssertEqual(error as? EngineConfig.ConfigError, .unreadable)
+        }
+        XCTAssertEqual(try Data(contentsOf: config.url), bytes)
+        XCTAssertNil(config.midiPlayer())
+    }
+
+    /// CRLF lines: the key is found, replaced in place with its CRLF kept,
+    /// and not added a second time.
+    func testACRLFConfigIsEditedInPlace() throws {
+        try writeConfig(engineLines.map { $0.isEmpty ? $0 : $0 + "\r" })
+        XCTAssertEqual(config.midiPlayer(), "FluidSynth: Alpha.sf2")
+        try config.setMidiPlayer(EngineConfig.sonivox)
+        let text = try String(contentsOf: config.url, encoding: .utf8)
+        XCTAssertEqual(text, [engineLines[0] + "\r", "midi_player_string \"SONiVOX EAS Wavetable\"\r",
+                              engineLines[2] + "\r", ""].joined(separator: "\n"))
+    }
+
+    /// With the key twice, the engine applies the last; so is it read here,
+    /// and a write leaves no line saying otherwise.
+    func testADuplicatedKeyIsReadLikeTheEngineAndRewrittenEverywhere() throws {
+        try writeConfig(["midi_player_string \"FluidSynth: Alpha.sf2\"", "fl_reverb 0",
+                         "midi_player_string \"FluidSynth: Beta.sf3\"", ""])
+        XCTAssertEqual(config.chosenSoundFont(), "Beta.sf3")
+        try config.setMidiPlayer(EngineConfig.sonivox)
+        let text = try String(contentsOf: config.url, encoding: .utf8)
+        XCTAssertEqual(text, ["midi_player_string \"SONiVOX EAS Wavetable\"", "fl_reverb 0",
+                              "midi_player_string \"SONiVOX EAS Wavetable\"", ""].joined(separator: "\n"))
+    }
+
+    /// An existing config without the key gets it before its final newline.
+    func testAMissingKeyIsAddedBeforeTheFinalNewline() throws {
+        try writeConfig(["net_player_name \"player\"", ""])
+        try config.setMidiPlayer(EngineConfig.sonivox)
+        XCTAssertEqual(try String(contentsOf: config.url, encoding: .utf8),
+                       "net_player_name \"player\"\nmidi_player_string \"SONiVOX EAS Wavetable\"\n")
     }
 }
