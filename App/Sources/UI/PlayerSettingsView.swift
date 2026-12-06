@@ -90,7 +90,11 @@ struct PlayerSettingsView: View {
                             Text(FilesView.wrappingFilename(musicTitle))
                                 .accessibilityLabel(musicTitle)
                         } label: {
+                            // Set again here: LabeledContent restyles its
+                            // label, and the icon must go at the
+                            // accessibility sizes as every other row's does.
                             Label("Music", systemImage: "music.note")
+                                .labelStyle(WaddleRowLabelStyle())
                         }
                     }
                     .accessibilityIdentifier("musicButton")
