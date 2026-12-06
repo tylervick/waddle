@@ -1018,8 +1018,9 @@ final class ImportServiceTests: XCTestCase {
     }
 
     func testTheAcceptedExtensionsAreDefinedOnceAndShared() {
-        XCTAssertEqual(ImportFileType.acceptedExtensions, ["wad", "deh", "bex", "zip"])
-        XCTAssertEqual(ImportFileType.zipMemberExtensions, ["wad", "deh", "bex"])
+        // .sf2 and .sf3 since #609: SoundFonts, taken alone or out of a zip.
+        XCTAssertEqual(ImportFileType.acceptedExtensions, ["wad", "deh", "bex", "zip", "sf2", "sf3"])
+        XCTAssertEqual(ImportFileType.zipMemberExtensions, ["wad", "deh", "bex", "sf2", "sf3"])
         XCTAssertEqual(WADImport.contentTypes.count, ImportFileType.acceptedExtensions.count,
                        "the picker offers every accepted type")
         XCTAssertTrue(WADImport.contentTypes.contains(.zip))

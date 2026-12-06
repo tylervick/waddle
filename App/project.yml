@@ -144,6 +144,11 @@ targets:
           - CFBundleTypeName: Zip Archive
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.zip-archive]
+          # SoundFonts for the FluidSynth music device (#609). Alternate:
+          # other apps own SoundFonts more than Waddle does.
+          - CFBundleTypeName: SoundFont
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.tylervick.waddle.soundfont]
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: com.tylervick.waddle.wad
             UTTypeDescription: Doom WAD
@@ -155,6 +160,11 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [deh, bex]
+          - UTTypeIdentifier: com.tylervick.waddle.soundfont
+            UTTypeDescription: SoundFont
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [sf2, sf3]
     preBuildScripts:
       - name: Generate Build Info
         # Regenerates App/Sources/Generated/BuildInfo.generated.swift with

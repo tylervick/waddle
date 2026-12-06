@@ -120,7 +120,9 @@ enum ZipExtractor {
             }
             if refusingPK3Layout, isPK3Marker(entry.path) { looksLikePK3 = true }
             guard entry.type == .file, isGameFile(entry.path) else { continue }
-            gameEntryCount += 1
+            // SoundFonts (#609) are extracted like game files but are not
+            // what the game-file cap counts: one zip often carries a few.
+            if !isSoundFont(entry.path) { gameEntryCount += 1 }
             // An oversize entry is skipped, not extracted, so it spends
             // nothing of the total.
             if entry.uncompressedSize <= UInt64(limits.entryBytes) {
@@ -192,6 +194,11 @@ enum ZipExtractor {
             try handle.write(contentsOf: chunk)
             written += count
         }
+    }
+
+    private static func isSoundFont(_ path: String) -> Bool {
+        let ext = ((path as NSString).lastPathComponent as NSString).pathExtension
+        return ImportFileType(extension: ext) == .soundFont
     }
 
     private static func isGameFile(_ path: String) -> Bool {
