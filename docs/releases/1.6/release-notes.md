@@ -1,9 +1,9 @@
 # Waddle 1.6: release notes for the owner
 
-Written 2026-12-05 from `main` at `4feeec1`, and updated the same day for the owner's decisions:
+Written 2026-12-05 from `main` at `4feeec1`, updated the same day for the owner's decisions, and corrected after the pre-submission checks (run 1, 2026-12-05) for the candidate, **build 355 at `7edf14b`**. The decisions:
 
 - the App Store What's New is the fuller variant, now in `docs/app-store/listing/whats-new.txt` (the 1.5 text is in `docs/app-store/metadata.md` §15);
-- #619 (third-party notices) goes into 1.6 once it passes review;
+- #619 (third-party notices) goes into 1.6; it is merged and in build 355;
 - the App Privacy label stays "Data Not Collected" with link downloads, confirmed by the owner (`docs/app-store/submission-checklist.md` §4);
 - FluidSynth (#613, #620 and what is stacked on them) is held for the release after 1.6.
 
@@ -19,19 +19,26 @@ The test plan is `test-plan.md` beside this file. "Review reports" below are the
 
 **Range.** `61c5b36..4feeec1`: 104 merged pull requests on the first-parent line (#393 to #616) and no direct commits. Every one was read from its description and linked issue; the ones that change the app were also checked against the diff. Builds 296 and 297 were 1.5 TestFlight builds that never went to the store, so their changes (#395, #397, both CI/process only) are in this range too. Nothing is doubtful about the lower bound.
 
-**Candidate build: the build made by the last merge before submission.** Every merge that changes the binary ships a TestFlight build, and #619 is expected to be one of them, so the build submitted will be newer than any named here. **The test plan is to be run on that build.** For reference, at the time of writing that was build 353 (`e3594cc`, the #600 merge); the only commit after it, `4feeec1` (#616), changed one UI test file.
+**Merged since `4feeec1`.** Four more pull requests, so the release range is `61c5b36..7edf14b` (108 pull requests), and `main` is one CI-only commit past it:
 
-**Not in this release** (checked at the time of writing; re-check before submitting):
+| PR | Commit | What it is | In the binary? |
+|---|---|---|---|
+| #619 | `aedfbc7` | third-party notices: `Licenses/BUNDLED-COMPONENTS.txt` in the bundle, a row on the About screen, and a check (`Scripts/check-bundled-notices.sh`) | yes (build 354) |
+| #623 | `234d345` | these documents, the 1.6 What's New and checklist corrections | no |
+| #621 | `7edf14b` | the privacy manifest declares System boot time (35F9.1), closing #564; `Scripts/archive.sh` now checks the manifest against the archived binary | yes (**build 355**) |
+| #618 | `6a5421b` | CI only: a pull request runs the UI test classes it changes | no |
+
+**Candidate build: build 355, at `7edf14b`** (the merge of #621). It is VALID in App Store Connect and green in CI, both UI legs and the simulator upgrade rehearsal. The commit after it, `6a5421b` (#618), changes CI only and makes no build. **The test plan is to be run on build 355.** **Do not submit build 354** (`aedfbc7`, #619 before #621): it lacks the System boot time declaration. If anything that reaches the binary merges before submission, the build it makes becomes the candidate and the P0 tier is run again on it.
+
+**Not in this release** (checked 2026-12-05 after build 355; re-check before submitting):
 
 | PR | State | What it is |
 |---|---|---|
 | #565 | open, draft | removes Freedoom from the app bundle; this release only prepares for it |
 | #561 | open, draft (parked) | Waddle in Safari's share sheet |
 | #613, #620 | open, held | FluidSynth and SoundFonts; the owner holds them, and what is stacked on them, for the release after 1.6 |
-| #618 | open | CI only, no effect on the app |
-| #619 | open | third-party notices; **expected in 1.6** once it passes review, see the end of this file |
 
-**Count by group** (each pull request counted once, under the group of its main effect):
+**Count by group**, for the 104 pull requests in `61c5b36..4feeec1` (each counted once, under the group of its main effect; the four merged since are in the table above):
 
 | Group | PRs |
 |---|---|
@@ -176,7 +183,8 @@ All at the accessibility text sizes unless said otherwise; the default size look
 | #489 | SDL 3.4.18 → 3.4.20. The local iOS 27 orientation patch is dropped because 3.4.20 carries the fix. | Medium: a landscape window on iOS 27 sized as portrait was the bug that patch fixed; check landscape on an iOS 27 device. |
 | #413 | `MARKETING_VERSION` 1.6. | None. |
 | #544 | Build scripts retry transient download failures. | None. |
-| Licences | No licence text changes in this range at the time of writing. #619 adds them (below). | |
+| #619 | Third-party notices for code vendored inside SDL, OpenAL Soft, libsndfile and Woof (closes #614): `Licenses/BUNDLED-COMPONENTS.txt` (29 sections) and one About row, "Bundled third-party code and assets" (below). | Low. |
+| #621 | The privacy manifest declares `NSPrivacyAccessedAPICategorySystemBootTime` (35F9.1) for `systemUptime` and SDL's `mach_absolute_time` (closes #564). `Scripts/archive.sh` refuses an archive whose manifest and binary disagree; on build 355 it printed five `ok` lines. | Low. |
 
 The other 41 pull requests change only CI, tests, docs, the steward's process or App Store tooling, and do not reach the binary: #393 (1.5 What's New), #395, #397, #400, #402, #403, #404, #406, #407, #408, #412, #414, #417, #418, #419, #420, #421 (Duo layout sweep), #432, #433, #448, #455, #456, #471, #473, #474, #477, #490, #495, #498 (weekly Apple insights digest), #510, #512, #518, #542, #549, #560, #572, #583, #591, #600, #605, #616. #412, #417 and #418 produced the iPhone Duo screenshot sets, which matter for submission.
 
@@ -202,32 +210,31 @@ The other 41 pull requests change only CI, tests, docs, the steward's process or
 
 ## Known issues shipping in this release
 
-Open bug issues (and two unfiled findings) that affect the candidate (checked on build 353). "Likelihood" is how likely a player is to meet it.
+Open bug issues (and two unfiled findings) that affect the candidate, build 355 (checked on build 353 and corrected for 354 and 355). "Likelihood" is how likely a player is to meet it.
 
 | Issue | What happens | Likelihood |
 |---|---|---|
+| Observation (pre-submission rehearsal) | The one-time pass's notice names a hidden game it moved ("SIGIL, HIDDEN now use DOOM…"). The game stays hidden. Consistent with the pass's rules; a player may be puzzled to read a name they hid. | Low: needs a hidden map set on the app's Freedoom beside the player's IWAD. |
 | #603 | A save's state, thing type and colormap numbers are still read back unchecked, as its surfaces were before #601. A save made with a DeHackEd patch that adds states, loaded after removing that patch (or after a base change), can crash. Source reading only. | Low: needs a save, then removing a patch or changing the base and choosing Change Anyway past the warning. |
 | #597 | Woof's `array_delete` removes the wrong element for any index but the first (upstream fix `beceb3c6` not in the pin). Upstream's symptom: the wrong key bindings cleared. In 1.5 as well. | Low: clearing a key binding in the engine's Key Bindings menu. |
 | #598 | On an open Duo held tall, a panel closed by a tap on the dimmed shelf comes back at the next turn to wide; a close soon after a size change can be undone. #593 makes the first more likely. | Low to medium for Duo owners; cosmetic. |
 | #558 | An old resting page's waiting question outlives a change of resting game (half-open Duo) and can make a fold take down the wrong alert. Traced in code, not seen on screen. | Low. |
-| #564 | The privacy manifest does not declare the system boot time APIs the app uses (`systemUptime`, the engine's `mach_absolute_time`). Builds since 2026-09-20 have been accepted, so at most an ITMS-91053 email. | No player effect; a submission risk. |
-| #614 | Third-party code vendored inside SDL, OpenAL Soft, libsndfile and Woof ships without its notices. Fixed by #619, expected in 1.6. | No player effect; a licence-compliance gap. |
 | #243 | After an audio interruption (call, Siri) SDL restarts audio without asking whether it should. Never measured on a device. | Unknown; a phone call during play. |
 | #483 | On a Mac ("Designed for iPad") the shelf clips in narrow windows; keyboard and mouse play unverified; Vision Pro untested. The app is on sale there. | Low (Mac buyers). |
 | #51 | Touch dead zone and turn feel never tuned on a device. | Every touch player; not a defect as such. |
 | Unfiled (from the steward's Sigil investigation of 2026-11-29) | The app sets no audio session category of its own, so the ring/silent switch silences all game audio. Source reading, never measured on a device. Same as 1.5. | Medium: any player with the switch on silent hears nothing. |
 | Unfiled (found while writing this) | If a player deletes a copied `freedoom1.wad` or `freedoom2.wad` in the Files app while Waddle is running, that row's file is missing until the next launch, and by the code (`Shelf.freedoomIsMissing`) the Get Freedoom tile is due. **Run on my simulator (Release build of `4feeec1`, iOS 27.0):** after deleting `freedoom2.wad` and a background/foreground cycle, the shelf still showed both Freedoom tiles and no Get Freedoom tile; a cold relaunch copied the file back (same size, new mtime). Starting Phase 2 between the delete and the relaunch was not tried and should fail. | Low: needs a deliberate delete in the Files app. |
 
-Not affecting this build: #567, #568 and #569 exist only with #565 merged; #415, #386, #517 and #617 are CI or test flakes.
+Fixed in build 355 and no longer shipping: #564 (System boot time undeclared, fixed by #621) and #614 (vendored notices missing, fixed by #619). Not affecting this build: #567, #568 and #569 exist only with #565 merged; #415, #386, #517 and #617 are CI or test flakes.
 
 ---
 
-## Expected: #619, third-party notices
+## Included: #619, third-party notices
 
-The owner decided on 2026-12-05 that #619 goes into 1.6 once it passes review. It was open when this was written. When merged it brings:
+The owner decided on 2026-12-05 that #619 goes into 1.6. It merged as `aedfbc7` (build 354) and is in build 355. It brings:
 
 - a new bundled file `App/Resources/Licenses/BUNDLED-COMPONENTS.txt` (29 sections) and one new row on the About screen, "Bundled third-party code and assets", under "Third-party notices";
 - `NOTICES.md` and `README.md` lines, a check script and its suite, and CI steps that build the dependencies cold when the notices change;
 - no change to what the app does. Its first review found gaps (Woof's CC BY artwork, an OpenAL Soft BSD block, and more) and the author says they are fixed; there is an owner question in it about `M_strcasestr`'s CC BY-SA 3.0 origin.
 
-Risk: low for players. It makes a new build, which becomes the candidate the test plan is run on, and the About screen screenshot sets do not show this row (they show the shelf, the game page, Control Feel and play).
+Risk: low for players. The pre-submission checks found `Licenses/BUNDLED-COMPONENTS.txt` in the Release bundle, and the cold check passed on the release commit (1,985 shipped files, 29 notice sections). The archive job does not run that check on its own build; CI's cold leg and `cold-build.yml` do. The store screenshot sets do not show this row (they show the shelf, the game page, Control Feel and play).

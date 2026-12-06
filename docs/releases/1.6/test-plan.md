@@ -1,6 +1,6 @@
 # Waddle 1.6: test plan
 
-For the owner, on real devices with a TestFlight build, and for agents, for the parts marked as theirs. Written 2026-12-05 against `main` at `4feeec1`. **Run this plan on the build made by the last merge before submission.** #619 (third-party notices) is expected in 1.6, so that build is newer than build 353 (`e3594cc`), which was the candidate when this was written. If anything merges after a tier has passed, re-run the P0 tier on the new build.
+For the owner, on real devices with a TestFlight build, and for agents, for the parts marked as theirs. Written 2026-12-05 against `main` at `4feeec1`. **Run this plan on build 355, at `7edf14b`** (the merge of #621), the candidate after the pre-submission checks of 2026-12-05. **Do not submit build 354**: it lacks the System boot time declaration. Wherever a step says "the candidate build", it means 355. If anything that reaches the binary merges before submission, its build becomes the candidate: re-run the P0 tier on it.
 
 What the release contains, and what each pull request risks, is in `release-notes.md` beside this file. This plan refers to pull requests by number; "not verified" items from the steward's review reports (its working files for each pull request, not in the repo) are what most cases below are built from.
 
@@ -203,9 +203,9 @@ Columns: **ID · protects · device · steps · expected · automated?** Priorit
 
 Do not repeat these by hand except where a case above says the device matters.
 
-**Unit tests** (`WaddleTests`, 94 files): **1,247 tests, 0 failures** on `4feeec1`, run on every push and pull request on three simulators: iPhone, iPad and iPhone Duo (`ci.yml`, jobs "Unit tests (iPhone/iPad/iPhone Duo)"). These cover the copy step, the pass, pairing, import, zip caps, link download (stubbed), drop handling, notices, the scheme settle, control hints, usage, feedback routes, layout arithmetic at every text size.
+**Unit tests** (`WaddleTests`, 94 files): **1,247 tests, 0 failures** on `4feeec1` and again on the release commit `7edf14b` (CI run 47582421515), run on every push and pull request on three simulators: iPhone, iPad and iPhone Duo (`ci.yml`, jobs "Unit tests (iPhone/iPad/iPhone Duo)"). These cover the copy step, the pass, pairing, import, zip caps, link download (stubbed), drop handling, notices, the scheme settle, control hints, usage, feedback routes, layout arithmetic at every text size.
 
-**UI tests** (`WaddleUITests`): on a push to `main`, a full iPhone leg and a full iPad leg, each in two shards sharing one build (`ui-tests.yml`, #600). On `4feeec1` (run 47534476029), all green:
+**UI tests** (`WaddleUITests`): on a push to `main`, a full iPhone leg and a full iPad leg, each in two shards sharing one build (`ui-tests.yml`, #600). On `4feeec1` (run 47534476029), all green, and with the same counts on the release commit `7edf14b` (run 47582421482):
 
 | Leg | Executed | Skipped | Failures |
 |---|---|---|---|
@@ -228,8 +228,8 @@ What is skipped, everywhere: `DuoLayoutSweepTests` (14, run only from `Scripts/d
 
 All with `DEVELOPER_DIR=/Applications/Xcode-27.1.0.app/Contents/Developer`, on the agent's own uniquely named simulator, `uptime` checked first. None of these uploads anything. **Do not run `Scripts/archive.sh` for real, `Scripts/upload.sh`, the TestFlight workflow, or any workflow with `apply=true`.**
 
-1. **Cold bootstrap.** In a fresh worktree of the release commit: `DEVELOPER_DIR=… mise run bootstrap`. Or dispatch the weekly cold build: `gh workflow run cold-build.yml --ref main`. Pass: exit 0. (Run for this document at `4feeec1`: 168 s, exit 0.)
-2. **Release build, unsigned.** `xcodebuild -project App/Waddle.xcodeproj -scheme Waddle -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/rel CODE_SIGNING_ALLOWED=NO build`. Then on the product: `plutil -p Waddle.app/PrivacyInfo.xcprivacy` (expect UserDefaults CA92.1, FileTimestamp C617.1, DiskSpace E174.1; SystemBootTime only if #564 is fixed); `strings Waddle.app/Waddle | grep -c -E 'Engine exited|softKeyboardActive|stickEngaged|turnEngaged'` (expect 0); `ls Waddle.app/GameData` (both Freedoom WADs still present). (A simulator Release build at `4feeec1` succeeded for this document; the `.app` was 72 MB.)
+1. **Cold bootstrap.** In a fresh worktree of the release commit: `DEVELOPER_DIR=… mise run bootstrap`. Or dispatch the weekly cold build: `gh workflow run cold-build.yml --ref main`. Pass: exit 0. (Run 1 at `7edf14b`: 151 s, exit 0.)
+2. **Release build, unsigned.** `xcodebuild -project App/Waddle.xcodeproj -scheme Waddle -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/rel CODE_SIGNING_ALLOWED=NO build`. Then on the product: `plutil -p Waddle.app/PrivacyInfo.xcprivacy` (expect four categories: UserDefaults CA92.1, FileTimestamp C617.1, DiskSpace E174.1, SystemBootTime 35F9.1; `Scripts/check-required-reason-apis.sh Waddle.app` prints five `ok` lines); `strings Waddle.app/Waddle | grep -c -E 'Engine exited|softKeyboardActive|stickEngaged|turnEngaged'` (expect 0); `ls Waddle.app/GameData` (both Freedoom WADs still present); `ls Waddle.app/Licenses/BUNDLED-COMPONENTS.txt` (#619). Run 1 at `7edf14b`: all as expected, `.app` 74 MB. Also run `Scripts/check-bundled-notices.sh --require-build` on a cold tree; the archive job does not run it.
 3. **Archive dry run.** `ARCHIVE_PRINT_ONLY=1 Scripts/archive.sh` prints the archive and export command lines without running them; check the version and signing settings in them. The owner's signed preflight is `gh workflow run testflight.yml --ref main -f validate_only=true` (signs and validates against App Store Connect, consumes no build number): owner only.
 4. **Engine freshness and repo guards.** `Scripts/check-engine-fresh.sh`, `Scripts/check-substrate.sh`, `Scripts/check-name-consistency.sh`, `Scripts/check-suites-registered.sh`, `Scripts/check-ui-test-shards.sh`, `Scripts/check-icons-fresh.sh`.
 5. **Listing and screenshot checks in the repo.** `Scripts/test-update-store-listing.sh`, `Scripts/test-upload-screenshots.sh`, `Scripts/test-whats-to-test.sh`; `wc -m docs/app-store/listing/whats-new.txt` (under 4,000); `Scripts/whats-to-test.sh --print`. Then the dry runs, which read App Store Connect and change nothing: `gh workflow run app-store-listing.yml --ref main -f build=<N>` and `gh workflow run app-store-screenshots.yml --ref main` (and `-f device=duo`). Agent may run these only with the owner's go-ahead, since they use the store's API key.
@@ -239,15 +239,16 @@ All with `DEVELOPER_DIR=/Applications/Xcode-27.1.0.app/Contents/Developer`, on t
 9. **Size against 1.5.** From App Store Connect (key in the environment):
    ```sh
    JWT=$(Scripts/asc-jwt.sh)
-   for N in 295 <candidate>; do
-     B=$(curl -s -H "Authorization: Bearer $JWT" "https://api.appstoreconnect.apple.com/v1/builds?filter[app]=6792905089&filter[version]=$N" | jq -r '.data[0].id')
-     for BB in $(curl -s -H "Authorization: Bearer $JWT" "https://api.appstoreconnect.apple.com/v1/builds/$B/buildBundles" | jq -r '.data[].id'); do
-       curl -s -H "Authorization: Bearer $JWT" "https://api.appstoreconnect.apple.com/v1/buildBundles/$BB/buildBundleFileSizes?limit=200" \
-         | jq -r --arg n "$N" '.data[].attributes | select(.deviceModel=="Universal") | "\($n) \(.osVersion) download=\(.downloadBytes) install=\(.installBytes)"'
+   API=https://api.appstoreconnect.apple.com
+   for N in 295 355; do
+     for BB in $(curl -s -g -H "Authorization: Bearer $JWT" "$API/v1/builds?filter[app]=6792905089&filter[version]=$N&include=buildBundles" \
+                 | jq -r '.included[]? | select(.type=="buildBundles") | .id'); do
+       curl -s -H "Authorization: Bearer $JWT" "$API/v1/buildBundles/$BB/buildBundleFileSizes?limit=200" \
+         | jq -r --arg n "$N" '.data[].attributes | select(.deviceModel=="Universal") | "\($n) download=\(.downloadBytes) install=\(.installBytes)"'
      done
    done
    ```
-   (Endpoint shape from Apple's API reference, not run here.) Expect the binary within a few MB of 1.5's; the real growth is the 57.6 MB copy in Documents after first launch, which this does not show.
+   `GET /v1/builds/{id}/buildBundles` is refused with 403 ("The relationship 'buildBundles' has no allowed operations defined"); the bundles come only through `include=buildBundles` on the builds query. The Universal row's `osVersion` is the string "Universal", not an iOS version. Run 1 measured 295 at 35,272,992 B download / 72,617,984 B install and 355 at 36,156,695 B / 73,672,704 B: +0.88 MB to download, +1.05 MB installed. The real growth is the 57.6 MB copy in Documents after first launch, which this does not show.
 
 ---
 
@@ -255,20 +256,21 @@ All with `DEVELOPER_DIR=/Applications/Xcode-27.1.0.app/Contents/Developer`, on t
 
 | Item | State on `main` | To do |
 |---|---|---|
-| Version | `MARKETING_VERSION` 1.6 (#413) | none |
-| Build number | derived from the newest `build-*` tag | select the tested build, the one made by the last merge before submission, in the listing run |
-| What's New | the fuller variant, chosen by the owner, in `listing/whats-new.txt` (1,773 characters after the uploader's trailing-newline strip); 1.5's text in `metadata.md` §15 | none; the listing workflow writes it when dispatched with `apply` |
+| Version | `MARKETING_VERSION` 1.6 (#413). **Version 1.6 does not exist in App Store Connect yet** (run 1), so the listing and screenshot dry runs stop before diffing | **owner:** create it with `app-store-listing.yml` (`apply` and `create`), then re-run the dry runs |
+| Build number | derived from the newest `build-*` tag; the candidate is **355** (`7edf14b`, VALID) | select build 355 in the listing run (`-f build=355`); never 354 |
+| What's New | the fuller variant, chosen by the owner, in `listing/whats-new.txt` (1,773 characters after the uploader's trailing-newline strip; run 1's count of 1,774 included the newline); 1.5's text in `metadata.md` §15 | none; the listing workflow writes it when dispatched with `apply` |
 | Description, promotional text, keywords | unchanged; description says "Import WAD files you own from the Files app, iCloud Drive, or the share sheet" | optional: mention links and drops. Note: the share sheet line holds for files, not for links from Safari (#551) |
 | Screenshots | iPhone and iPad sets from 2026-10-01; no screen they show changed in a way that misstates it. In-game shots were taken on Classic before control hints; a recapture now would show Modern with hints (#537's note) | none required. **iPhone Duo set** (#409, required from April 2027) has never been uploaded: optional for 1.6, and its `apply` run is still an experiment (checklist §3) |
 | App Review notes | `listing/review-notes.txt` already describes the link download, drops and the Get Freedoom tile, and still says both Freedoom games are bundled (true) | none. The checklist's §5 summary now says the app makes a network request only for a download the player asks for |
-| Privacy manifest | DiskSpace E174.1 added (#563). SystemBootTime not declared (#564) | decide #564 before submitting; watch the upload email for ITMS-91053 either way |
+| Privacy manifest | DiskSpace E174.1 (#563) and SystemBootTime 35F9.1 (#621, closing #564) declared; `Scripts/archive.sh` checks the manifest against the archived binary, and passed on build 355 | none |
 | App Privacy (nutrition label) | "Data Not Collected", **confirmed by the owner on 2026-12-05** for 1.6: link downloads (#500, #515) and Report a bug / Send feedback collect nothing (checklist §4) | none; the questionnaire stays as published |
 | Age rating | 13+ per §8 | no change: still no web view or browser, so "Unrestricted Web Access" stays No |
 | Export compliance | `ITSAppUsesNonExemptEncryption = NO`; the link download is OS HTTPS | none |
 | Content rights | `USES_THIRD_PARTY_CONTENT` | none |
-| GPL posture | source on `main` | the release commit pushed; #619 merged (expected in 1.6) |
+| GPL posture | source on `main`; #619's notices in the bundle | the release commit (`7edf14b`) is on `main` |
 | Signing | certificate and profile valid to 2027-05-02 | none |
 | Mac / Vision Pro | on sale by default (#483) | owner's call, unchanged |
+| TestFlight What to Test on build 355 | attached automatically; it reads "No tests pinned the old behaviour, so none were changed." as a tester bullet (a pull request body fragment) | **owner:** set 355's notes by hand before promoting it to external testers; App Store users never see them |
 
 ---
 
