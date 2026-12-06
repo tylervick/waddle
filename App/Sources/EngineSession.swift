@@ -36,7 +36,7 @@ enum EngineSession {
     #if DEBUG
     /// Test-only: makes the SoundFont folder hold exactly the files in
     /// `source` (WADDLE_TEST_SOUNDFONT_DIR, issue #608).
-    private static func mirrorTestSoundFonts(from source: URL) {
+    static func mirrorTestSoundFonts(from source: URL) {
         let fm = FileManager.default
         let folder = SoundFontFolder.url
         try? fm.removeItem(at: folder)

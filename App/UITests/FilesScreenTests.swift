@@ -92,4 +92,115 @@ final class FilesScreenTests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
     }
+
+    // MARK: SoundFonts (#610)
+
+    /// Launches with two SoundFonts the test writes (`SoundFontFixture`) and
+    /// `device` saved as the engine's MIDI device, and opens Files.
+    @MainActor
+    private func launchWithSoundFonts(_ names: [String], saving device: String) throws -> XCUIApplication {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("files-soundfonts-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        for name in names { try SoundFontFixture.write(to: dir.appendingPathComponent(name)) }
+        if device != "SONiVOX EAS Wavetable" {
+            // woof.cfg outlives the class: leave SONiVOX saved, or a later
+            // class's game would play a missing SoundFont and post a notice.
+            addTeardownBlock {
+                let cleanup = XCUIApplication()
+                cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+                cleanup.launchEnvironment["WADDLE_TEST_SAVED_MIDI_PLAYER"] = "SONiVOX EAS Wavetable"
+                cleanup.launch()
+                cleanup.terminate()
+            }
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+        app.launchEnvironment["WADDLE_TEST_SOUNDFONT_DIR"] = dir.path
+        app.launchEnvironment["WADDLE_TEST_SAVED_MIDI_PLAYER"] = device
+        app.launch()
+        XCTAssertTrue(app.buttons["importButton"].waitForExistence(timeout: 10), "Add missing from the shelf")
+        openFiles(app)
+        return app
+    }
+
+    @MainActor
+    private func soundFontRow(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "fileRow-\(name)").firstMatch
+    }
+
+    @MainActor
+    private func swipeToDelete(_ app: XCUIApplication, _ name: String) {
+        let row = soundFontRow(app, name)
+        scrollTo(row, in: app)
+        let cell = app.cells.containing(.staticText, identifier: "fileRow-\(name)").firstMatch
+        let target = cell.waitForExistence(timeout: 5) ? cell : row
+        target.swipeLeft()
+        let delete = app.buttons["Delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "swiping \(name) revealed no Delete action")
+        delete.tap()
+    }
+
+    /// The group lists each SoundFont with its size, and says they are not
+    /// in device backups.
+    @MainActor
+    func testSoundFontsAreListedWithTheirSizes() throws {
+        let app = try launchWithSoundFonts(["Alpha.sf2", "Beta.sf3"], saving: "SONiVOX EAS Wavetable")
+        let alpha = soundFontRow(app, "Alpha.sf2")
+        scrollTo(alpha, in: app)
+        XCTAssertTrue(alpha.waitForExistence(timeout: 5), "no SoundFont row")
+        XCTAssertTrue(app.staticTexts["SoundFonts"].exists, "no SoundFonts header")
+        XCTAssertNotNil(alpha.label.range(of: #"\d+(\.\d+)? (bytes|[kKMG]B)"#, options: .regularExpression),
+                        "the row has no size; label = '\(alpha.label)'")
+        XCTAssertFalse(alpha.label.contains("Plays the music"), "label = '\(alpha.label)'")
+        XCTAssertTrue(soundFontRow(app, "Beta.sf3").exists)
+        let footer = app.descendants(matching: .any).matching(identifier: "soundFontsFooter").firstMatch
+        scrollTo(footer, in: app)
+        XCTAssertEqual(footer.label, "SoundFonts are not included in device backups.")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "files-soundfonts-group"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// A SoundFont that does not play the music goes at once, as a WAD does.
+    @MainActor
+    func testDeletingASoundFontThatIsNotChosenAsksNothing() throws {
+        let app = try launchWithSoundFonts(["Alpha.sf2", "Beta.sf3"], saving: "FluidSynth: Alpha.sf2")
+        swipeToDelete(app, "Beta.sf3")
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "deleting Beta asked something")
+        XCTAssertTrue(soundFontRow(app, "Beta.sf3").waitForNonExistence(timeout: 5), "Beta.sf3 is still listed")
+        XCTAssertTrue(soundFontRow(app, "Alpha.sf2").exists)
+    }
+
+    /// The SoundFont that plays the music says so, asks first, and after the
+    /// delete is gone from the list (the config side is in
+    /// `SoundFontFilesTests`).
+    @MainActor
+    func testDeletingTheChosenSoundFontSaysMusicReturnsToSONiVOX() throws {
+        let app = try launchWithSoundFonts(["Alpha.sf2"], saving: "FluidSynth: Alpha.sf2")
+        let alpha = soundFontRow(app, "Alpha.sf2")
+        scrollTo(alpha, in: app)
+        XCTAssertTrue(alpha.label.contains("Plays the music"), "label = '\(alpha.label)'")
+        swipeToDelete(app, "Alpha.sf2")
+        let alert = app.alerts["Delete the SoundFont that plays the music?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "no confirmation before deleting the chosen SoundFont")
+        XCTAssertTrue(alert.staticTexts["Music uses this SoundFont. After deleting it, music plays with SONiVOX."].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "files-delete-chosen-soundfont"
+        shot.lifetime = .keepAlways
+        add(shot)
+        alert.buttons["Delete"].tap()
+        XCTAssertTrue(alpha.waitForNonExistence(timeout: 5), "the chosen SoundFont is still listed")
+        XCTAssertFalse(app.staticTexts["SoundFonts"].exists, "an empty SoundFonts header stayed")
+    }
+
+    /// No SoundFonts, no group.
+    @MainActor
+    func testThereIsNoSoundFontGroupWithoutSoundFonts() throws {
+        let app = try launchWithSoundFonts([], saving: "SONiVOX EAS Wavetable")
+        XCTAssertTrue(app.staticTexts["Base games"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["SoundFonts"].exists, "a SoundFonts header with nothing under it")
+    }
 }
