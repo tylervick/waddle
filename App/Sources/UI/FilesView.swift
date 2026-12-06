@@ -9,6 +9,12 @@ struct FilesView: View {
     @Environment(\.openURL) private var openURL
     @State private var groups: [FileGroup] = []
     @State private var usedBy: [UUID: [Game]] = [:]
+    /// The player's SoundFonts (#610): not library rows, so not in `groups`.
+    var soundFontStore = SoundFontStore()
+    var engineConfig = EngineConfig()
+    @State private var soundFonts: [SoundFontStore.Entry] = []
+    /// The SoundFont the engine's saved MIDI device names, if any.
+    @State private var chosenSoundFont: String?
     /// Where the "File in use" alert is kept when Settings is the shelf's
     /// panel (`PanelPresentation.swift`); nil keeps it here.
     var presentation: SettingsPresentation?
@@ -104,6 +110,37 @@ struct FilesView: View {
         return (lines + [closing]).joined(separator: "\n")
     }
 
+    // MARK: SoundFonts (#610)
+
+    static let soundFontsTitle = "SoundFonts"
+    static let soundFontsFooter = "SoundFonts are not included in device backups."
+    static let deleteChosenTitle = "Delete the SoundFont that plays the music?"
+    static let deleteChosenMessage = "Music uses this SoundFont. After deleting it, music plays with SONiVOX."
+    /// The row's status for the SoundFont the engine plays.
+    static let chosenStatus = "Plays the music"
+
+    /// Whether deleting `names` takes away the SoundFont the music plays,
+    /// which is asked about first.
+    static func deletesChosenSoundFont(_ names: [String], chosen: String?) -> Bool {
+        guard let chosen else { return false }
+        return names.contains(chosen)
+    }
+
+    /// Deletes `names` from the SoundFont folder. When one is the SoundFont
+    /// the engine's saved device names, the device becomes SONiVOX, so the
+    /// next session plays it without #608's notice about a missing
+    /// SoundFont: the player chose this. Static and service-taking so it is
+    /// tested without a view.
+    static func deletingSoundFonts(_ names: [String], store: SoundFontStore, config: EngineConfig) {
+        let chosen = config.chosenSoundFont()
+        for name in names {
+            try? store.delete(filename: name)
+        }
+        if deletesChosenSoundFont(names, chosen: chosen) {
+            try? config.setMidiPlayer(EngineConfig.sonivox)
+        }
+    }
+
     var body: some View {
         List {
             ForEach(groups) { group in
@@ -118,6 +155,24 @@ struct FilesView: View {
                     WaddleSectionHeader(group.title)
                 }
             }
+            // Absent with none imported, as every other role's group is.
+            if !soundFonts.isEmpty {
+                Section {
+                    ForEach(soundFonts) { entry in
+                        soundFontRow(entry)
+                    }
+                    .onDelete { offsets in
+                        deleteSoundFonts(offsets.map { soundFonts[$0].filename })
+                    }
+                } header: {
+                    WaddleSectionHeader(Self.soundFontsTitle)
+                } footer: {
+                    Text(Self.soundFontsFooter)
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(Color.appSecondaryText)
+                        .accessibilityIdentifier("soundFontsFooter")
+                }
+            }
         }
         .waddleScrollSurface()
         .accessibilityIdentifier("filesScreen")
@@ -129,6 +184,20 @@ struct FilesView: View {
             Button("OK") { shown.filesDeleteBlocked = [] }
         } message: {
             Text(Self.blockedMessage(for: deleteBlocked))
+        }
+        .alert(Self.deleteChosenTitle, isPresented: host.presented(
+            { !shown.filesSoundFontsPendingDelete.isEmpty },
+            dismiss: { shown.filesSoundFontsPendingDelete = [] }
+        )) {
+            Button("Delete", role: .destructive) {
+                let names = shown.filesSoundFontsPendingDelete
+                shown.filesSoundFontsPendingDelete = []
+                Self.deletingSoundFonts(names, store: soundFontStore, config: engineConfig)
+                refresh()
+            }
+            Button("Cancel", role: .cancel) { shown.filesSoundFontsPendingDelete = [] }
+        } message: {
+            Text(Self.deleteChosenMessage)
         }
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange)) { _ in refresh() }
@@ -175,6 +244,36 @@ struct FilesView: View {
         }
     }
 
+    private func soundFontRow(_ entry: SoundFontStore.Entry) -> some View {
+        let chosen = entry.filename == chosenSoundFont
+        let size = Text(entry.size, format: .byteCount(style: .file))
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs / 2) {
+            Text(Self.wrappingFilename(entry.filename))
+                .accessibilityLabel(entry.filename)
+            (chosen ? Text("\(size)\(Self.metadataSeparator)\(Self.chosenStatus)") : size)
+                .font(Theme.Typography.caption)
+                .foregroundStyle(Color.appSecondaryText)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("fileRow-\(entry.filename)")
+        .contextMenu {
+            Button(role: .destructive) { deleteSoundFonts([entry.filename]) } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+    }
+
+    /// Deletes at once, as a WAD is, unless the batch takes the SoundFont the
+    /// music plays: that is asked about first.
+    private func deleteSoundFonts(_ names: [String]) {
+        if Self.deletesChosenSoundFont(names, chosen: engineConfig.chosenSoundFont()) {
+            shown.filesSoundFontsPendingDelete = names
+            return
+        }
+        Self.deletingSoundFonts(names, store: soundFontStore, config: engineConfig)
+        refresh()
+    }
+
     private func metadataLine(size: Int64?, status: LibraryFileStatus) -> Text {
         let state = Text(statusLabel(status))
             .foregroundStyle(status == .missing ? Color.appDanger : Color.appSecondaryText)
@@ -208,5 +307,7 @@ struct FilesView: View {
             }
         }
         usedBy = map
+        soundFonts = soundFontStore.entries()
+        chosenSoundFont = engineConfig.chosenSoundFont()
     }
 }

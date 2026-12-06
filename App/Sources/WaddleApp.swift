@@ -83,6 +83,19 @@ struct WaddleApp: App {
             // launch: a restore or a move to a new device can drop it (#609).
             try? SoundFontStore().prepare()
 
+            #if DEBUG
+            // Test-only (#610): the Files screen's SoundFonts at launch, from
+            // a folder in the UI-test runner (the same seam EngineSession
+            // applies before each session), and the engine's saved device.
+            let env = ProcessInfo.processInfo.environment
+            if let source = env["WADDLE_TEST_SOUNDFONT_DIR"] {
+                EngineSession.mirrorTestSoundFonts(from: URL(fileURLWithPath: source))
+            }
+            if let device = env["WADDLE_TEST_SAVED_MIDI_PLAYER"] {
+                try? EngineConfig().setMidiPlayer(device)
+            }
+            #endif
+
             let library = LibraryService(context: context, store: store)
             // Test-only seam (issue #552): WADDLE_TEST_NO_BUNDLED_FREEDOOM=1
             // points the seeder at an empty folder, so this launch is a build
