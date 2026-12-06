@@ -52,27 +52,51 @@ busiest processes when it happens again.
 
 ## What is retried, and what is not
 
-`Scripts/ui-test-infra-retry.sh` reads the result bundle of a failed test
-step. It allows one retry of the failed tests only when every failure message
-in the bundle is one of four XCTest messages, anchored at XCTest's own words:
-a launch timeout (386), a launched app with no process ID (396), a terminate
-that failed (main at aedfbc7, run 47576578430), a background assertion that
-timed out. An assertion anywhere in the run, a crash, a failure outside a
-test, or more than three tests, and there is no retry. Its suite is
-`Scripts/test-ui-test-infra-retry.sh`; against the real bundles it selects
-aedfbc7's `SetupScreenOverlapTests` test and refuses the #627 assertion.
+`Scripts/ui-test-infra-retry.sh select` reads the result bundle of a failed
+test step. It allows one retry of the failed tests only when every failure
+message in the bundle is one of two XCTest messages, anchored at XCTest's own
+words: a terminate that failed (main at aedfbc7, run 47576578430), or a
+background assertion that timed out. An assertion anywhere in the run, a
+crash, a failure outside a test, or more than three tests, and there is no
+retry. Its suite is `Scripts/test-ui-test-infra-retry.sh`; against the real
+bundles it selects aedfbc7's `SetupScreenOverlapTests` test and refuses the
+#627 assertion.
 
-"Timed out while evaluating UI query" is deliberately not on the list: a
-hung main thread in the app produces it too. Xcode's
-`-retry-tests-on-failure` is not used because it cannot be scoped: it retries
-assertion failures as well, and a test that passes on its second try
+Deliberately not on the list:
+
+- "Timed out while evaluating UI query": a hung main thread in the app
+  produces it too.
+- A launch that times out (issue 386) or leaves no process ID (issue 396).
+  An app that crashes or hangs while launching some of the time could
+  produce either, and issue 386's Definition of done forbids a retry that
+  would hide a launch failing for a real reason. Neither happened on a push,
+  nightly or dispatch run in the window above, so leaving them out costs
+  nothing measured; they stay red, and issue 386 stays the place to work
+  them. (The first version of pull request 629 retried both; its review
+  caught the conflict.)
+
+Xcode's `-retry-tests-on-failure` is not used because it cannot be scoped: it
+retries assertion failures as well, and a test that passes on its second try
 reports as passed.
 
-A retried run is not a clean one, and says so: the job summary gets a
-"UI test retried after an infrastructure failure: not a clean run" section,
-each test a warning annotation with that title, and the log a
-`WADDLE_UI_TEST_INFRA_RETRY test=... retry=passed|failed signature=...`
-line. To count them over recent runs:
+A retried run is not a clean one, and says so, in two steps:
+
+- `announce`, BEFORE the retry runs: a warning annotation titled "UI test
+  retried after an infrastructure failure" per test, a
+  `WADDLE_UI_TEST_INFRA_RETRY test=... retry=started` log line, and the job
+  summary's "not a clean run" section. Written first because the retry runs
+  inside the same step timeout as the first attempt; a retry that is killed
+  still leaves the record, and the retry bundle is uploaded if any of it was
+  written.
+- `report`, after it: each test's OWN outcome from the retry bundle,
+  `retry=passed|skipped|failed|missing`. Green only when xcodebuild exited 0
+  and every test passed or skipped. A skip is labelled a skip, never a pass,
+  and #618's "List the selected tests the phone skipped" reads the retry
+  bundle too, so a selected test that was retried on the phone and then skipped
+  there still goes to the iPad. A test with no
+  result in the retry bundle is `missing`, and red.
+
+To count retries over recent runs:
 
 ```bash
 for r in $(gh run list --workflow ui-tests.yml --limit 50 --json databaseId --jq '.[].databaseId'); do
@@ -94,3 +118,16 @@ done
   was canceled by"), a superseded pull-request run ("Canceling since a
   higher priority waiting request"), and issue 415's runner-side cancel
   (that line alone). Read the annotations before counting.
+
+## Scripts that only CI runs do not make a TestFlight build due
+
+`Scripts/release-due.sh` counts every path under `Scripts/` as a build input
+unless `NON_BINARY_PATHS` names it out. The UI-test workflow's helpers
+(`prepare-ui-test-simulator.sh`, `ui-test-infra-retry.sh`,
+`ui-test-launch-report.sh`, `ui-test-selection.sh`, `ui-test-shards.sh`) are
+called only by `ui-tests.yml` and read by neither `archive.sh` nor
+`App/project.yml`. Before they were named out, merging #618 and this pull
+request each made a build due with the app unchanged. They are named one by
+one, not by a `ui-test-*` pattern, so a new script still ships until someone
+classifies it; cases 13 and 15 of `Scripts/test-release-due.sh` pin both
+halves.

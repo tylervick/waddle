@@ -14,13 +14,16 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 pass() { echo "ok - $1"; }
 
 JQ="$(command -v jq)" || fail "jq is needed to run this suite"
-mkdir -p "$TMP/bin" "$TMP/bundle.xcresult"
+mkdir -p "$TMP/bin" "$TMP/bundle.xcresult" "$TMP/retry.xcresult"
 ln -s "$JQ" "$TMP/bin/jq"
 cat > "$TMP/bin/xcrun" <<'STUB'
 #!/bin/bash
 if [ "$1" = xcresulttool ] && [ "$2" = get ] && [ "$3" = test-results ] && [ "$4" = tests ] && [ "$5" = --path ]; then
     [ -n "${STUB_XCRESULT_FAIL:-}" ] && { echo "stub: cannot read" >&2; exit 1; }
-    cat "$STUB_FIXTURE"
+    case "$6" in
+        *retry.xcresult) cat "$STUB_RETRY_FIXTURE" ;;
+        *) cat "$STUB_FIXTURE" ;;
+    esac
     exit 0
 fi
 echo "stub xcrun: unhandled args: $*" >&2
@@ -46,7 +49,7 @@ fixture() { # file case...
 run() { # fixture [env...]
     local f="$1"; shift
     env PATH="$TMP/bin:/usr/bin:/bin" STUB_FIXTURE="$f" "$@" \
-        "$ROOT/Scripts/ui-test-infra-retry.sh" "$TMP/bundle.xcresult"
+        "$ROOT/Scripts/ui-test-infra-retry.sh" select "$TMP/bundle.xcresult"
 }
 
 TERM_MSG='Failed to terminate com.tylervick.waddle:54255: Failed to terminate com.tylervick.waddle:0'
@@ -66,13 +69,23 @@ out="$(run "$TMP/f1")" || fail "refused a terminate-only failure"
 printf '%s' "$out" | cut -f3 | grep -qF "$TERM_MSG" || fail "the message is not reported: $out"
 pass "a test that failed only to terminate the app is selected for one retry"
 
-# 2. Each of the other three signatures, with and without XCTest's
+# 2. The background-assertion signature, with and without XCTest's
 #    "File.swift:N: " location in front, is recognised.
-for m in "$LAUNCH_MSG" "$PID_MSG" "$ASSERTION_BG_MSG" "FilesScreenTests.swift:20: $PID_MSG"; do
+for m in "$ASSERTION_BG_MSG" "Failed to get background assertion for target app with pid 7: Timed out while acquiring background assertion."; do
     fixture "$TMP/f2" "$(tcase 'FilesScreenTests/testFiles()' Failed "[$(msg "$m")]")"
     run "$TMP/f2" > /dev/null || fail "did not recognise: $m"
 done
-pass "launch timeout, missing process ID and background-assertion timeout are recognised"
+pass "a background-assertion timeout is recognised"
+
+# 2b. A launch that times out (issue 386) or leaves no process ID (issue
+#     396) is NOT retried: an app that crashes or hangs while launching could
+#     produce either, and issue 386's Definition of done forbids hiding that
+#     (review of pull request 629).
+for m in "$LAUNCH_MSG" "$PID_MSG" "FilesScreenTests.swift:20: $PID_MSG"; do
+    fixture "$TMP/f2b" "$(tcase 'FilesScreenTests/testFiles()' Failed "[$(msg "$m")]")"
+    if run "$TMP/f2b" > /dev/null 2>&1; then fail "retried a launch failure: $m"; fi
+done
+pass "a launch timeout or a missing process ID is never retried"
 
 # 3. The SwipedPanel failure (run 47495920489): an assertion -> no retry.
 fixture "$TMP/f3" "$(tcase 'PlayTabTests/testASheet()' Failed "[$(msg "$ASSERT_MSG")]")"
@@ -127,7 +140,7 @@ out="$(run "$TMP/f9")" || fail "a runtime warning or a skip blocked the retry"
 pass "runtime warnings and skipped tests do not count as failures"
 
 # 10. Two infrastructure messages on one test select it once.
-fixture "$TMP/f10" "$(tcase 'A/testA()' Failed "[$(msg "$TERM_MSG"),$(msg "$PID_MSG")]")"
+fixture "$TMP/f10" "$(tcase 'A/testA()' Failed "[$(msg "$TERM_MSG"),$(msg "$ASSERTION_BG_MSG")]")"
 out="$(run "$TMP/f10")" || fail "refused two infrastructure messages on one test"
 [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] || fail "a test was selected twice: $out"
 pass "a test with two infrastructure messages is retried once"
@@ -152,9 +165,77 @@ set -e
 [ -s "$TMP/o12" ] && fail "printed tests although the bundle could not be read"
 set +e
 env PATH="$TMP/bin:/usr/bin:/bin" STUB_FIXTURE="$TMP/f1" \
-    "$ROOT/Scripts/ui-test-infra-retry.sh" "$TMP/missing.xcresult" > /dev/null 2>&1; s=$?
+    "$ROOT/Scripts/ui-test-infra-retry.sh" select "$TMP/missing.xcresult" > /dev/null 2>&1; s=$?
 set -e
 [ "$s" = 2 ] || fail "a missing bundle exited $s, not 2"
 pass "an unreadable or missing bundle fails closed"
+
+# --- announce and report: what a retried run says about itself -----------
+
+sub() { # subcommand args... (retry bundle fixture in STUB_RETRY_FIXTURE)
+    env PATH="$TMP/bin:/usr/bin:/bin" STUB_FIXTURE=/dev/null GITHUB_STEP_SUMMARY="$TMP/summary.md" \
+        STUB_RETRY_FIXTURE="${STUB_RETRY_FIXTURE:-/dev/null}" \
+        "$ROOT/Scripts/ui-test-infra-retry.sh" "$@"
+}
+printf 'WaddleUITests/A/testA\tFailed to terminate com.tylervick.waddle:*\t%s\nWaddleUITests/B/testB\tFailed to terminate com.tylervick.waddle:*\t%s\n' \
+    "$TERM_MSG" "$TERM_MSG" > "$TMP/selected.txt"
+
+# 13. announce puts every test on the record before the retry runs: a
+#     warning, a started marker and the summary rows. A retry the step's
+#     timeout kills then still leaves them (review of pull request 629).
+rm -f "$TMP/summary.md"
+out="$(sub announce "$TMP/selected.txt")" || fail "announce failed"
+[ "$(printf '%s\n' "$out" | grep -c '^::warning title=UI test retried after an infrastructure failure::')" = 2 ] \
+    || fail "announce did not warn once per test: $out"
+printf '%s\n' "$out" | grep -q '^WADDLE_UI_TEST_INFRA_RETRY test=WaddleUITests/B/testB retry=started ' \
+    || fail "announce wrote no started marker: $out"
+if ! grep -q 'not a clean run' "$TMP/summary.md" || ! grep -q 'WaddleUITests/A/testA' "$TMP/summary.md"; then
+    fail "announce wrote no summary: $(cat "$TMP/summary.md")"
+fi
+pass "announce records every retried test before the retry runs"
+
+# 14. Each test gets its OWN outcome. One passed, one failed again, under one
+#     xcodebuild exit status: the markers must say passed and failed, not
+#     one status for both, and the verdict is red.
+fixture "$TMP/r14" "$(tcase 'A/testA()' Passed '[]')" "$(tcase 'B/testB()' Failed "[$(msg "$ASSERT_MSG")]")"
+if out="$(STUB_RETRY_FIXTURE="$TMP/r14" sub report "$TMP/selected.txt" "$TMP/retry.xcresult" 65 2>/dev/null)"; then
+    fail "a test that failed again was reported green"
+fi
+printf '%s\n' "$out" | grep -q 'test=WaddleUITests/A/testA retry=passed ' || fail "testA not labelled passed: $out"
+printf '%s\n' "$out" | grep -q 'test=WaddleUITests/B/testB retry=failed ' || fail "testB not labelled failed: $out"
+pass "each retried test is labelled with its own outcome"
+
+# 15. A test that SKIPS on the retry is a skip, not a pass (review of pull
+#     request 629: a phone launch failure, then XCTSkip on the retry). The
+#     verdict is green, as for a first-attempt skip, and the label says so.
+fixture "$TMP/r15" "$(tcase 'A/testA()' Passed '[]')" "$(tcase 'B/testB()' Skipped "[$(msg 'Test skipped - not on a phone')]")"
+out="$(STUB_RETRY_FIXTURE="$TMP/r15" sub report "$TMP/selected.txt" "$TMP/retry.xcresult" 0)" \
+    || fail "a pass and a skip on the retry were reported red"
+printf '%s\n' "$out" | grep -q 'test=WaddleUITests/B/testB retry=skipped ' || fail "the skip is not labelled a skip: $out"
+printf '%s\n' "$out" | grep -q 'testB SKIPPED on the retry' || fail "the skip's warning does not say skipped: $out"
+printf '%s\n' "$out" | grep 'testB' | grep -q 'passed' && fail "the skipped test is called passed: $out"
+pass "a test that skips on the retry is reported as a skip"
+
+# 16. A retried test with no result in the retry bundle is missing, and
+#     missing is red even when xcodebuild exited 0; so is an unreadable
+#     retry bundle.
+fixture "$TMP/r16" "$(tcase 'A/testA()' Passed '[]')"
+if out="$(STUB_RETRY_FIXTURE="$TMP/r16" sub report "$TMP/selected.txt" "$TMP/retry.xcresult" 0 2>/dev/null)"; then
+    fail "a test missing from the retry bundle was reported green"
+fi
+printf '%s\n' "$out" | grep -q 'test=WaddleUITests/B/testB retry=missing ' || fail "testB not labelled missing: $out"
+if sub report "$TMP/selected.txt" "$TMP/no-such.xcresult" 0 > /dev/null 2>&1; then
+    fail "a missing retry bundle was reported green"
+fi
+pass "a test the retry bundle does not show is missing, and red"
+
+# 17. Every test passed but xcodebuild still exited non-zero: red.
+fixture "$TMP/r17" "$(tcase 'A/testA()' Passed '[]')" "$(tcase 'B/testB()' Passed '[]')"
+if STUB_RETRY_FIXTURE="$TMP/r17" sub report "$TMP/selected.txt" "$TMP/retry.xcresult" 65 > /dev/null 2>&1; then
+    fail "a non-zero retry exit was reported green"
+fi
+STUB_RETRY_FIXTURE="$TMP/r17" sub report "$TMP/selected.txt" "$TMP/retry.xcresult" 0 > /dev/null \
+    || fail "two passes on a clean retry were reported red"
+pass "the retry's own exit status still decides"
 
 echo "All ui-test-infra-retry tests passed."

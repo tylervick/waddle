@@ -502,19 +502,22 @@ jobs:
       # bounded by the job's timeout-minutes, as before.
       #
       # ONE RETRY, FOR THE SIMULATOR'S FAILURES ONLY. When xcodebuild fails,
-      # Scripts/ui-test-infra-retry.sh reads the result bundle, and only if
-      # every failure in it is one of its listed signatures (the simulator
-      # failing to launch or terminate the app, or to grant it a background
-      # assertion: issues 386 and 396, and main at aedfbc7, run 47576578430)
-      # are those tests run again, once, into UITestResults-retry.xcresult.
-      # Any assertion anywhere in the run, a crash, or more than three such
-      # tests, and nothing is retried: the run is red as before. A retried
-      # run is never a clean one: each retry is a warning annotation titled
-      # "UI test retried after an infrastructure failure" and a section of
-      # the job summary, whichever way it went, and the step fails if the
-      # retry does. Xcode's own -retry-tests-on-failure is not used because
-      # it retries every failure, assertions included, and reports a test
-      # that passed on its second try as passed.
+      # `Scripts/ui-test-infra-retry.sh select` reads the result bundle, and
+      # only if every failure in it is one of its listed signatures (XCTest
+      # failing to terminate the app, as on main at aedfbc7, run 47576578430,
+      # or to get it a background assertion) are those tests run again, once,
+      # into UITestResults-retry.xcresult. Any assertion anywhere in the run,
+      # a crash, a launch failure (issue 386 keeps those red), or more than
+      # three such tests, and nothing is retried: the run is red as before.
+      # A retried run is never a clean one. `announce` writes a warning
+      # annotation titled "UI test retried after an infrastructure failure",
+      # a log marker and the job summary's section BEFORE the retry, so a
+      # retry the step's timeout kills is still on the record; `report` then
+      # reads each test's own outcome from the retry bundle and is green only
+      # when every one passed or skipped there (a skip is labelled a skip).
+      # Xcode's own -retry-tests-on-failure is not used because it retries
+      # every failure, assertions included, and reports a test that passed on
+      # its second try as passed.
       # docs/learnings/ui-test-infrastructure-failures-retry-once.md has the
       # survey behind the list and how to count the retries.
       - name: Run UI tests
@@ -534,36 +537,29 @@ jobs:
             local retry=()
             while [ "$1" != -- ]; do retry+=("$1"); shift; done
             shift
-            local status=0 selected retry_args test sig message verdict
+            local status=0 selected="$RUNNER_TEMP/ui-test-infra-retry.txt" retry_args test
             "$@" || status=$?
             [ "$status" -eq 0 ] && return 0
             # Exit 1 or 2 from the classifier (not every failure is the
             # simulator's, or the bundle is unreadable) leaves the verdict red.
-            if ! selected="$(Scripts/ui-test-infra-retry.sh UITestResults.xcresult)"; then
+            if ! Scripts/ui-test-infra-retry.sh select UITestResults.xcresult > "$selected"; then
               return "$status"
             fi
             retry_args=(-destination "platform=iOS Simulator,name=$SIM_DEVICE,OS=$SIMULATOR_OS"
                         -resultBundlePath UITestResults-retry.xcresult)
-            while IFS=$'\t' read -r test _; do retry_args+=(-only-testing:"$test"); done <<< "$selected"
-            echo "::group::Retrying $(wc -l <<< "$selected" | tr -d ' ') test(s) once after an infrastructure failure"
+            while IFS=$'\t' read -r test _; do retry_args+=(-only-testing:"$test"); done < "$selected"
+            # On the record before the retry runs, in case the step's timeout
+            # kills it.
+            Scripts/ui-test-infra-retry.sh announce "$selected"
+            echo "::group::Retrying $(grep -c . "$selected") test(s) once after an infrastructure failure"
             local retry_status=0
             "${retry[@]}" "${retry_args[@]}" || retry_status=$?
             echo "::endgroup::"
-            if [ "$retry_status" -eq 0 ]; then verdict="passed on the retry"; else verdict="FAILED again on the retry"; fi
-            {
-              echo "### UI test retried after an infrastructure failure: not a clean run"
-              echo
-              echo "The first attempt failed only with a listed simulator signature, so these tests ran once more (\`UITestResults-retry.xcresult\`): each $verdict."
-              echo
-              echo "| Test | Signature | First attempt's message |"
-              echo "|---|---|---|"
-            } >> "$GITHUB_STEP_SUMMARY"
-            while IFS=$'\t' read -r test sig message; do
-              echo "WADDLE_UI_TEST_INFRA_RETRY test=$test retry=$([ "$retry_status" -eq 0 ] && echo passed || echo failed) signature=$sig"
-              echo "::warning title=UI test retried after an infrastructure failure::$test $verdict. First attempt: $message"
-              echo "| \`$test\` | \`$sig\` | ${message//|/\\|} |" >> "$GITHUB_STEP_SUMMARY"
-            done <<< "$selected"
-            return "$retry_status"
+            # Each test's own outcome from the retry bundle. Green only when
+            # the retry exited 0 and every test passed or skipped there; a
+            # skip is reported as a skip, and a test with no result fails.
+            Scripts/ui-test-infra-retry.sh report "$selected" UITestResults-retry.xcresult "$retry_status" || return 1
+            return 0
           }
           ARGS=(
             -destination "platform=iOS Simulator,name=$SIM_DEVICE,OS=$SIMULATOR_OS"
@@ -697,6 +693,15 @@ jobs:
           results="$RUNNER_TEMP/ui-test-results.json"
           xcrun xcresulttool get test-results tests --path UITestResults.xcresult > "$results"
           Scripts/ui-test-selection.sh skipped "$SELECTED_TESTS" "$results" > "$RUNNER_TEMP/ui-test-ipad-args.txt"
+          # A test that failed on the phone with a simulator signature and
+          # was retried (see "Run UI tests") is Failed in the first bundle;
+          # where the retry skipped it, only the retry bundle says so, and
+          # it still has to run on the iPad (review of pull request 629).
+          if [ -d UITestResults-retry.xcresult ]; then
+            xcrun xcresulttool get test-results tests --path UITestResults-retry.xcresult > "$results.retry"
+            Scripts/ui-test-selection.sh skipped "$SELECTED_TESTS" "$results.retry" >> "$RUNNER_TEMP/ui-test-ipad-args.txt"
+            sort -u -o "$RUNNER_TEMP/ui-test-ipad-args.txt" "$RUNNER_TEMP/ui-test-ipad-args.txt"
+          fi
           n="$(grep -c . "$RUNNER_TEMP/ui-test-ipad-args.txt" || true)"
           echo "The phone skipped $n selected test(s)."
           sed 's/^-only-testing:WaddleUITests\//  /' "$RUNNER_TEMP/ui-test-ipad-args.txt"
@@ -818,7 +823,7 @@ jobs:
       # infrastructure failure: the first attempt's failure stays in the
       # bundle above, so both are kept.
       - name: Upload retry results
-        if: ${{ always() && hashFiles('UITestResults-retry.xcresult/Info.plist') != '' }}
+        if: ${{ always() && hashFiles('UITestResults-retry.xcresult/**') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ui-test-results-retry${{ env.ARTIFACT_SUFFIX }}

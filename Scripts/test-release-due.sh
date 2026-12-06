@@ -222,6 +222,11 @@ commit_path Scripts/build-mark.py "# build: the compositor"
 commit_path Scripts/build-mark.py.lock "build: its Pillow lock"
 commit_path Scripts/render-icons.sh "# build: the icon renderer"
 commit_path Scripts/extract-freedoom-glyphs.py "# build: the glyph extractor"
+# The UI-test workflow's helpers, which only ui-tests.yml runs (#618, #629).
+for f in prepare-ui-test-simulator.sh ui-test-infra-retry.sh ui-test-launch-report.sh \
+    ui-test-selection.sh ui-test-shards.sh; do
+    commit_path "Scripts/$f" "# ci: a UI-test helper"
+done
 commit_path .config/mise.toml "# chore: a non-binary tool pin"
 commit_path README.md "docs: readme"
 commit_path renovate.json "chore: renovate"
@@ -246,8 +251,9 @@ pass "a source change among non-binary changes is yes"
 # 15. The list is an EXCLUSION list, so what it does not name ships. Pinned
 #     for the build inputs that live next to excluded siblings and would be
 #     the easy mistake: a release script and an engine patch under Scripts/,
-#     the toolchain pins in mise.toml, and a brand-new top-level directory
-#     nobody has classified yet.
+#     the toolchain pins in mise.toml, a new script beside the UI-test
+#     helpers (they are named one by one, not by pattern), and a brand-new
+#     top-level directory nobody has classified yet.
 for spec in \
     "Scripts/archive.sh:a release script" \
     "Scripts/patches/woof.patch:an engine patch" \
@@ -255,6 +261,7 @@ for spec in \
     "mise.toml:a toolchain pin" \
     ".config/mise/config.toml:another mise config, which could pin a build tool" \
     "Scripts/build-mark-x.sh:a sibling of the icon pipeline's files" \
+    "Scripts/ui-test-new.sh:an unclassified sibling of the UI-test helpers" \
     "Engine/x.c:engine source" \
     "NewThing/x.swift:an unclassified new directory"; do
     path="${spec%%:*}"; what="${spec#*:}"
