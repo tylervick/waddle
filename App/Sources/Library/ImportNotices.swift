@@ -195,9 +195,16 @@ final class ImportNotices {
         }
         if outcome.soundFontsSkipped > 0 {
             let count = outcome.soundFontsSkipped
+            // Not "in the zip": the count is summed over every zip in one
+            // import (review of PR #634).
             parts.append((count == 1 ? "1 SoundFont" : "\(count) SoundFonts")
-                + " in the zip skipped: one zip adds at most \(ZipExtractor.maxSoundFontEntries),"
+                + " skipped: one zip adds at most \(ZipExtractor.maxSoundFontEntries),"
                 + " within its \(ZipExtractor.describe(bytes: ZipExtractor.maxTotalBytes)) import limit")
+        }
+        if outcome.soundFontsUnreadable > 0 {
+            let count = outcome.soundFontsUnreadable
+            parts.append(count == 1 ? "1 SoundFont in a zip could not be read and was skipped"
+                         : "\(count) SoundFonts in zips could not be read and were skipped")
         }
         if !outcome.soundFontDuplicates.isEmpty {
             let count = outcome.soundFontDuplicates.count

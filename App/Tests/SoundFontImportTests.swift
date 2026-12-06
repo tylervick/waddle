@@ -213,7 +213,7 @@ final class SoundFontImportTests: XCTestCase {
         XCTAssertEqual(outcome.soundFontsSkipped, 1)
         XCTAssertEqual(stored(), ["f0.sf2", "f1.sf2"])
         let text = try XCTUnwrap(ImportNotices.summary(of: outcome))
-        XCTAssertTrue(text.contains("1 SoundFont in the zip skipped: one zip adds at most 16, within its 1 GB import limit"),
+        XCTAssertTrue(text.contains("1 SoundFont skipped: one zip adds at most 16, within its 1 GB import limit"),
                       text)
     }
 
@@ -285,5 +285,79 @@ final class SoundFontImportTests: XCTestCase {
         let outcome = await importer.importFile(at: zipURL, from: .picker)
         let text = try XCTUnwrap(ImportNotices.summary(of: outcome))
         XCTAssertTrue(text.contains("Added SoundFont Doom"), text)
+    }
+
+    // MARK: - Review of PR #634
+
+    /// A zip with a WAD and one SoundFont, whose SoundFont entry `patch`
+    /// damages in both its local and central headers.
+    private func zipWithDamagedSoundFont(_ patch: (inout [UInt8], _ local: Int, _ central: Int) -> Void) throws -> URL {
+        let url = tmp.appendingPathComponent("damaged.zip")
+        let archive = try Archive(url: url, accessMode: .create)
+        let wad = makeWAD(magic: "PWAD", lumps: ["MAP01"])
+        let font = Self.riff(form: "sfbk", body: Data(repeating: 5, count: 900))
+        try archive.addEntry(with: "maps.wad", type: .file, uncompressedSize: Int64(wad.count),
+                             compressionMethod: .deflate,
+                             provider: { pos, len in wad.subdata(in: Int(pos)..<Int(pos) + len) })
+        try archive.addEntry(with: "bad.sf2", type: .file, uncompressedSize: Int64(font.count),
+                             provider: { pos, len in font.subdata(in: Int(pos)..<Int(pos) + len) })
+        var bytes = [UInt8](try Data(contentsOf: url))
+        let name = Array("bad.sf2".utf8)
+        func find(_ signature: [UInt8], nameAt: Int) -> Int? {
+            var i = 0
+            while i + nameAt + name.count <= bytes.count {
+                if Array(bytes[i..<i + 4]) == signature, Array(bytes[i + nameAt..<i + nameAt + name.count]) == name {
+                    return i
+                }
+                i += 1
+            }
+            return nil
+        }
+        let local = try XCTUnwrap(find([0x50, 0x4B, 0x03, 0x04], nameAt: 30))
+        let central = try XCTUnwrap(find([0x50, 0x4B, 0x01, 0x02], nameAt: 46))
+        patch(&bytes, local, central)
+        try Data(bytes).write(to: url)
+        return url
+    }
+
+    /// A taken SoundFont stored with a compression method ZIPFoundation does
+    /// not read (bzip2, 12) is dropped and said so; the WAD beside it imports
+    /// as it did before SoundFonts were taken from zips at all.
+    func testASoundFontThatWillNotUnpackDoesNotCostTheZipItsWAD() async throws {
+        let url = try zipWithDamagedSoundFont { bytes, local, central in
+            bytes[local + 8] = 12; bytes[local + 9] = 0
+            bytes[central + 10] = 12; bytes[central + 11] = 0
+        }
+        let outcome = await importer.importFile(at: url, from: .picker)
+        XCTAssertTrue(outcome.rejected.isEmpty, "\(outcome.rejected)")
+        XCTAssertEqual(outcome.imported, ["maps"])
+        XCTAssertEqual(outcome.soundFontsUnreadable, 1)
+        XCTAssertEqual(stored(), [])
+        let text = try XCTUnwrap(ImportNotices.summary(of: outcome))
+        XCTAssertTrue(text.contains("1 SoundFont in a zip could not be read and was skipped"), text)
+    }
+
+    /// The same for a SoundFont whose headers understate its size, which
+    /// unpacks past what they declare (`Refusal.sizeMismatch`).
+    func testASoundFontThatUnpacksPastItsHeaderDoesNotCostTheZipItsWAD() async throws {
+        let url = try zipWithDamagedSoundFont { bytes, local, central in
+            for offset in [local + 22, central + 24] {   // uncompressed size, little-endian
+                bytes[offset] = 100; bytes[offset + 1] = 0; bytes[offset + 2] = 0; bytes[offset + 3] = 0
+            }
+        }
+        let outcome = await importer.importFile(at: url, from: .picker)
+        XCTAssertTrue(outcome.rejected.isEmpty, "\(outcome.rejected)")
+        XCTAssertEqual(outcome.imported, ["maps"])
+        XCTAssertEqual(outcome.soundFontsUnreadable, 1)
+        XCTAssertEqual(stored(), [])
+    }
+
+    /// The skipped count is summed over every zip in one import, so the line
+    /// does not say "in the zip".
+    func testTheSkippedLineDoesNotSpeakOfOneZip() throws {
+        var outcome = ImportOutcome()
+        outcome.soundFontsSkipped = 4
+        let text = try XCTUnwrap(ImportNotices.summary(of: outcome))
+        XCTAssertEqual(text, "4 SoundFonts skipped: one zip adds at most 16, within its 1 GB import limit")
     }
 }

@@ -88,12 +88,14 @@ enum ZipExtractor {
     }
 
     static func extractGameFiles(from zipURL: URL) throws
-        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String], skippedSoundFonts: Int) {
+        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String], skippedSoundFonts: Int,
+            unreadableSoundFonts: Int) {
         try extractGameFiles(from: zipURL, limits: Limits())
     }
 
     static func extractGameFiles(from zipURL: URL, maxEntryBytes: Int64) throws
-        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String], skippedSoundFonts: Int) {
+        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String], skippedSoundFonts: Int,
+            unreadableSoundFonts: Int) {
         try extractGameFiles(from: zipURL, limits: Limits(entryBytes: maxEntryBytes))
     }
 
@@ -101,7 +103,10 @@ enum ZipExtractor {
     /// directory the caller removes. Entries over `limits.entryBytes` are
     /// skipped and named in `skippedOversize`. SoundFonts past
     /// `limits.soundFonts`, or past what the total cap leaves after the game
-    /// files, are skipped and counted in `skippedSoundFonts`. Every other cap
+    /// files, are skipped and counted in `skippedSoundFonts`; a taken one that
+    /// fails to unpack (a header that understates it, a compression method
+    /// ZIPFoundation does not read) is dropped and counted in
+    /// `unreadableSoundFonts`, never failing the archive. Every other cap
     /// refuses the whole archive with a `Refusal`, and then nothing is left
     /// behind.
     ///
@@ -110,7 +115,8 @@ enum ZipExtractor {
     /// WADs would import a map set without the rest of the mod.
     static func extractGameFiles(from zipURL: URL, limits: Limits,
                                  refusingPK3Layout: Bool = false) throws
-        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String], skippedSoundFonts: Int) {
+        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String], skippedSoundFonts: Int,
+            unreadableSoundFonts: Int) {
         // A negative cap would otherwise first surface as a UInt64
         // conversion trap deep in the entry loop below.
         precondition(limits.entryBytes >= 0 && limits.totalBytes >= 0
@@ -180,6 +186,7 @@ enum ZipExtractor {
         var files: [ExtractedFile] = []
         var usedNames: Set<String> = []
         var skippedOversize: [String] = []
+        var unreadableSoundFonts = 0
 
         do {
             var index = -1
@@ -199,10 +206,24 @@ enum ZipExtractor {
                 usedNames.insert(uniqueName)
 
                 let dest = dir.appendingPathComponent(uniqueName)
+                if isSoundFont(entry.path) {
+                    // A SoundFont that will not unpack is dropped, not a reason
+                    // to lose the archive's game files, which imported before
+                    // SoundFonts were taken at all (review of PR #634). Its
+                    // bytes were bounded by the caps above either way.
+                    do {
+                        try extract(entry, from: archive, to: dest)
+                        files.append(ExtractedFile(name: uniqueName, url: dest))
+                    } catch {
+                        try? FileManager.default.removeItem(at: dest)
+                        unreadableSoundFonts += 1
+                    }
+                    continue
+                }
                 try extract(entry, from: archive, to: dest)
                 files.append(ExtractedFile(name: uniqueName, url: dest))
             }
-            return (dir, files, skippedOversize, skippedSoundFonts)
+            return (dir, files, skippedOversize, skippedSoundFonts, unreadableSoundFonts)
         } catch {
             // Clean up temp dir on extraction failure
             try? FileManager.default.removeItem(at: dir)
