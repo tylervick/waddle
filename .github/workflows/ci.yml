@@ -166,6 +166,11 @@ jobs:
           # and the fail-closed cases. ui-tests.yml uses it to run the UI
           # tests a pull request changes (issue #617).
           Scripts/test-ui-test-selection.sh
+          # Hermetic: stubs xcresulttool. ui-tests.yml retries a failed UI
+          # test once only when every failure in the run is the simulator
+          # failing to launch or terminate the app, never on an assertion
+          # (the red iPad shard on main at aedfbc7, run 47576578430).
+          Scripts/test-ui-test-infra-retry.sh
           # Hermetic fixtures plus one live case: refuses testflight.yml
           # pushing with the job token, which cannot create a tag once main's
           # workflow files have moved past the tagged commit (build 277).

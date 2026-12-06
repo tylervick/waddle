@@ -1,0 +1,160 @@
+#!/bin/bash
+# Tests for Scripts/ui-test-infra-retry.sh.
+#
+# Fully HERMETIC: stubs `xcrun` on a controlled PATH and hands it a JSON
+# fixture in the shape `xcresulttool get test-results tests` prints (copied
+# from the real bundles of UI Tests runs 47576578430 and 47495920489). Never
+# reads a real result bundle.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+fail() { echo "FAIL: $1" >&2; exit 1; }
+pass() { echo "ok - $1"; }
+
+JQ="$(command -v jq)" || fail "jq is needed to run this suite"
+mkdir -p "$TMP/bin" "$TMP/bundle.xcresult"
+ln -s "$JQ" "$TMP/bin/jq"
+cat > "$TMP/bin/xcrun" <<'STUB'
+#!/bin/bash
+if [ "$1" = xcresulttool ] && [ "$2" = get ] && [ "$3" = test-results ] && [ "$4" = tests ] && [ "$5" = --path ]; then
+    [ -n "${STUB_XCRESULT_FAIL:-}" ] && { echo "stub: cannot read" >&2; exit 1; }
+    cat "$STUB_FIXTURE"
+    exit 0
+fi
+echo "stub xcrun: unhandled args: $*" >&2
+exit 64
+STUB
+chmod +x "$TMP/bin/xcrun"
+
+# A Test Case node. $3 is a JSON array of its children.
+tcase() { # class/test() result children
+    printf '{"name":"%s","nodeIdentifier":"%s","nodeType":"Test Case","result":"%s","children":%s}' \
+        "${1#*/}" "$1" "$2" "$3"
+}
+# shellcheck disable=SC2016  # '$m' is jq's variable, not the shell's
+msg() { printf '{"name":%s,"nodeType":"Failure Message"}' "$("$JQ" -Rn --arg m "$1" '$m')"; }
+warn() { printf '{"name":"Adding a view is not supported","nodeType":"Runtime Warning"}'; }
+# A whole result: the cases given, inside a bundle, inside a plan.
+fixture() { # file case...
+    local file="$1"; shift
+    local cases; cases="$(IFS=,; echo "$*")"
+    printf '{"devices":[],"testPlanConfigurations":[],"testNodes":[{"name":"Waddle","nodeType":"Test Plan","result":"Failed","children":[{"name":"WaddleUITests","nodeType":"UI test bundle","result":"Failed","children":[%s]}]}]}' \
+        "$cases" > "$file"
+}
+run() { # fixture [env...]
+    local f="$1"; shift
+    env PATH="$TMP/bin:/usr/bin:/bin" STUB_FIXTURE="$f" "$@" \
+        "$ROOT/Scripts/ui-test-infra-retry.sh" "$TMP/bundle.xcresult"
+}
+
+TERM_MSG='Failed to terminate com.tylervick.waddle:54255: Failed to terminate com.tylervick.waddle:0'
+LAUNCH_MSG='FilesScreenTests.swift:11: Failed to launch <XCUIApplicationImpl: 0x109a77580 com.tylervick.waddle at /x/Waddle.app> via Xcode: Timed out while launching application via Xcode.'
+PID_MSG="Application 'com.tylervick.waddle' does not have a process ID"
+ASSERTION_BG_MSG='BackgroundSuspendTests.swift:32: Failed to get background assertion for target app with pid 21004: Timed out while acquiring background assertion.'
+ASSERT_MSG='SwipedPanelTests.swift:79: XCTAssertGreaterThan failed: ("738.0") is not greater than ("832.0") - the bar stops short'
+
+# 1. The aedfbc7 failure: one test, one terminate failure -> retry exactly
+#    that test, named the way -only-testing takes it (no trailing "()").
+fixture "$TMP/f1" \
+    "$(tcase 'QuitGameTests/testQuit()' Passed '[]')" \
+    "$(tcase 'SetupScreenOverlapTests/testATouch()' Failed "[$(msg "$TERM_MSG")]")"
+out="$(run "$TMP/f1")" || fail "refused a terminate-only failure"
+[ "$(printf '%s\n' "$out" | cut -f1)" = "WaddleUITests/SetupScreenOverlapTests/testATouch" ] \
+    || fail "wrong test selected: $out"
+printf '%s' "$out" | cut -f3 | grep -qF "$TERM_MSG" || fail "the message is not reported: $out"
+pass "a test that failed only to terminate the app is selected for one retry"
+
+# 2. Each of the other three signatures, with and without XCTest's
+#    "File.swift:N: " location in front, is recognised.
+for m in "$LAUNCH_MSG" "$PID_MSG" "$ASSERTION_BG_MSG" "FilesScreenTests.swift:20: $PID_MSG"; do
+    fixture "$TMP/f2" "$(tcase 'FilesScreenTests/testFiles()' Failed "[$(msg "$m")]")"
+    run "$TMP/f2" > /dev/null || fail "did not recognise: $m"
+done
+pass "launch timeout, missing process ID and background-assertion timeout are recognised"
+
+# 3. The SwipedPanel failure (run 47495920489): an assertion -> no retry.
+fixture "$TMP/f3" "$(tcase 'PlayTabTests/testASheet()' Failed "[$(msg "$ASSERT_MSG")]")"
+if run "$TMP/f3" > "$TMP/o3" 2> "$TMP/e3"; then fail "retried an assertion failure"; fi
+[ -s "$TMP/o3" ] && fail "printed tests to retry for an assertion failure"
+grep -q "something other than an infrastructure signature" "$TMP/e3" || fail "no reason given: $(cat "$TMP/e3")"
+pass "an assertion failure is never retried"
+
+# 4. One test with an assertion AND a terminate failure (1a0e43a's iPad job
+#    had both kinds, in two tests): any non-infrastructure message anywhere
+#    stops the retry, for both shapes.
+fixture "$TMP/f4" "$(tcase 'A/testA()' Failed "[$(msg "$ASSERT_MSG"),$(msg "$TERM_MSG")]")"
+if run "$TMP/f4" > /dev/null 2>&1; then fail "retried a test that also failed an assertion"; fi
+fixture "$TMP/f4b" \
+    "$(tcase 'A/testA()' Failed "[$(msg "$TERM_MSG")]")" \
+    "$(tcase 'B/testB()' Failed "[$(msg "$ASSERT_MSG")]")"
+if run "$TMP/f4b" > /dev/null 2>&1; then fail "retried while another test failed an assertion"; fi
+pass "an assertion failure in the same test or in another test blocks the retry"
+
+# 5. An assertion whose own description quotes a signature: anchoring at
+#    XCTest's words means it cannot pass for an infrastructure failure.
+fixture "$TMP/f5" "$(tcase 'A/testA()' Failed "[$(msg "A.swift:9: XCTAssertTrue failed - $TERM_MSG")]")"
+if run "$TMP/f5" > /dev/null 2>&1; then fail "an assertion quoting a signature was retried"; fi
+pass "an assertion that quotes a signature is not mistaken for one"
+
+# 6. Nothing failed (the step failed for another reason, e.g. the build or
+#    the runner) -> no retry: there is nothing to re-run.
+fixture "$TMP/f6" "$(tcase 'A/testA()' Passed '[]')"
+if run "$TMP/f6" > /dev/null 2> "$TMP/e6"; then fail "retried a bundle with no failed test"; fi
+grep -q "no failed test" "$TMP/e6" || fail "wrong reason: $(cat "$TMP/e6")"
+pass "a bundle with no failed test asks for no retry"
+
+# 7. A failed test with no message (a crash reads like this) -> no retry.
+fixture "$TMP/f7" "$(tcase 'A/testA()' Failed '[]')"
+if run "$TMP/f7" > /dev/null 2>&1; then fail "retried a failed test with no message"; fi
+pass "a failed test with no message is not retried"
+
+# 8. A failure outside any test case (a suite-level failure) -> no retry.
+cat > "$TMP/f8" <<EOF
+{"testNodes":[{"name":"Waddle","nodeType":"Test Plan","result":"Failed","children":[{"name":"WaddleUITests","nodeType":"UI test bundle","result":"Failed","children":[$(msg "$TERM_MSG")]}]}]}
+EOF
+if run "$TMP/f8" > /dev/null 2>&1; then fail "retried a failure attached to no test"; fi
+pass "a failure attached to no test is not retried"
+
+# 9. A runtime warning beside the infrastructure failure is not a failure,
+#    and a passed test's warnings and skip messages are ignored.
+fixture "$TMP/f9" \
+    "$(tcase 'A/testA()' Failed "[$(msg "$TERM_MSG"),$(warn)]")" \
+    "$(tcase 'B/testB()' Skipped "[$(msg 'Test skipped - not here')]")"
+out="$(run "$TMP/f9")" || fail "a runtime warning or a skip blocked the retry"
+[ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] || fail "expected one test, got: $out"
+pass "runtime warnings and skipped tests do not count as failures"
+
+# 10. Two infrastructure messages on one test select it once.
+fixture "$TMP/f10" "$(tcase 'A/testA()' Failed "[$(msg "$TERM_MSG"),$(msg "$PID_MSG")]")"
+out="$(run "$TMP/f10")" || fail "refused two infrastructure messages on one test"
+[ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] || fail "a test was selected twice: $out"
+pass "a test with two infrastructure messages is retried once"
+
+# 11. More than the limit (3) -> no retry; the limit is a knob.
+fixture "$TMP/f11" \
+    "$(tcase 'A/testA()' Failed "[$(msg "$TERM_MSG")]")" \
+    "$(tcase 'A/testB()' Failed "[$(msg "$TERM_MSG")]")" \
+    "$(tcase 'A/testC()' Failed "[$(msg "$TERM_MSG")]")" \
+    "$(tcase 'A/testD()' Failed "[$(msg "$TERM_MSG")]")"
+if run "$TMP/f11" > /dev/null 2> "$TMP/e11"; then fail "retried four tests past a limit of three"; fi
+grep -q "more than 3" "$TMP/e11" || fail "wrong reason: $(cat "$TMP/e11")"
+out="$(run "$TMP/f11" UI_TEST_INFRA_RETRY_MAX=4)" || fail "the limit is not a knob"
+[ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 4 ] || fail "expected four tests, got: $out"
+pass "more failures than the limit are not retried"
+
+# 12. The bundle cannot be read, or is not there -> exit 2, nothing printed.
+set +e
+run "$TMP/f1" STUB_XCRESULT_FAIL=1 > "$TMP/o12" 2>/dev/null; s=$?
+set -e
+[ "$s" = 2 ] || fail "an unreadable bundle exited $s, not 2"
+[ -s "$TMP/o12" ] && fail "printed tests although the bundle could not be read"
+set +e
+env PATH="$TMP/bin:/usr/bin:/bin" STUB_FIXTURE="$TMP/f1" \
+    "$ROOT/Scripts/ui-test-infra-retry.sh" "$TMP/missing.xcresult" > /dev/null 2>&1; s=$?
+set -e
+[ "$s" = 2 ] || fail "a missing bundle exited $s, not 2"
+pass "an unreadable or missing bundle fails closed"
+
+echo "All ui-test-infra-retry tests passed."
