@@ -18,8 +18,9 @@ final class MusicChoiceTests: XCTestCase {
         try? FileManager.default.removeItem(at: tmp)
     }
 
-    private func resolve(_ saved: String?, _ soundFonts: [String] = ["Alpha.sf2", "Beta.sf3"]) -> MusicSelection {
-        MusicSelection.resolve(saved: saved, soundFonts: soundFonts)
+    private func resolve(_ saved: String?, _ soundFonts: [String] = ["Alpha.sf2", "Beta.sf3"],
+                         migrated: Bool = true) -> MusicSelection {
+        MusicSelection.resolve(saved: saved, migrated: migrated, soundFonts: soundFonts)
     }
 
     // MARK: What the picker shows
@@ -167,5 +168,55 @@ final class MusicChoiceTests: XCTestCase {
         // The engine pads its keys into a column; the padding stays.
         XCTAssertEqual(changed.first.map { after[$0] }, "midi_player_string           \"FluidSynth: Alpha.sf2\"")
         XCTAssertEqual(config.midiPlayer(), "FluidSynth: Alpha.sf2")
+    }
+
+    // MARK: Review of PR #636
+
+    /// Until the engine's #116 marker is set, a session start moves a saved
+    /// OPL3 onto SONiVOX and saves that, so Settings shows SONiVOX. Once it
+    /// is set, OPL3 stands and is shown.
+    func testAnOPL3TheMigrationWillReplaceShowsAsSONiVOX() throws {
+        XCTAssertEqual(resolve("OPL3 Emulation: GENMIDI", migrated: false), MusicSelection(device: .sonivox, note: nil))
+        XCTAssertEqual(resolve("OPL3 Emulation: DMXOPL", migrated: false).device, .sonivox)
+        XCTAssertEqual(resolve("OPL3 Emulation: DMXOPL", migrated: true).device, .oplDMXOPL)
+        // Only OPL3 is moved: other devices show as themselves either way.
+        XCTAssertEqual(resolve("FluidSynth: Alpha.sf2", migrated: false).device, .soundFont("Alpha.sf2"))
+
+        // Read from the file as Settings reads it.
+        try FileManager.default.createDirectory(at: config.url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try "midi_player_string           \"OPL3 Emulation: GENMIDI\"\nwaddle_midi_migrated         0\n"
+            .write(to: config.url, atomically: true, encoding: .utf8)
+        XCTAssertFalse(config.isMigrated())
+        XCTAssertEqual(MusicSelection.resolve(saved: config.midiPlayer(), migrated: config.isMigrated(),
+                                              soundFonts: []).device, .sonivox)
+    }
+
+    /// The pre-#620 cut, and the engine's test for it, count bytes. A name
+    /// with non-ASCII letters cut to 25 bytes restores; one cut to 25
+    /// characters (more than 25 bytes) does not, as in the engine.
+    func testALegacyCutNameIsCountedInBytes() {
+        let long = "\u{C9}\u{E9} Very Long SoundFont Name v2.sf2"   // "Éé…": 2 letters, 4 bytes
+        let bytes = Array(long.utf8)
+        let byteCut = String(decoding: bytes.prefix(25), as: UTF8.self)
+        XCTAssertEqual(byteCut.count, 23)
+        XCTAssertEqual(resolve("FluidSynth: " + byteCut, [long, "Beta.sf3"]).device, .soundFont(long))
+
+        let characterCut = String(long.prefix(25))
+        XCTAssertEqual(characterCut.utf8.count, 27)
+        let selection = resolve("FluidSynth: " + characterCut, [long, "Beta.sf3"])
+        XCTAssertEqual(selection.device, .sonivox, "the engine does not restore a cut that is not 25 bytes")
+        XCTAssertNotNil(selection.note)
+    }
+
+    /// The engine's `strncasecmp` folds ASCII letters only.
+    func testALegacyCutNameFoldsASCIICaseOnly() {
+        let long = "\u{C9}\u{E9} Very Long SoundFont Name v2.sf2"
+        let cut = String(decoding: Array(long.utf8).prefix(25), as: UTF8.self)
+        XCTAssertEqual(resolve("FluidSynth: " + cut.uppercased(), [long]).device, .sonivox,
+                       "\u{E9} and \u{C9} differ to the engine")
+        let ascii = "A Very Long SoundFont Name v2.sf2"
+        XCTAssertEqual(resolve("FluidSynth: " + String(ascii.prefix(25)).lowercased(), [ascii]).device,
+                       .soundFont(ascii))
     }
 }

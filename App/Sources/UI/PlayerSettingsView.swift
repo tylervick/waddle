@@ -179,7 +179,8 @@ struct PlayerSettingsView: View {
     #endif
 
     private func refreshMusic() {
-        musicTitle = MusicSelection.resolve(saved: EngineConfig().midiPlayer(),
+        let config = EngineConfig()
+        musicTitle = MusicSelection.resolve(saved: config.midiPlayer(), migrated: config.isMigrated(),
                                             soundFonts: SoundFontStore().filenames()).device.title
     }
 

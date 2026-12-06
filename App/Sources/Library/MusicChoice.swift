@@ -51,9 +51,14 @@ struct MusicSelection: Equatable, Sendable {
     /// Files saves after the chosen SoundFont is deleted (#610).
     static let wadSoundFontsNote = "Games that bring their own SoundFont still play it."
 
-    static func resolve(saved: String?, soundFonts: [String]) -> MusicSelection {
+    /// `migrated` is the engine's #116 marker (`EngineConfig.isMigrated()`).
+    /// Until it is set, a session start moves a saved OPL3 onto SONiVOX
+    /// before choosing a device, and saves that (review of PR #636), so
+    /// SONiVOX is what plays and what is shown.
+    static func resolve(saved: String?, migrated: Bool, soundFonts: [String]) -> MusicSelection {
         guard let saved else { return MusicSelection(device: .sonivox, note: nil) }
         for device in MusicDevice.builtIn where device.engineName.caseInsensitiveCompare(saved) == .orderedSame {
+            if device.isOPL && !migrated { return MusicSelection(device: .sonivox, note: nil) }
             return MusicSelection(device: device, note: nil)
         }
         let prefix = EngineConfig.fluidSynthPrefix
@@ -68,15 +73,25 @@ struct MusicSelection: Equatable, Sendable {
         if let match = soundFonts.first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
             return MusicSelection(device: .soundFont(match), note: nil)
         }
-        // A name saved cut to 25 characters before #620 restores when exactly
-        // one SoundFont begins with it, as the engine does.
-        if name.count == 25 {
-            let matches = soundFonts.filter { $0.lowercased().hasPrefix(name.lowercased()) }
+        // A name saved cut before #620 restores when exactly one SoundFont
+        // begins with it, as the engine does. The cut, and the engine's test
+        // for it (`strlen` and `strncasecmp`, i_sound.c), are in bytes, not
+        // characters, and fold ASCII case only (review of PR #636).
+        let cut = Array(name.utf8)
+        if cut.count == legacyCutBytes {
+            let matches = soundFonts.filter { Self.asciiCaseFolded(Array($0.utf8).prefix(cut.count)) == Self.asciiCaseFolded(cut[...]) }
             if matches.count == 1 { return MusicSelection(device: .soundFont(matches[0]), note: nil) }
         }
         // Deleted outside Files or lost to a restore: the engine plays
         // SONiVOX and says so with this notice (#608).
         return MusicSelection(device: .sonivox, note: SoundFontFolder.fallbackNotice(soundFont: name))
+    }
+
+    /// The length, in bytes after "FluidSynth: ", of a name cut before #620.
+    static let legacyCutBytes = 25
+
+    private static func asciiCaseFolded(_ bytes: ArraySlice<UInt8>) -> [UInt8] {
+        bytes.map { (0x41...0x5A).contains($0) ? $0 + 0x20 : $0 }
     }
 }
 

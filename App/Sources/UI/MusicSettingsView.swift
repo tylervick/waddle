@@ -118,6 +118,7 @@ struct MusicSettingsView: View {
 
     private func refresh() {
         soundFonts = soundFontStore.filenames()
-        selection = MusicSelection.resolve(saved: engineConfig.midiPlayer(), soundFonts: soundFonts)
+        selection = MusicSelection.resolve(saved: engineConfig.midiPlayer(),
+                                           migrated: engineConfig.isMigrated(), soundFonts: soundFonts)
     }
 }

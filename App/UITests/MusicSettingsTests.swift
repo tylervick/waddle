@@ -179,6 +179,22 @@ final class MusicSettingsTests: XCTestCase {
         XCTAssertEqual(state["dev"], "OPL3 Emulation: DMXOPL", "\(state)")
     }
 
+    /// Review of PR #636: an OPL3 saved before the engine's #116 migration
+    /// ran is moved onto SONiVOX at the next session start, so Settings
+    /// shows SONiVOX, and SONiVOX is what that session plays.
+    @MainActor
+    func testAnUnmigratedOPL3ShowsAndPlaysAsSONiVOX() throws {
+        let app = launch(saving: "OPL3 Emulation: GENMIDI")
+        openSettings(app)
+        XCTAssertTrue(app.buttons["musicButton"].label.contains("SONiVOX"), app.buttons["musicButton"].label)
+        openMusic(app)
+        XCTAssertTrue(option(app, "SONiVOX EAS Wavetable").isSelected, "Settings showed an OPL3 the engine will replace")
+        XCTAssertFalse(option(app, "OPL3 Emulation: GENMIDI").isSelected)
+        closeMusicAndSettings(app)
+        let state = play(app, name: "unmigrated-opl3")
+        XCTAssertEqual(state["dev"], "SONiVOX EAS Wavetable", "\(state)")
+    }
+
     // MARK: - Helpers
 
     private func addSoundFonts(_ names: [String]) throws {
