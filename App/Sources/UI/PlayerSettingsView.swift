@@ -35,6 +35,8 @@ struct PlayerSettingsView: View {
     @AppStorage(debugHUDUserDefaultsKey) private var debugHUD: Bool = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.launcherIsInTwoHalves) private var inTwoHalves
+    /// What the Music row says plays (#611).
+    @State private var musicTitle = MusicDevice.sonivox.title
 
     var body: some View {
         // The path is read by every tree and written only by the one on
@@ -80,6 +82,22 @@ struct PlayerSettingsView: View {
                     WaddleSectionHeader("Controls")
                 }
 
+                // The music synth (#611). The row says what plays now, read
+                // from woof.cfg each time Settings shows.
+                Section {
+                    NavigationLink(value: SettingsPresentation.Route.music) {
+                        LabeledContent {
+                            Text(FilesView.wrappingFilename(musicTitle))
+                                .accessibilityLabel(musicTitle)
+                        } label: {
+                            Label("Music", systemImage: "music.note")
+                        }
+                    }
+                    .accessibilityIdentifier("musicButton")
+                } header: {
+                    WaddleSectionHeader("Sound")
+                }
+
                 Section {
                     NavigationLink(value: SettingsPresentation.Route.files) {
                         Label("Files", systemImage: "internaldrive")
@@ -105,6 +123,8 @@ struct PlayerSettingsView: View {
                 }
             }
             .labelStyle(WaddleRowLabelStyle())
+            .onAppear(perform: refreshMusic)
+            .onChange(of: shown.path) { refreshMusic() }
             .waddleScrollSurface()
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -126,6 +146,7 @@ struct PlayerSettingsView: View {
             .navigationDestination(for: SettingsPresentation.Route.self) { route in
                 switch route {
                 case .files: FilesView(library: library, presentation: shown)
+                case .music: MusicSettingsView(presentation: shown)
                 case .hiddenGames: HiddenGamesView(library: library)
                 case .about: AboutView(library: library, presentation: shown)
                 case .license(let title, let filename): LicenseTextView(title: title, filename: filename)
@@ -152,6 +173,11 @@ struct PlayerSettingsView: View {
         }
     }
     #endif
+
+    private func refreshMusic() {
+        musicTitle = MusicSelection.resolve(saved: EngineConfig().midiPlayer(),
+                                            soundFonts: SoundFontStore().filenames()).device.title
+    }
 
     private var controlFeelShown: Binding<Bool> {
         host.presented({ shown.showControlFeel },

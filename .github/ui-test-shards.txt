@@ -50,6 +50,7 @@
 1 HiddenGamesScreenTests
 1 LegacySaveLoadTests
 1 MenuStateAcrossSessionsTests
+1 MusicSettingsTests
 1 OversizedDiskIconTests
 1 PlayTabTests
 

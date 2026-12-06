@@ -61,7 +61,8 @@ final class SoundFontFilesTests: XCTestCase {
         try config.setMidiPlayer(EngineConfig.sonivox)
         let lines = try String(contentsOf: config.url, encoding: .utf8)
             .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        XCTAssertEqual(lines, [engineLines[0], "midi_player_string \"SONiVOX EAS Wavetable\"",
+        // The key keeps the engine's padding (#611).
+        XCTAssertEqual(lines, [engineLines[0], "midi_player_string           \"SONiVOX EAS Wavetable\"",
                                engineLines[2], engineLines[3]])
     }
 
@@ -149,7 +150,7 @@ final class SoundFontFilesTests: XCTestCase {
         XCTAssertEqual(config.midiPlayer(), "FluidSynth: Alpha.sf2")
         try config.setMidiPlayer(EngineConfig.sonivox)
         let text = try String(contentsOf: config.url, encoding: .utf8)
-        XCTAssertEqual(text, [engineLines[0] + "\r", "midi_player_string \"SONiVOX EAS Wavetable\"\r",
+        XCTAssertEqual(text, [engineLines[0] + "\r", "midi_player_string           \"SONiVOX EAS Wavetable\"\r",
                               engineLines[2] + "\r", ""].joined(separator: "\n"))
     }
 

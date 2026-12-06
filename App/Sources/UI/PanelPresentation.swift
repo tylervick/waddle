@@ -26,6 +26,8 @@ final class SettingsPresentation {
     /// Screens pushed over Settings, outermost last.
     enum Route: Hashable {
         case files
+        /// The music synth and SoundFont (#611).
+        case music
         case hiddenGames
         case about
         case license(title: String, filename: String)
@@ -42,6 +44,8 @@ final class SettingsPresentation {
     /// Files' confirmation before deleting the SoundFont that plays the
     /// music (#610): the SoundFonts waiting on it.
     var filesSoundFontsPendingDelete: [String] = []
+    /// Music's alert when a choice could not be saved (#611): its message.
+    var musicSaveError: String?
     /// About's share sheet and its failure alert.
     var exportedZip: URL?
     var exportError: String?
@@ -56,7 +60,7 @@ final class SettingsPresentation {
     /// Whether one of Settings' alerts or confirmation dialogs is up: what
     /// UIKit shows as a `UIAlertController`. Not the sheets.
     var hasDialogUp: Bool {
-        !filesDeleteBlocked.isEmpty || !filesSoundFontsPendingDelete.isEmpty
+        !filesDeleteBlocked.isEmpty || !filesSoundFontsPendingDelete.isEmpty || musicSaveError != nil
             || exportError != nil || confirmBugReport
             || mailUnavailable || confirmUsageReset
     }
