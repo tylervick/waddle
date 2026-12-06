@@ -72,7 +72,14 @@ container changed size. Review of pull request 625 found both gates leak:
   `safeAreaPadding` stand-in does not move the scroll view's content insets
   the way the real bar does, so it could not see the first leak.
 - `GamePageTests.testTheArtKeepsItsSizeWhileTheBarMinimizes` drives the real
-  bar on CI's iPhone through the `WADDLE_TEST_MINIMIZE_BAR` seam.
+  bar on CI's iPhone through the `WADDLE_TEST_MINIMIZE_BAR` seam. It knows
+  the bar minimized because the bar's own title text leaves the tree; the
+  back button is no sign, since a closed Duo keeps it in the status column.
+  It skips, saying why, before iOS 27 (nothing minimizes) and where the page
+  opens as the column beside the shelf: there it is not under the stack's
+  bar, and in an iPad's portrait column it does not scroll. Its first version
+  checked for a back button and failed on the iPad leg that runs after a
+  merge, while the pull request's iPhone-only check was green.
 
 `closed-duo-before-after.webp` (in `assets/game-page-scroll-2026-12-05/`):
 `main` above, the first version of the fix below, at rest and after one, two
