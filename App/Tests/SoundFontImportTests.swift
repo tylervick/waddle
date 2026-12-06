@@ -12,6 +12,7 @@ final class SoundFontImportTests: XCTestCase {
     var library: LibraryService!
     var tmp: URL!
     var soundFontDir: URL!
+    var notices: ImportNotices!
 
     override func setUpWithError() throws {
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
@@ -22,7 +23,8 @@ final class SoundFontImportTests: XCTestCase {
         let store = WADStore(directory: tmp.appendingPathComponent("WADs", isDirectory: true))
         library = LibraryService(context: ModelContext(container), store: store)
         library.bundledContentDirectory = try FreedoomFixture.directory()
-        importer = ImportService(library: library, store: store, notices: ImportNotices(),
+        notices = ImportNotices()
+        importer = ImportService(library: library, store: store, notices: notices,
                                  usage: UsageStore(directory: tmp.appendingPathComponent("Diagnostics")))
         soundFontDir = tmp.appendingPathComponent("SoundFonts", isDirectory: true)
         importer.soundFonts = SoundFontStore(directory: soundFontDir)
@@ -57,7 +59,10 @@ final class SoundFontImportTests: XCTestCase {
         let sf2 = try write("Alpha.sf2", Self.riff(form: "sfbk"))
         let sf3 = try write("Beta.sf3", Self.riff(form: "sfbk", body: Data(repeating: 9, count: 80)))
         let outcome = await importer.importFiles(at: [sf2, sf3], from: .picker)
-        XCTAssertEqual(outcome.imported.sorted(), ["Alpha", "Beta"])
+        XCTAssertEqual(outcome.soundFonts.sorted(), ["Alpha", "Beta"])
+        // Not the library's `imported`, which the WAD usage count reads
+        // (review of PR #630).
+        XCTAssertEqual(outcome.imported, [])
         XCTAssertTrue(outcome.rejected.isEmpty, "\(outcome.rejected)")
         XCTAssertEqual(stored(), ["Alpha.sf2", "Beta.sf3"])
         XCTAssertTrue(try library.allWADs().isEmpty, "a SoundFont got a library row")
@@ -67,7 +72,7 @@ final class SoundFontImportTests: XCTestCase {
         let url = tmp.appendingPathComponent("download")
         try Self.riff(form: "sfbk").write(to: url)
         let outcome = await importer.importFile(at: url, from: .link)
-        XCTAssertEqual(outcome.imported, ["download"])
+        XCTAssertEqual(outcome.soundFonts, ["download"])
         XCTAssertEqual(stored(), ["download.sf2"])
     }
 
@@ -77,7 +82,7 @@ final class SoundFontImportTests: XCTestCase {
         let notRIFF = try write("fake.sf2", Data("this is not a soundfont".utf8))
         let wave = try write("song.sf2", Self.riff(form: "WAVE"))
         let outcome = await importer.importFiles(at: [notRIFF, wave], from: .picker)
-        XCTAssertTrue(outcome.imported.isEmpty)
+        XCTAssertTrue(outcome.soundFonts.isEmpty)
         XCTAssertEqual(outcome.rejected["fake.sf2"], SoundFontStore.notASoundFontReason)
         XCTAssertEqual(outcome.rejected["song.sf2"], SoundFontStore.notASoundFontReason)
         XCTAssertEqual(stored(), [])
@@ -98,14 +103,16 @@ final class SoundFontImportTests: XCTestCase {
         _ = await importer.importFile(at: first, from: .picker)
         let again = try write("Copy of Alpha.sf2", Self.riff(form: "sfbk"))
         let duplicate = await importer.importFile(at: again, from: .picker)
-        XCTAssertEqual(duplicate.duplicates, ["Alpha"])
-        XCTAssertTrue(duplicate.imported.isEmpty)
+        XCTAssertEqual(duplicate.soundFontDuplicates, ["Alpha"])
+        XCTAssertTrue(duplicate.soundFonts.isEmpty)
+        // Not "already in library": SoundFonts are not in it (review of PR #630).
+        XCTAssertEqual(ImportNotices.summary(of: duplicate), "1 SoundFont already added")
         let other = tmp.appendingPathComponent("other", isDirectory: true)
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         let clash = other.appendingPathComponent("Alpha.sf2")
         try Self.riff(form: "sfbk", body: Data(repeating: 1, count: 64)).write(to: clash)
         let unique = await importer.importFile(at: clash, from: .picker)
-        XCTAssertEqual(unique.imported, ["Alpha (2)"])
+        XCTAssertEqual(unique.soundFonts, ["Alpha (2)"])
         XCTAssertEqual(stored(), ["Alpha (2).sf2", "Alpha.sf2"])
     }
 
@@ -121,7 +128,8 @@ final class SoundFontImportTests: XCTestCase {
                                  provider: { pos, len in bytes.subdata(in: Int(pos)..<Int(pos) + len) })
         }
         let outcome = await importer.importFile(at: zipURL, from: .picker)
-        XCTAssertEqual(outcome.imported.sorted(), ["Gamma", "maps"], "\(outcome.rejected)")
+        XCTAssertEqual(outcome.soundFonts, ["Gamma"], "\(outcome.rejected)")
+        XCTAssertEqual(outcome.imported, ["maps"], "\(outcome.rejected)")
         XCTAssertEqual(stored(), ["Gamma.sf2"])
         XCTAssertEqual(try library.allWADs().map(\.filename), ["maps.wad"])
     }
@@ -151,8 +159,8 @@ final class SoundFontImportTests: XCTestCase {
         try Self.riff(form: "sfbk", body: Data(UUID().uuidString.utf8)).write(to: loose)
         defer { try? FileManager.default.removeItem(at: loose) }
         let outcome = await importer.adoptLooseFiles()
-        XCTAssertTrue(outcome.imported.contains((loose.lastPathComponent as NSString).deletingPathExtension),
-                      "\(outcome.imported) \(outcome.rejected)")
+        XCTAssertTrue(outcome.soundFonts.contains((loose.lastPathComponent as NSString).deletingPathExtension),
+                      "\(outcome.soundFonts) \(outcome.rejected)")
         XCTAssertTrue(stored().contains(loose.lastPathComponent))
         XCTAssertFalse(FileManager.default.fileExists(atPath: loose.path), "the loose copy stayed")
     }
@@ -163,7 +171,78 @@ final class SoundFontImportTests: XCTestCase {
         let name = String(repeating: "音", count: 60) + ".sf2"   // 184 bytes
         let url = try write(name, Self.riff(form: "sfbk"))
         let outcome = await importer.importFile(at: url, from: .picker)
-        XCTAssertEqual(outcome.imported, [(name as NSString).deletingPathExtension])
+        XCTAssertEqual(outcome.soundFonts, [(name as NSString).deletingPathExtension])
         XCTAssertEqual(stored(), [name])
+    }
+
+    /// Past the cap, the name is cut on a character boundary to at most 200
+    /// bytes, keeping `.sf2` (review of PR #630: the 184-byte case never
+    /// reached the cut).
+    func testANameOverTheCapIsCutWholeCharactersKeepingTheExtension() async throws {
+        let name = String(repeating: "音", count: 70) + ".sf2"   // 214 bytes
+        let url = try write(name, Self.riff(form: "sfbk"))
+        _ = await importer.importFile(at: url, from: .picker)
+        let names = stored()
+        XCTAssertEqual(names.count, 1)
+        let kept = try XCTUnwrap(names.first)
+        XCTAssertLessThanOrEqual(kept.utf8.count, ImportFilename.maxBytes)
+        XCTAssertTrue(kept.hasSuffix(".sf2"), kept)
+        XCTAssertTrue(name.hasPrefix((kept as NSString).deletingPathExtension), kept)
+        XCTAssertGreaterThan(kept.utf8.count, 190, "cut far more than needed: \(kept.utf8.count) bytes")
+    }
+
+    // MARK: - Review of PR #630
+
+    /// Finding 1: a zip may carry at most `maxSoundFontEntries` SoundFonts;
+    /// more refuses it whole, before anything is copied.
+    func testAZipWithTooManySoundFontsIsRefused() async throws {
+        importer.maxZipSoundFonts = 2
+        let zipURL = tmp.appendingPathComponent("pack.zip")
+        let archive = try Archive(url: zipURL, accessMode: .create)
+        for i in 0..<3 {
+            let bytes = Self.riff(form: "sfbk", body: Data("font \(i)".utf8))
+            try archive.addEntry(with: "f\(i).sf2", type: .file, uncompressedSize: Int64(bytes.count),
+                                 provider: { pos, len in bytes.subdata(in: Int(pos)..<Int(pos) + len) })
+        }
+        let outcome = await importer.importFile(at: zipURL, from: .picker)
+        XCTAssertEqual(outcome.rejected["pack.zip"], "This zip holds more than 2 SoundFonts, the import limit.")
+        XCTAssertEqual(stored(), [])
+        XCTAssertEqual(ZipExtractor.Refusal.tooManySoundFonts(limit: ZipExtractor.maxSoundFontEntries).reason,
+                       "This zip holds more than 16 SoundFonts, the import limit.")
+    }
+
+    /// Finding 1: the folder holds at most `maxFiles` SoundFonts.
+    func testAFullFolderRefusesAnotherSoundFont() async throws {
+        importer.soundFonts.maxFiles = 1
+        _ = await importer.importFile(at: try write("A.sf2", Self.riff(form: "sfbk")), from: .picker)
+        let outcome = await importer.importFile(
+            at: try write("B.sf2", Self.riff(form: "sfbk", body: Data("other".utf8))), from: .picker)
+        XCTAssertEqual(outcome.rejected["B.sf2"], SoundFontStore.fullReason(limit: 1))
+        XCTAssertEqual(stored(), ["A.sf2"])
+    }
+
+    /// Finding 2: `prepare()`, run at every launch, sweeps the partial file
+    /// an interrupted copy left.
+    func testPrepareRemovesAnInterruptedCopy() throws {
+        try FileManager.default.createDirectory(at: soundFontDir, withIntermediateDirectories: true)
+        let partial = soundFontDir.appendingPathComponent(WADStore.partialCopyPrefix + "Big.sf2")
+        try Data(repeating: 1, count: 128).write(to: partial)
+        try SoundFontStore(directory: soundFontDir).prepare()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: partial.path))
+    }
+
+    /// Finding 3: a game and a SoundFont with the same base name in one
+    /// import are both announced.
+    func testASoundFontNamedLikeAGameIsStillAnnounced() async throws {
+        let zipURL = tmp.appendingPathComponent("doom.zip")
+        let archive = try Archive(url: zipURL, accessMode: .create)
+        for (path, bytes) in [("Doom.sf2", Self.riff(form: "sfbk")),
+                              ("Doom.wad", makeWAD(magic: "PWAD", lumps: ["MAP01"]))] {
+            try archive.addEntry(with: path, type: .file, uncompressedSize: Int64(bytes.count),
+                                 provider: { pos, len in bytes.subdata(in: Int(pos)..<Int(pos) + len) })
+        }
+        let outcome = await importer.importFile(at: zipURL, from: .picker)
+        let text = try XCTUnwrap(ImportNotices.summary(of: outcome))
+        XCTAssertTrue(text.contains("Added SoundFont Doom"), text)
     }
 }

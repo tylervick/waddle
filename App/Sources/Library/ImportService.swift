@@ -55,6 +55,13 @@ struct ImportOutcome: Equatable {
     /// 1 GB, the import limit." Every one also has its entry in `rejected`.
     /// `ImportNotices.summary` shows the first and counts the rest.
     var explained: [String] = []
+    /// SoundFonts copied into the SoundFont folder (#609), by name without
+    /// extension. Kept apart from `imported`, which is the library's: a
+    /// SoundFont is not a WAD, has no row, and must not be folded into a
+    /// game's banner line or the usage count of WADs (review of PR #630).
+    var soundFonts: [String] = []
+    /// SoundFonts whose bytes were already in the folder.
+    var soundFontDuplicates: [String] = []
 
     /// Records `name` as rejected for `reason`, and with `explained` also
     /// gives the banner a line that says so.
@@ -82,6 +89,8 @@ struct ImportOutcome: Equatable {
         keptForSaves += other.keptForSaves
         keptForSession += other.keptForSession
         explained += other.explained
+        soundFonts += other.soundFonts
+        soundFontDuplicates += other.soundFontDuplicates
         for (name, reason) in other.rejected {
             var candidate = name
             var counter = 2
@@ -278,6 +287,7 @@ final class ImportService {
     var maxZipTotalBytes: Int64 = ZipExtractor.maxTotalBytes
     var maxZipGameEntries: Int = ZipExtractor.maxGameEntries
     var maxZipEntries: Int = ZipExtractor.maxEntries
+    var maxZipSoundFonts: Int = ZipExtractor.maxSoundFontEntries
 
     /// Reason recorded for every zip entry ZipExtractor skips for being
     /// over the size cap. Shared by both extraction paths and matched by
@@ -495,7 +505,8 @@ final class ImportService {
                 || ImportFileType(extension: url.pathExtension) == .zip
             do {
                 let limits = ZipExtractor.Limits(entryBytes: maxZipEntryBytes, totalBytes: maxZipTotalBytes,
-                                                 gameEntries: maxZipGameEntries, entries: maxZipEntries)
+                                                 gameEntries: maxZipGameEntries, entries: maxZipEntries,
+                                                 soundFonts: maxZipSoundFonts)
                 let extraction = try await Task.detached {
                     try ZipExtractor.extractGameFiles(from: url, limits: limits,
                                                       refusingPK3Layout: !namedZip)
@@ -662,7 +673,7 @@ final class ImportService {
     private func importSoundFont(url: URL, name: String, into outcome: inout ImportOutcome) async {
         let store = soundFonts
         let cap = maxSoundFontBytes
-        enum Result { case rejected(String), stored(SoundFontStore.Stored), failed }
+        enum Result { case rejected(String), stored(SoundFontStore.Stored), failed, full(Int) }
         let result = await Task.detached { () -> Result in
             guard SoundFontStore.hasSoundFontHeader(url) else {
                 return .rejected(SoundFontStore.notASoundFontReason)
@@ -670,10 +681,14 @@ final class ImportService {
             let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?
                 .int64Value ?? 0
             guard size <= cap else { return .rejected(SoundFontStore.oversizeReason(limit: cap)) }
-            guard let sha1 = try? WADStore.sha1(ofFileAt: url),
-                  let stored = try? store.store(fileAt: url, preferredName: name, sha1: sha1)
-            else { return .failed }
-            return .stored(stored)
+            guard let sha1 = try? WADStore.sha1(ofFileAt: url) else { return .failed }
+            do {
+                return .stored(try store.store(fileAt: url, preferredName: name, sha1: sha1))
+            } catch SoundFontStore.StoreError.full(let limit) {
+                return .full(limit)
+            } catch {
+                return .failed
+            }
         }.value
         switch result {
         case .rejected(let reason):
@@ -681,9 +696,11 @@ final class ImportService {
         case .failed:
             outcome.rejected[name] = "Could not copy the SoundFont into Waddle."
         case .stored(.imported(let stored)):
-            outcome.imported.append((stored as NSString).deletingPathExtension)
+            outcome.soundFonts.append((stored as NSString).deletingPathExtension)
         case .stored(.duplicate(let existing)):
-            outcome.duplicates.append((existing as NSString).deletingPathExtension)
+            outcome.soundFontDuplicates.append((existing as NSString).deletingPathExtension)
+        case .full(let limit):
+            outcome.reject(name, reason: SoundFontStore.fullReason(limit: limit), explained: true)
         }
     }
 

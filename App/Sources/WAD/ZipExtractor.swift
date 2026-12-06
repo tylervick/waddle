@@ -30,6 +30,13 @@ enum ZipExtractor {
     /// before anything is extracted. Far above any real mod archive.
     static let maxEntries = 10_000
 
+    /// An archive with more SoundFonts (`.sf2`, `.sf3`) than this is refused
+    /// whole (review of PR #630). They are not counted as game files, and
+    /// without a cap of their own only `maxEntries` bounded them: thousands
+    /// of tiny ones each paid a duplicate check against the whole folder.
+    /// SoundFont packs that ship several variants carry a handful.
+    static let maxSoundFontEntries = 16
+
     /// The caps one extraction runs under. `ImportService` builds one from
     /// its injectable seams so tests can use small values.
     struct Limits: Sendable, Equatable {
@@ -37,6 +44,7 @@ enum ZipExtractor {
         var totalBytes: Int64 = ZipExtractor.maxTotalBytes
         var gameEntries: Int = ZipExtractor.maxGameEntries
         var entries: Int = ZipExtractor.maxEntries
+        var soundFonts: Int = ZipExtractor.maxSoundFontEntries
     }
 
     /// Why a whole archive was refused. Nothing it held is extracted or
@@ -48,6 +56,8 @@ enum ZipExtractor {
         case tooManyGameFiles(limit: Int)
         /// It holds more entries of any kind than the cap.
         case tooManyEntries(limit: Int)
+        /// It holds more SoundFonts than the cap.
+        case tooManySoundFonts(limit: Int)
         /// An entry unpacked to more bytes than its header declared.
         case sizeMismatch
         /// Recognised as a zip only by its content and laid out like a pk3.
@@ -62,6 +72,8 @@ enum ZipExtractor {
                 return "This zip holds more than \(limit) WAD and DEH files, the import limit."
             case .tooManyEntries(let limit):
                 return "This zip holds more than \(limit) files, the import limit."
+            case .tooManySoundFonts(let limit):
+                return "This zip holds more than \(limit) SoundFonts, the import limit."
             case .sizeMismatch:
                 return "This zip is damaged: a file inside it is larger than the zip says."
             case .pk3Layout:
@@ -103,7 +115,7 @@ enum ZipExtractor {
         // A negative cap would otherwise first surface as a UInt64
         // conversion trap deep in the entry loop below.
         precondition(limits.entryBytes >= 0 && limits.totalBytes >= 0
-                     && limits.gameEntries >= 0 && limits.entries >= 0,
+                     && limits.gameEntries >= 0 && limits.entries >= 0 && limits.soundFonts >= 0,
                      "caps must be non-negative")
         let archive = try Archive(url: zipURL, accessMode: .read)
 
@@ -111,6 +123,7 @@ enum ZipExtractor {
         // decided before anything is written.
         var entryCount = 0
         var gameEntryCount = 0
+        var soundFontCount = 0
         var declaredTotal: UInt64 = 0
         var looksLikePK3 = false
         for entry in archive {
@@ -122,7 +135,7 @@ enum ZipExtractor {
             guard entry.type == .file, isGameFile(entry.path) else { continue }
             // SoundFonts (#609) are extracted like game files but are not
             // what the game-file cap counts: one zip often carries a few.
-            if !isSoundFont(entry.path) { gameEntryCount += 1 }
+            if isSoundFont(entry.path) { soundFontCount += 1 } else { gameEntryCount += 1 }
             // An oversize entry is skipped, not extracted, so it spends
             // nothing of the total.
             if entry.uncompressedSize <= UInt64(limits.entryBytes) {
@@ -132,6 +145,9 @@ enum ZipExtractor {
         if looksLikePK3 { throw Refusal.pk3Layout }
         if gameEntryCount > limits.gameEntries {
             throw Refusal.tooManyGameFiles(limit: limits.gameEntries)
+        }
+        if soundFontCount > limits.soundFonts {
+            throw Refusal.tooManySoundFonts(limit: limits.soundFonts)
         }
         if declaredTotal > UInt64(limits.totalBytes) {
             throw Refusal.tooLarge(limit: limits.totalBytes)

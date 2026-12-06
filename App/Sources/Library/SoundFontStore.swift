@@ -11,9 +11,25 @@ import Foundation
 /// until the player imports it again.
 struct SoundFontStore: Sendable {
     let directory: URL
+    /// The most SoundFonts the folder holds (review of PR #630). Each
+    /// import's duplicate check stats every file there, and the engine
+    /// lists each one as a device; 256 is far beyond any real collection.
+    /// Injectable for tests.
+    var maxFiles: Int = SoundFontStore.maxFiles
+
+    static let maxFiles = 256
 
     init(directory: URL = SoundFontFolder.url) {
         self.directory = directory
+    }
+
+    enum StoreError: Error, Equatable {
+        /// The folder already holds `maxFiles` SoundFonts.
+        case full(limit: Int)
+    }
+
+    static func fullReason(limit: Int) -> String {
+        "Waddle already holds \(limit) SoundFonts, the limit. Delete some first."
     }
 
     /// Files over this are refused, the same cap as a zip entry. Dynamic
@@ -43,8 +59,13 @@ struct SoundFontStore: Sendable {
     /// Excluding the directory excludes everything in it. Run at every
     /// launch, not only at creation: a restore or a move to a new device
     /// can drop the flag.
+    ///
+    /// Also removes any `.partial-*` file an interrupted copy left (review of
+    /// PR #630): up to 512 MB of dead weight, and a truncated file the engine
+    /// would otherwise offer as a device.
     func prepare() throws {
         try DiagnosticsPaths.ensureExcludedDirectory(directory)
+        WADStore(directory: directory).removePartialCopies()
     }
 
     /// The SoundFont files in the folder, by name.
@@ -65,7 +86,7 @@ struct SoundFontStore: Sendable {
     /// a clash (`Name (2).sf2`, as the WAD store does), unless a file with
     /// the same bytes is there already. `sha1` is the source's.
     func store(fileAt source: URL, preferredName: String, sha1: String) throws -> Stored {
-        try prepare()
+        try DiagnosticsPaths.ensureExcludedDirectory(directory)
         let fm = FileManager.default
         let size = (try fm.attributesOfItem(atPath: source.path)[.size] as? NSNumber)?.int64Value
         for name in filenames() {
@@ -78,6 +99,7 @@ struct SoundFontStore: Sendable {
                 return .duplicate(name)
             }
         }
+        if filenames().count >= maxFiles { throw StoreError.full(limit: maxFiles) }
         let name = try WADStore(directory: directory).storeVerifiedCopy(
             of: source, preferredName: preferredName, expectedSHA1: sha1, reserved: [],
             headroom: 0, availableCapacity: { _ in nil })

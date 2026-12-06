@@ -130,6 +130,17 @@ static void ScanDir(const char *dir, boolean makedir)
             break;
         }
 
+#ifdef WOOF_IOS
+        // Waddle patch (review of PR #630): a hidden file is never a
+        // SoundFont the player has. The app copies into a ".partial-" file
+        // and renames it into place, so an interrupted copy leaves a
+        // truncated one behind until the next launch sweeps it.
+        if (M_BaseName(filename)[0] == '.')
+        {
+            continue;
+        }
+#endif
+
         array_push(soundfonts, M_StringDuplicate(filename));
     }
 
