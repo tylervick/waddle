@@ -101,12 +101,19 @@ extension PlayTabTests {
 
     // MARK: helpers
 
-    /// SpringBoard's resize grabber for this app's window, or nil where
-    /// windows cannot be resized.
+    /// SpringBoard's resize grabber at the bottom-right corner of this
+    /// app's window, or nil where windows cannot be resized.
+    ///
+    /// SpringBoard names both corners `resize-grabber` and tells them apart
+    /// by value. A window against the screen's left edge has only the
+    /// bottom-left one, so the query asks for the bottom-right one by value
+    /// rather than taking whichever grabber comes first.
     @MainActor
     static func resizeGrabber(in springboard: XCUIApplication) -> XCUIElement? {
-        let grabber = springboard.descendants(matching: .any).matching(identifier: "resize-grabber").firstMatch
-        return grabber.waitForExistence(timeout: 3) ? grabber : nil
+        let any = springboard.descendants(matching: .any).matching(identifier: "resize-grabber").firstMatch
+        guard any.waitForExistence(timeout: 3) else { return nil }
+        return springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'resize-grabber' AND value == 'Bottom Right'")).firstMatch
     }
 
     /// Drags the grabber (the window's bottom-right corner) so that the
@@ -119,33 +126,63 @@ extension PlayTabTests {
         start.press(forDuration: 0.6, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
     }
 
-    /// The window back to the whole screen: dragged out to the screen's
-    /// right edge, then, if the system kept its left edge in place, moved
-    /// to the left edge and dragged out again.
+    /// The window back to the whole screen, by the window's frame rather
+    /// than by a count of tries (issue #628).
+    ///
+    /// Each round reads the frame and, while the window is not full width,
+    /// taps Zoom in the window's controls, and if that does not fill the
+    /// screen, drags the bottom-right grabber to the screen's right edge.
+    /// It stops when the window is full width or after `deadline` seconds.
+    ///
+    /// It never moves the window by its top edge. Moved against the left
+    /// edge, a 375 pt window has only a bottom-left grabber, and neither a
+    /// grabber drag nor a move to the right widened it again
+    /// (`a-narrowed-ipad-window-drops-the-inspector.md`).
     @MainActor
-    func restoreFullWidth(_ app: XCUIApplication, grabber: XCUIElement, springboard: XCUIApplication) {
+    func restoreFullWidth(_ app: XCUIApplication, grabber: XCUIElement, springboard: XCUIApplication,
+                          deadline: TimeInterval = 60) {
         let screen = springboard.windows.firstMatch.frame
-        for _ in 0..<3 {
-            let window = app.windows.firstMatch.frame
-            if window.minX <= 0.5, window.width >= screen.width - 0.5 { return }
+        func isFull(_ frame: CGRect) -> Bool { frame.minX <= 0.5 && frame.width >= screen.width - 0.5 }
+        let controls = springboard.descendants(matching: .any)
+            .matching(identifier: "window-controls:com.tylervick.waddle").firstMatch
+        let zoom = springboard.buttons["Zoom-button"]
+        let giveUp = Date().addingTimeInterval(deadline)
+        var zooms = (tried: 0, took: 0)
+        var drags = (tried: 0, took: 0)
+        var window = app.windows.firstMatch.frame
+        while !isFull(window), Date() < giveUp {
             print("restoreFullWidth: window \(window) on \(screen)")
-            if window.minX > 0.5 {
-                // Moved by its top edge, above the app's own bar.
-                let grip = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
-                    .withOffset(CGVector(dx: 0, dy: 8))
-                grip.press(forDuration: 0.6, thenDragTo: grip.withOffset(CGVector(dx: -window.minX, dy: 0)),
-                           withVelocity: .slow, thenHoldForDuration: 0.3)
-                _ = waitUntilTrue(timeout: 3) { app.windows.firstMatch.frame.minX <= 0.5 }
+            if controls.exists {
+                controls.tap()
+                if zoom.waitForExistence(timeout: 3) {
+                    zoom.tap()
+                    zooms.tried += 1
+                    if waitUntilTrue(timeout: 3, { isFull(app.windows.firstMatch.frame) }) { zooms.took += 1 }
+                }
+                window = app.windows.firstMatch.frame
+                print("restoreFullWidth: after zoom \(zooms.tried), window \(window)")
+                if isFull(window) { break }
             }
-            drag(grabber, toWidth: screen.width + 40, of: app)
-            _ = waitUntilTrue(timeout: 3) {
-                let now = app.windows.firstMatch.frame
-                return now.minX <= 0.5 && now.width >= screen.width - 0.5
+            if grabber.exists {
+                let start = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                start.press(forDuration: 0.6,
+                            thenDragTo: start.withOffset(CGVector(dx: screen.maxX - 2 - grabber.frame.midX, dy: 0)),
+                            withVelocity: .slow, thenHoldForDuration: 0.5)
+                drags.tried += 1
+                if waitUntilTrue(timeout: 3, { isFull(app.windows.firstMatch.frame) }) { drags.took += 1 }
+                window = app.windows.firstMatch.frame
+                print("restoreFullWidth: after drag \(drags.tried), window \(window)")
+            } else {
+                Thread.sleep(forTimeInterval: 1)
+                window = app.windows.firstMatch.frame
             }
         }
-        let window = app.windows.firstMatch.frame
-        XCTAssertTrue(window.minX <= 0.5 && window.width >= screen.width - 0.5,
-                      "could not give the window the whole screen back: \(window) on \(screen)")
+        XCTAssertTrue(isFull(window),
+                      "could not give the window the whole screen back in \(Int(deadline)) s: \(window) on \(screen); "
+                      + "Zoom filled it \(zooms.took) of \(zooms.tried) times"
+                      + (controls.exists ? "" : " (the window has no controls)")
+                      + ", the grabber drag \(drags.took) of \(drags.tried) times"
+                      + (grabber.exists ? "" : " (there is no bottom-right grabber)"))
     }
 
     func waitUntilTrue(timeout: TimeInterval = 8, _ condition: () -> Bool) -> Bool {
