@@ -291,14 +291,17 @@ final class SoundFontImportTests: XCTestCase {
 
     /// A zip with a WAD and one SoundFont, whose SoundFont entry `patch`
     /// damages in both its local and central headers.
-    private func zipWithDamagedSoundFont(_ patch: (inout [UInt8], _ local: Int, _ central: Int) -> Void) throws -> URL {
+    private func zipWithDamagedSoundFont(withWAD: Bool = true,
+                                         _ patch: (inout [UInt8], _ local: Int, _ central: Int) -> Void) throws -> URL {
         let url = tmp.appendingPathComponent("damaged.zip")
         let archive = try Archive(url: url, accessMode: .create)
         let wad = makeWAD(magic: "PWAD", lumps: ["MAP01"])
         let font = Self.riff(form: "sfbk", body: Data(repeating: 5, count: 900))
-        try archive.addEntry(with: "maps.wad", type: .file, uncompressedSize: Int64(wad.count),
-                             compressionMethod: .deflate,
-                             provider: { pos, len in wad.subdata(in: Int(pos)..<Int(pos) + len) })
+        if withWAD {
+            try archive.addEntry(with: "maps.wad", type: .file, uncompressedSize: Int64(wad.count),
+                                 compressionMethod: .deflate,
+                                 provider: { pos, len in wad.subdata(in: Int(pos)..<Int(pos) + len) })
+        }
         try archive.addEntry(with: "bad.sf2", type: .file, uncompressedSize: Int64(font.count),
                              provider: { pos, len in font.subdata(in: Int(pos)..<Int(pos) + len) })
         var bytes = [UInt8](try Data(contentsOf: url))
@@ -334,7 +337,7 @@ final class SoundFontImportTests: XCTestCase {
         XCTAssertEqual(outcome.soundFontsUnreadable, 1)
         XCTAssertEqual(stored(), [])
         let text = try XCTUnwrap(ImportNotices.summary(of: outcome))
-        XCTAssertTrue(text.contains("1 SoundFont in a zip could not be read and was skipped"), text)
+        XCTAssertTrue(text.contains("1 SoundFont in a zip could not be unpacked and was skipped"), text)
     }
 
     /// The same for a SoundFont whose headers understate its size, which
@@ -359,5 +362,30 @@ final class SoundFontImportTests: XCTestCase {
         outcome.soundFontsSkipped = 4
         let text = try XCTUnwrap(ImportNotices.summary(of: outcome))
         XCTAssertEqual(text, "4 SoundFonts skipped: one zip adds at most 16, within its 1 GB import limit")
+    }
+
+    // MARK: - Re-review of PR #634
+
+    /// A zip holding nothing but a SoundFont that will not unpack is kept as
+    /// a failure (adoption must not delete its only copy), but its reason
+    /// speaks of the SoundFont, not of missing WAD or DEH files.
+    func testAZipOfOnlyABadSoundFontIsNotCalledEmpty() async throws {
+        let url = try zipWithDamagedSoundFont(withWAD: false) { bytes, local, central in
+            bytes[local + 8] = 12; bytes[local + 9] = 0
+            bytes[central + 10] = 12; bytes[central + 11] = 0
+        }
+        let outcome = await importer.importFile(at: url, from: .picker)
+        XCTAssertEqual(outcome.rejected, ["damaged.zip": ImportService.soundFontsOnlyNotAddedReason])
+        XCTAssertEqual(outcome.soundFontsUnreadable, 1)
+        XCTAssertFalse(ImportService.soundFontsOnlyNotAddedReason.contains("WAD"))
+    }
+
+    /// The line covers any failure to unpack, a full disk included, so it
+    /// does not claim the SoundFont was unreadable.
+    func testTheUnpackLineCoversEveryFailure() throws {
+        var outcome = ImportOutcome()
+        outcome.soundFontsUnreadable = 2
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+                       "2 SoundFonts in zips could not be unpacked and were skipped")
     }
 }

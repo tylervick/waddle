@@ -289,6 +289,11 @@ final class ImportService {
     var soundFonts = SoundFontStore()
     var maxSoundFontBytes: Int64 = SoundFontStore.maxBytes
 
+    /// The reason recorded for a zip that held SoundFonts but no game files,
+    /// when none of its SoundFonts could be added; the banner's SoundFont
+    /// lines say why.
+    static let soundFontsOnlyNotAddedReason = "None of the SoundFonts inside the zip could be added."
+
     /// Injectable seams for tests only, as `maxZipEntryBytes` is: the caps
     /// that refuse a whole zip (#516). Production always uses
     /// ZipExtractor's own defaults of 1 GiB, 64 game files and 10,000
@@ -540,7 +545,14 @@ final class ImportService {
                         // handed over through the zip document type, say) is
                         // not a game download at all, so it keeps the
                         // rejection it had before content sniffing.
-                        outcome.rejected[name] = namedZip
+                        // A zip that held only SoundFonts, none of which
+                        // could be added, is still recorded as failed, so
+                        // adoption keeps its only copy, but not as empty
+                        // (re-review of PR #634).
+                        let heldSoundFonts = extraction.skippedSoundFonts + extraction.unreadableSoundFonts > 0
+                        outcome.rejected[name] = heldSoundFonts
+                            ? Self.soundFontsOnlyNotAddedReason
+                            : namedZip
                             ? "No WAD or DEH files inside the zip."
                             : "Unsupported file type."
                     }

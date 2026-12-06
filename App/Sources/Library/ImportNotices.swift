@@ -203,8 +203,10 @@ final class ImportNotices {
         }
         if outcome.soundFontsUnreadable > 0 {
             let count = outcome.soundFontsUnreadable
-            parts.append(count == 1 ? "1 SoundFont in a zip could not be read and was skipped"
-                         : "\(count) SoundFonts in zips could not be read and were skipped")
+            // "Unpacked", not "read": the count includes any failure to
+            // write one out, a full disk among them (re-review of PR #634).
+            parts.append(count == 1 ? "1 SoundFont in a zip could not be unpacked and was skipped"
+                         : "\(count) SoundFonts in zips could not be unpacked and were skipped")
         }
         if !outcome.soundFontDuplicates.isEmpty {
             let count = outcome.soundFontDuplicates.count
