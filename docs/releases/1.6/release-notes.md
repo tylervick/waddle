@@ -19,16 +19,16 @@ The test plan is `test-plan.md` beside this file. "Review reports" below are the
 
 **Range.** `61c5b36..4feeec1`: 104 merged pull requests on the first-parent line (#393 to #616) and no direct commits. Every one was read from its description and linked issue; the ones that change the app were also checked against the diff. Builds 296 and 297 were 1.5 TestFlight builds that never went to the store, so their changes (#395, #397, both CI/process only) are in this range too. Nothing is doubtful about the lower bound.
 
-**Merged since `4feeec1`.** Four more pull requests, so the release range is `61c5b36..7edf14b` (108 pull requests), and `main` is one CI-only commit past it:
+**Merged since `4feeec1`.** Four more pull requests, so the release range is `61c5b36..7edf14b` (108 pull requests), and `main` is one commit past it, which changes no file that reaches the app:
 
 | PR | Commit | What it is | In the binary? |
 |---|---|---|---|
 | #619 | `aedfbc7` | third-party notices: `Licenses/BUNDLED-COMPONENTS.txt` in the bundle, a row on the About screen, and a check (`Scripts/check-bundled-notices.sh`) | yes (build 354) |
 | #623 | `234d345` | these documents, the 1.6 What's New and checklist corrections | no |
 | #621 | `7edf14b` | the privacy manifest declares System boot time (35F9.1), closing #564; `Scripts/archive.sh` now checks the manifest against the archived binary | yes (**build 355**) |
-| #618 | `6a5421b` | CI only: a pull request runs the UI test classes it changes | no |
+| #618 | `6a5421b` | CI and UI-test tooling: a pull request runs the UI test classes it changes | no file that reaches the app; it still makes **build 356** (below) |
 
-**Candidate build: build 355, at `7edf14b`** (the merge of #621). It is VALID in App Store Connect and green in CI, both UI legs and the simulator upgrade rehearsal. The commit after it, `6a5421b` (#618), changes CI only and makes no build. **The test plan is to be run on build 355.** **Do not submit build 354** (`aedfbc7`, #619 before #621): it lacks the System boot time declaration. If anything that reaches the binary merges before submission, the build it makes becomes the candidate and the P0 tier is run again on it.
+**Candidate build: build 355, at `7edf14b`** (the merge of #621). It is VALID in App Store Connect and green in CI, both UI legs and the simulator upgrade rehearsal. The commit after it, `6a5421b` (#618), changes no file that reaches the app, but it does make a TestFlight build: `Scripts/release-due.sh` counts `Scripts/ui-test-selection.sh` as a binary change, because it excludes only `Scripts/test-*.sh` and `Scripts/check-*.sh`. On `main`'s CI run 47596514961, "testflight / Anything to ship?" answered yes and "Archive and upload" was queued when this was written, so **build 356 is expected from `6a5421b`** (not yet uploaded or tagged at the time of writing), with an app unchanged from 355. **355 stays the candidate**, because the pre-submission checks ran on it. The gate is being corrected in #629, which names the UI-test helper scripts out of `release-due.sh`. **The test plan is to be run on build 355.** **Do not submit build 354** (`aedfbc7`, #619 before #621): it lacks the System boot time declaration. If anything that reaches the binary merges before submission, the build it makes becomes the candidate and the P0 tier is run again on it.
 
 **Not in this release** (checked 2026-12-05 after build 355; re-check before submitting):
 
