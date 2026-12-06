@@ -84,4 +84,5 @@ restores by name), so existing installs were safe; fresh ones were not. Moving
 FluidSynth last, after OPL3, made EAS the result in all three rows. That is a
 Waddle patch, recorded in `Engine/WOOF_UPSTREAM.md`. Anyone re-vendoring Woof
 must keep it: a three-way merge that takes upstream's order back would bring
-the silent switch back with it.
+the silent switch back with it. `Scripts/check-midi-module-order.sh` (#608)
+refuses that, run on every pull request through its suite.

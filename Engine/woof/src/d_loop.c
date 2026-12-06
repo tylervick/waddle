@@ -887,6 +887,17 @@ void TryRunTics(void)
         NetUpdate(); // check for new console commands
     }
 
+#ifdef WOOF_IOS
+    // Test seam (review of PR #620): NULL unless a Debug build's test asked
+    // for something to run at a tic boundary (WoofIOS_DebugRequestMidiReapply).
+    // A pointer, so a Release app, which never references the request, has
+    // the seam's code dead-stripped and keeps only this NULL check.
+    extern void (*WoofIOS_TicHook)(void);
+    if (WoofIOS_TicHook)
+    {
+        WoofIOS_TicHook();
+    }
+#endif
     // killough 3/16/98: change consoleplayer to displayplayer
     S_UpdateSounds(players[displayplayer].mo); // move positional sounds
 }

@@ -35,6 +35,7 @@
 #include "doomtype.h" // `boolean` typedef backing the `menuactive` extern below
 #include "i_printf.h"
 #include "m_argv.h"
+#include "m_array.h"
 #include "z_zone.h"  // pu_tag for the session-start seam
 // Weapon-select grid (WoofIOS_GetWeaponSelectState and friends):
 #include "d_items.h"  // weaponinfo[]
@@ -226,6 +227,11 @@ const char *WoofIOS_DebugAutomapBounds(void)
     return buf;
 }
 
+// The Debug-only re-apply seam's state, defined further down; reset at every
+// session start (review of PR #620).
+extern void (*WoofIOS_TicHook)(void);
+static int midi_reapplies;
+
 int WoofIOS_Run(int argc, char **argv)
 {
     // Because the host app's main() is SwiftUI's synthesized entry point
@@ -341,6 +347,15 @@ int WoofIOS_Run(int argc, char **argv)
     G_ResetSessionPlayers();
     extern void S_ResetSessionMusic(void);
     S_ResetSessionMusic();
+    // What the app reads after this session about its music (#608). Reset
+    // here, not only in I_InitMusic, so a session that ends before its music
+    // starts reports nothing rather than the previous session's fallback.
+    extern void I_ResetSessionMusicReport(void);
+    I_ResetSessionMusicReport();
+    // And the Debug-only re-apply request (review of PR #620): one that
+    // arrived after the last session's final tic must not fire in this one.
+    WoofIOS_TicHook = NULL;
+    midi_reapplies = 0;
 
     // Automap, HUD, rewind and renderer state the next session read before
     // rewriting it (issue #268). The SDL objects (gamepad, rumble, texture)
@@ -1677,6 +1692,87 @@ const char *WoofIOS_DebugWindowState(void)
     int w, h;
     I_DebugWindowSize(&w, &h);
     snprintf(buf, sizeof(buf), "win=%dx%d", w, h);
+    return buf;
+}
+
+// Issue #608: SoundFonts. The folder is copied, so the caller's string need
+// not outlive the call; it applies from the next session's I_InitMusic.
+void WoofIOS_SetSoundFontDirectory(const char *path)
+{
+#if defined (HAVE_FLUIDSYNTH)
+    extern void I_FL_SetSoundFontDirectory(const char *dir);
+    I_FL_SetSoundFontDirectory(path);
+#else
+    (void)path;
+#endif
+}
+
+const char *WoofIOS_MusicFallback(void)
+{
+    extern const char *I_MusicFallback(void);
+    return I_MusicFallback();
+}
+
+// Debug/test seam (review of PR #620): re-initialises the MIDI device that
+// is playing, exactly as the engine menu's SetMidiPlayer does when FluidSynth
+// Reverb or Chorus (or an OPL3 setting) is toggled. The request is taken at
+// the next tic boundary (d_loop.c), never inside the UIKit callback.
+void (*WoofIOS_TicHook)(void) = NULL;
+// Re-applies this session (WoofIOS_DebugMusicState's reapplied=).
+static int midi_reapplies;
+
+static void ServiceMidiReapply(void)
+{
+    WoofIOS_TicHook = NULL;
+    midi_reapplies++;
+    extern void I_SetMidiPlayer(void);
+    extern void S_StopMusic(void);
+    extern void S_RestartMusic(void);
+    extern void S_SetMusicVolume(int volume);
+    extern int snd_MusicVolume;
+    S_StopMusic();
+    I_SetMidiPlayer();
+    S_SetMusicVolume(snd_MusicVolume);
+    S_RestartMusic();
+}
+
+// Only the app's #if DEBUG seam calls this (EngineSession), so a Release
+// link drops it and ServiceMidiReapply with it.
+void WoofIOS_DebugRequestMidiReapply(void)
+{
+    WoofIOS_TicHook = ServiceMidiReapply;
+}
+
+bool WoofIOS_MusicFallbackIsWADSoundFont(void)
+{
+    extern boolean I_MusicFallbackIsWADSoundFont(void);
+    return I_MusicFallbackIsWADSoundFont();
+}
+
+const char *WoofIOS_DebugMusicState(void)
+{
+    extern const char *I_DebugMusicDevice(void);
+    extern const char *I_DebugMusicFormat(void);
+    extern const char *I_MusicFallback(void);
+    extern const char **I_DeviceList(void);
+    extern boolean I_MusicFallbackIsWADSoundFont(void);
+    extern const char *I_DebugSavedMidiPlayer(void);
+    static char buf[1024];
+    const char **devices = I_DeviceList();
+    int fluidsynth = 0;
+    for (int i = 0; i < array_size(devices); ++i)
+    {
+        if (!strncmp(devices[i], "FluidSynth: ", 12))
+        {
+            fluidsynth++;
+        }
+    }
+    snprintf(buf, sizeof(buf),
+             "dev=%s|fmt=%s|fallback=%s|fallbackwad=%d|fldevices=%d|saved=%s|"
+             "reapplied=%d",
+             I_DebugMusicDevice(), I_DebugMusicFormat(), I_MusicFallback(),
+             I_MusicFallbackIsWADSoundFont() ? 1 : 0, fluidsynth,
+             I_DebugSavedMidiPlayer(), midi_reapplies);
     return buf;
 }
 

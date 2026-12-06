@@ -619,9 +619,24 @@ static void *I_OAL_RegisterSong(void *data, int len)
     return NULL;
 }
 
+static const char **oal_devices = NULL;
+
+#ifdef WOOF_IOS
+// Waddle patch (#608): rebuilt every session, see I_FL_ResetDeviceList. The
+// entries belong to the modules; only the array is this file's.
+void I_OAL_ResetDeviceList(void)
+{
+#if defined (HAVE_FLUIDSYNTH)
+    extern void I_FL_ResetDeviceList(void);
+    I_FL_ResetDeviceList();
+#endif
+    array_free(oal_devices);
+}
+#endif
+
 static const char **I_OAL_DeviceList(void)
 {
-    static const char **devices = NULL;
+    const char **devices = oal_devices;
 
     if (array_size(devices))
     {
@@ -638,6 +653,7 @@ static const char **I_OAL_DeviceList(void)
         }
     }
 
+    oal_devices = devices;
     return devices;
 }
 
