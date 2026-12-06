@@ -227,6 +227,11 @@ const char *WoofIOS_DebugAutomapBounds(void)
     return buf;
 }
 
+// The Debug-only re-apply seam's state, defined further down; reset at every
+// session start (review of PR #620).
+extern void (*WoofIOS_TicHook)(void);
+static int midi_reapplies;
+
 int WoofIOS_Run(int argc, char **argv)
 {
     // Because the host app's main() is SwiftUI's synthesized entry point
@@ -347,6 +352,10 @@ int WoofIOS_Run(int argc, char **argv)
     // starts reports nothing rather than the previous session's fallback.
     extern void I_ResetSessionMusicReport(void);
     I_ResetSessionMusicReport();
+    // And the Debug-only re-apply request (review of PR #620): one that
+    // arrived after the last session's final tic must not fire in this one.
+    WoofIOS_TicHook = NULL;
+    midi_reapplies = 0;
 
     // Automap, HUD, rewind and renderer state the next session read before
     // rewriting it (issue #268). The SDL objects (gamepad, rumble, texture)
@@ -1709,10 +1718,13 @@ const char *WoofIOS_MusicFallback(void)
 // Reverb or Chorus (or an OPL3 setting) is toggled. The request is taken at
 // the next tic boundary (d_loop.c), never inside the UIKit callback.
 void (*WoofIOS_TicHook)(void) = NULL;
+// Re-applies this session (WoofIOS_DebugMusicState's reapplied=).
+static int midi_reapplies;
 
 static void ServiceMidiReapply(void)
 {
     WoofIOS_TicHook = NULL;
+    midi_reapplies++;
     extern void I_SetMidiPlayer(void);
     extern void S_StopMusic(void);
     extern void S_RestartMusic(void);
@@ -1756,10 +1768,11 @@ const char *WoofIOS_DebugMusicState(void)
         }
     }
     snprintf(buf, sizeof(buf),
-             "dev=%s|fmt=%s|fallback=%s|fallbackwad=%d|fldevices=%d|saved=%s",
+             "dev=%s|fmt=%s|fallback=%s|fallbackwad=%d|fldevices=%d|saved=%s|"
+             "reapplied=%d",
              I_DebugMusicDevice(), I_DebugMusicFormat(), I_MusicFallback(),
              I_MusicFallbackIsWADSoundFont() ? 1 : 0, fluidsynth,
-             I_DebugSavedMidiPlayer());
+             I_DebugSavedMidiPlayer(), midi_reapplies);
     return buf;
 }
 

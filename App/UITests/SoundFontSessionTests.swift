@@ -155,6 +155,7 @@ final class SoundFontSessionTests: XCTestCase {
 
         let first = play(app, name: "s1-sndfont-reapplied")
         XCTAssertEqual(first["dev"], "FluidSynth: SNDFONT", "\(first)")
+        XCTAssertEqual(first["reapplied"], "1", "the seam did not re-apply the device: \(first)")
         XCTAssertEqual(first["saved"], "FluidSynth: Alpha.sf2",
                        "a re-initialised SNDFONT session saved the WAD's SoundFont: \(first)")
 
@@ -249,6 +250,18 @@ final class SoundFontSessionTests: XCTestCase {
                        "a \(file.utf8.count)-byte name did not survive the engine's own config: \(second)",
                        line: line)
         XCTAssertEqual(second["fallback"], "", "\(second)", line: line)
+    }
+
+    /// Review of PR #620, round 3: a re-apply request that arrives after a
+    /// session's last tic must not fire in the next session. The seam arms
+    /// one just before the session starts, which is where such a request
+    /// would be left.
+    @MainActor
+    func testALeftOverReapplyRequestDoesNotFireInTheNextSession() throws {
+        let app = launch(choosing: nil, extra: ["WADDLE_TEST_MIDI_REAPPLY_LEFT_OVER": "1"])
+        let state = play(app, name: "left-over-reapply")
+        XCTAssertEqual(state["reapplied"], "0",
+                       "a request left from before the session re-applied the device: \(state)")
     }
 
     /// Finding 3: a session that ends before its music starts (an engine

@@ -319,6 +319,13 @@ enum EngineSession {
 
         // The only folder the engine lists SoundFonts from (issue #608).
         WoofIOS_SetSoundFontDirectory(SoundFontFolder.url.path)
+        #if DEBUG
+        // Test-only (review of PR #620): a re-apply request left over from
+        // the previous session, which the engine must drop at session start.
+        if ProcessInfo.processInfo.environment["WADDLE_TEST_MIDI_REAPPLY_LEFT_OVER"] != nil {
+            WoofIOS_DebugRequestMidiReapply()
+        }
+        #endif
 
         var argv: [UnsafeMutablePointer<CChar>?] = effectiveArguments.map { strdup($0) }
         defer { argv.forEach { free($0) } }
