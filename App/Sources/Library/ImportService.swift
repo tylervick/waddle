@@ -62,6 +62,10 @@ struct ImportOutcome: Equatable {
     var soundFonts: [String] = []
     /// SoundFonts whose bytes were already in the folder.
     var soundFontDuplicates: [String] = []
+    /// SoundFonts left in a zip because it held more than one zip adds
+    /// (`ZipExtractor.maxSoundFontEntries`, or the total cap after its game
+    /// files). Never a reason to refuse the zip (review of PR #630).
+    var soundFontsSkipped = 0
 
     /// Records `name` as rejected for `reason`, and with `explained` also
     /// gives the banner a line that says so.
@@ -91,6 +95,7 @@ struct ImportOutcome: Equatable {
         explained += other.explained
         soundFonts += other.soundFonts
         soundFontDuplicates += other.soundFontDuplicates
+        soundFontsSkipped += other.soundFontsSkipped
         for (name, reason) in other.rejected {
             var candidate = name
             var counter = 2
@@ -521,6 +526,7 @@ final class ImportService {
                 for oversizeName in extraction.skippedOversize {
                     outcome.rejected[oversizeName] = oversizeRejectionReason
                 }
+                outcome.soundFontsSkipped += extraction.skippedSoundFonts
                 if extraction.files.isEmpty {
                     if extraction.skippedOversize.isEmpty {
                         // Only a file that calls itself a zip is reported as

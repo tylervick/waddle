@@ -193,22 +193,63 @@ final class SoundFontImportTests: XCTestCase {
 
     // MARK: - Review of PR #630
 
-    /// Finding 1: a zip may carry at most `maxSoundFontEntries` SoundFonts;
-    /// more refuses it whole, before anything is copied.
-    func testAZipWithTooManySoundFontsIsRefused() async throws {
+    /// A zip's SoundFonts past the cap are skipped and counted, never a reason
+    /// to refuse it: its game files import as they did before SoundFonts were
+    /// taken at all (reviews of PR #630).
+    func testAZipWithManySoundFontsStillImportsItsGameFilesAndSkipsTheExtra() async throws {
         importer.maxZipSoundFonts = 2
         let zipURL = tmp.appendingPathComponent("pack.zip")
         let archive = try Archive(url: zipURL, accessMode: .create)
-        for i in 0..<3 {
-            let bytes = Self.riff(form: "sfbk", body: Data("font \(i)".utf8))
-            try archive.addEntry(with: "f\(i).sf2", type: .file, uncompressedSize: Int64(bytes.count),
+        var members: [(String, Data)] = [("maps.wad", makeWAD(magic: "PWAD", lumps: ["MAP01"]))]
+        for i in 0..<3 { members.append(("f\(i).sf2", Self.riff(form: "sfbk", body: Data("font \(i)".utf8)))) }
+        for (path, bytes) in members {
+            try archive.addEntry(with: path, type: .file, uncompressedSize: Int64(bytes.count),
                                  provider: { pos, len in bytes.subdata(in: Int(pos)..<Int(pos) + len) })
         }
         let outcome = await importer.importFile(at: zipURL, from: .picker)
-        XCTAssertEqual(outcome.rejected["pack.zip"], "This zip holds more than 2 SoundFonts, the import limit.")
+        XCTAssertTrue(outcome.rejected.isEmpty, "\(outcome.rejected)")
+        XCTAssertEqual(outcome.imported, ["maps"])
+        XCTAssertEqual(outcome.soundFonts, ["f0", "f1"])
+        XCTAssertEqual(outcome.soundFontsSkipped, 1)
+        XCTAssertEqual(stored(), ["f0.sf2", "f1.sf2"])
+        let text = try XCTUnwrap(ImportNotices.summary(of: outcome))
+        XCTAssertTrue(text.contains("1 SoundFont in the zip skipped: one zip adds at most 16, within its 1 GB import limit"),
+                      text)
+    }
+
+    /// SoundFonts never take the game files' share of the zip's total cap: a
+    /// zip whose game files fit imports them, and a SoundFont that would pass
+    /// the cap is skipped rather than refusing the zip.
+    func testASoundFontNeverPushesAZipOverItsTotalCap() async throws {
+        let wad = makeWAD(magic: "PWAD", lumps: ["MAP01"])
+        let font = Self.riff(form: "sfbk", body: Data(repeating: 3, count: 256))
+        importer.maxZipTotalBytes = Int64(wad.count + font.count - 1)
+        let zipURL = tmp.appendingPathComponent("mod.zip")
+        let archive = try Archive(url: zipURL, accessMode: .create)
+        for (path, bytes) in [("music.sf2", font), ("maps.wad", wad)] {
+            try archive.addEntry(with: path, type: .file, uncompressedSize: Int64(bytes.count),
+                                 provider: { pos, len in bytes.subdata(in: Int(pos)..<Int(pos) + len) })
+        }
+        let outcome = await importer.importFile(at: zipURL, from: .picker)
+        XCTAssertTrue(outcome.rejected.isEmpty, "\(outcome.rejected)")
+        XCTAssertEqual(outcome.imported, ["maps"])
+        XCTAssertEqual(outcome.soundFontsSkipped, 1)
         XCTAssertEqual(stored(), [])
-        XCTAssertEqual(ZipExtractor.Refusal.tooManySoundFonts(limit: ZipExtractor.maxSoundFontEntries).reason,
-                       "This zip holds more than 16 SoundFonts, the import limit.")
+    }
+
+    /// A hostile zip of many tiny SoundFonts extracts no more than the cap.
+    func testAZipOfManySoundFontsExtractsNoMoreThanTheCap() throws {
+        let zipURL = tmp.appendingPathComponent("flood.zip")
+        let archive = try Archive(url: zipURL, accessMode: .create)
+        for i in 0..<40 {
+            let bytes = Self.riff(form: "sfbk", body: Data("tiny \(i)".utf8))
+            try archive.addEntry(with: "t\(i).sf2", type: .file, uncompressedSize: Int64(bytes.count),
+                                 provider: { pos, len in bytes.subdata(in: Int(pos)..<Int(pos) + len) })
+        }
+        let result = try ZipExtractor.extractGameFiles(from: zipURL)
+        defer { try? FileManager.default.removeItem(at: result.dir) }
+        XCTAssertEqual(result.files.count, ZipExtractor.maxSoundFontEntries)
+        XCTAssertEqual(result.skippedSoundFonts, 40 - ZipExtractor.maxSoundFontEntries)
     }
 
     /// Finding 1: the folder holds at most `maxFiles` SoundFonts.

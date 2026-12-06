@@ -193,6 +193,12 @@ final class ImportNotices {
             let names = outcome.soundFonts.joined(separator: ", ")
             parts.append(outcome.soundFonts.count == 1 ? "Added SoundFont \(names)" : "Added SoundFonts \(names)")
         }
+        if outcome.soundFontsSkipped > 0 {
+            let count = outcome.soundFontsSkipped
+            parts.append((count == 1 ? "1 SoundFont" : "\(count) SoundFonts")
+                + " in the zip skipped: one zip adds at most \(ZipExtractor.maxSoundFontEntries),"
+                + " within its \(ZipExtractor.describe(bytes: ZipExtractor.maxTotalBytes)) import limit")
+        }
         if !outcome.soundFontDuplicates.isEmpty {
             let count = outcome.soundFontDuplicates.count
             parts.append(count == 1 ? "1 SoundFont already added" : "\(count) SoundFonts already added")

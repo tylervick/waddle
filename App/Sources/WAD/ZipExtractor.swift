@@ -30,11 +30,11 @@ enum ZipExtractor {
     /// before anything is extracted. Far above any real mod archive.
     static let maxEntries = 10_000
 
-    /// An archive with more SoundFonts (`.sf2`, `.sf3`) than this is refused
-    /// whole (review of PR #630). They are not counted as game files, and
-    /// without a cap of their own only `maxEntries` bounded them: thousands
-    /// of tiny ones each paid a duplicate check against the whole folder.
-    /// SoundFont packs that ship several variants carry a handful.
+    /// At most this many SoundFonts (`.sf2`, `.sf3`) are taken from one
+    /// archive; the rest are skipped and counted, never a reason to refuse it
+    /// (reviews of PR #630). Without a cap of their own only `maxEntries`
+    /// bounded them, and thousands of tiny ones each paid a duplicate check
+    /// against the whole folder. SoundFont packs carry a handful.
     static let maxSoundFontEntries = 16
 
     /// The caps one extraction runs under. `ImportService` builds one from
@@ -56,8 +56,6 @@ enum ZipExtractor {
         case tooManyGameFiles(limit: Int)
         /// It holds more entries of any kind than the cap.
         case tooManyEntries(limit: Int)
-        /// It holds more SoundFonts than the cap.
-        case tooManySoundFonts(limit: Int)
         /// An entry unpacked to more bytes than its header declared.
         case sizeMismatch
         /// Recognised as a zip only by its content and laid out like a pk3.
@@ -72,8 +70,6 @@ enum ZipExtractor {
                 return "This zip holds more than \(limit) WAD and DEH files, the import limit."
             case .tooManyEntries(let limit):
                 return "This zip holds more than \(limit) files, the import limit."
-            case .tooManySoundFonts(let limit):
-                return "This zip holds more than \(limit) SoundFonts, the import limit."
             case .sizeMismatch:
                 return "This zip is damaged: a file inside it is larger than the zip says."
             case .pk3Layout:
@@ -92,26 +88,29 @@ enum ZipExtractor {
     }
 
     static func extractGameFiles(from zipURL: URL) throws
-        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String]) {
+        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String], skippedSoundFonts: Int) {
         try extractGameFiles(from: zipURL, limits: Limits())
     }
 
     static func extractGameFiles(from zipURL: URL, maxEntryBytes: Int64) throws
-        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String]) {
+        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String], skippedSoundFonts: Int) {
         try extractGameFiles(from: zipURL, limits: Limits(entryBytes: maxEntryBytes))
     }
 
     /// Extracts the archive's game files into a fresh `tmp/wad-import-*`
     /// directory the caller removes. Entries over `limits.entryBytes` are
-    /// skipped and named in `skippedOversize`; every other cap refuses the
-    /// whole archive with a `Refusal`, and then nothing is left behind.
+    /// skipped and named in `skippedOversize`. SoundFonts past
+    /// `limits.soundFonts`, or past what the total cap leaves after the game
+    /// files, are skipped and counted in `skippedSoundFonts`. Every other cap
+    /// refuses the whole archive with a `Refusal`, and then nothing is left
+    /// behind.
     ///
     /// `refusingPK3Layout` is for an archive recognised as a zip only by its
     /// content: one laid out like a pk3 is refused, since unpacking just its
     /// WADs would import a map set without the rest of the mod.
     static func extractGameFiles(from zipURL: URL, limits: Limits,
                                  refusingPK3Layout: Bool = false) throws
-        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String]) {
+        -> (dir: URL, files: [ExtractedFile], skippedOversize: [String], skippedSoundFonts: Int) {
         // A negative cap would otherwise first surface as a UInt64
         // conversion trap deep in the entry loop below.
         precondition(limits.entryBytes >= 0 && limits.totalBytes >= 0
@@ -123,19 +122,29 @@ enum ZipExtractor {
         // decided before anything is written.
         var entryCount = 0
         var gameEntryCount = 0
-        var soundFontCount = 0
         var declaredTotal: UInt64 = 0
         var looksLikePK3 = false
+        // SoundFonts (#609) are decided after the game files, and never refuse
+        // the archive: the game files in it import exactly as they did before
+        // SoundFonts were taken at all (review of PR #630). They are taken in
+        // archive order while both the SoundFont cap and the total cap still
+        // have room left over from the game files; the rest are skipped and
+        // counted. So the bytes written stay within `totalBytes`, as before.
+        var soundFontSizes: [(index: Int, size: UInt64)] = []
+        var index = -1
         for entry in archive {
+            index += 1
             entryCount += 1
             guard entryCount <= limits.entries else {
                 throw Refusal.tooManyEntries(limit: limits.entries)
             }
             if refusingPK3Layout, isPK3Marker(entry.path) { looksLikePK3 = true }
             guard entry.type == .file, isGameFile(entry.path) else { continue }
-            // SoundFonts (#609) are extracted like game files but are not
-            // what the game-file cap counts: one zip often carries a few.
-            if isSoundFont(entry.path) { soundFontCount += 1 } else { gameEntryCount += 1 }
+            if isSoundFont(entry.path) {
+                soundFontSizes.append((index, entry.uncompressedSize))
+                continue
+            }
+            gameEntryCount += 1
             // An oversize entry is skipped, not extracted, so it spends
             // nothing of the total.
             if entry.uncompressedSize <= UInt64(limits.entryBytes) {
@@ -146,11 +155,22 @@ enum ZipExtractor {
         if gameEntryCount > limits.gameEntries {
             throw Refusal.tooManyGameFiles(limit: limits.gameEntries)
         }
-        if soundFontCount > limits.soundFonts {
-            throw Refusal.tooManySoundFonts(limit: limits.soundFonts)
-        }
         if declaredTotal > UInt64(limits.totalBytes) {
             throw Refusal.tooLarge(limit: limits.totalBytes)
+        }
+        var takenSoundFonts: Set<Int> = []
+        var skippedSoundFonts = 0
+        for (index, size) in soundFontSizes {
+            // An oversize one goes to `skippedOversize` below, as a game
+            // file over the entry cap does.
+            guard size <= UInt64(limits.entryBytes) else { continue }
+            if takenSoundFonts.count < limits.soundFonts,
+               declaredTotal + size <= UInt64(limits.totalBytes) {
+                takenSoundFonts.insert(index)
+                declaredTotal += size
+            } else {
+                skippedSoundFonts += 1
+            }
         }
 
         let dir = FileManager.default.temporaryDirectory
@@ -162,14 +182,17 @@ enum ZipExtractor {
         var skippedOversize: [String] = []
 
         do {
-            for entry in archive where entry.type == .file {
-                guard isGameFile(entry.path) else { continue }
+            var index = -1
+            for entry in archive {
+                index += 1
+                guard entry.type == .file, isGameFile(entry.path) else { continue }
                 let basename = (entry.path as NSString).lastPathComponent
 
                 guard entry.uncompressedSize <= UInt64(limits.entryBytes) else {
                     skippedOversize.append(basename)
                     continue
                 }
+                if isSoundFont(entry.path), !takenSoundFonts.contains(index) { continue }
 
                 // Uniquify if basename already used
                 let uniqueName = uniqueBasename(basename, usedNames: usedNames)
@@ -179,7 +202,7 @@ enum ZipExtractor {
                 try extract(entry, from: archive, to: dest)
                 files.append(ExtractedFile(name: uniqueName, url: dest))
             }
-            return (dir, files, skippedOversize)
+            return (dir, files, skippedOversize, skippedSoundFonts)
         } catch {
             // Clean up temp dir on extraction failure
             try? FileManager.default.removeItem(at: dir)
