@@ -807,7 +807,16 @@ void M_LoadDefaults(void)
     {
         I_Printf(VB_INFO, " config file: %s", defaultfile);
 
+#ifdef WOOF_IOS
+        // Waddle patch (review of PR #620): a line as long as M_ParseOption's
+        // own value buffer. FluidSynth devices are saved by their full file
+        // name on iOS (up to 255 bytes, ~85 CJK characters), and upstream's
+        // 256-byte read split such a line: the choice reloaded cut, played
+        // SONiVOX and announced a missing SoundFont every session.
+        char s[1024 + 128];
+#else
         char s[256];
+#endif
         while (fgets(s, sizeof s, f))
         {
             M_ParseOption(s, false);

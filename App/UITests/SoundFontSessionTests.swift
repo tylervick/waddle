@@ -202,6 +202,55 @@ final class SoundFontSessionTests: XCTestCase {
         XCTAssertEqual(state["fallback"], "", "\(state)")
     }
 
+    /// Review of PR #620, round 2 (nit B): a name saved in the old cut form
+    /// that two SoundFonts begin is ambiguous. It plays SONiVOX, says so,
+    /// and keeps the saved name rather than picking one of the two.
+    @MainActor
+    func testAnAmbiguousShortenedNamePlaysSONiVOXAndKeepsTheChoice() throws {
+        let full = "Arachno SoundFont - Version 1.0.sf2"
+        let lite = "Arachno SoundFont - Version 1.0 lite.sf2"
+        try SoundFontFixture.write(to: soundFonts.appendingPathComponent(full))
+        try SoundFontFixture.write(to: soundFonts.appendingPathComponent(lite))
+        let cut = "FluidSynth: " + String(lite.prefix(25))
+        let app = launch(choosing: cut)
+        let state = play(app, name: "ambiguous")
+        XCTAssertEqual(state["dev"], "SONiVOX EAS Wavetable",
+                       "an ambiguous shortened name picked one of its SoundFonts: \(state)")
+        XCTAssertEqual(state["saved"], cut, "\(state)")
+        XCTAssertEqual(state["fallback"], String(lite.prefix(25)), "\(state)")
+    }
+
+    /// Review of PR #620, round 2 (finding A): woof.cfg carries a full
+    /// SoundFont name of any length a file can have. Upstream read the
+    /// config 256 bytes a line, so a name over ~211 bytes came back cut and
+    /// played SONiVOX with a notice every session. Seventy CJK characters
+    /// (214 bytes with ".sf2") is just past that; eighty (244) is well past.
+    @MainActor
+    func testALongMultiByteNameSurvivesTheConfig() throws {
+        try assertNameSurvivesTheConfig(String(repeating: "音", count: 70) + ".sf2", name: "cjk-70")
+    }
+
+    @MainActor
+    func testANameNearTheFileSystemLimitSurvivesTheConfig() throws {
+        try assertNameSurvivesTheConfig(String(repeating: "音", count: 80) + ".sf2", name: "cjk-80")
+    }
+
+    /// Two sessions: the first reads the name from the config the test
+    /// wrote, the second from the config the engine itself saved.
+    @MainActor
+    private func assertNameSurvivesTheConfig(_ file: String, name: String,
+                                             line: UInt = #line) throws {
+        try SoundFontFixture.write(to: soundFonts.appendingPathComponent(file))
+        let app = launch(choosing: "FluidSynth: \(file)")
+        let first = play(app, name: "\(name)-s1")
+        XCTAssertEqual(first["dev"], "FluidSynth: \(file)", "\(first)", line: line)
+        let second = play(app, name: "\(name)-s2")
+        XCTAssertEqual(second["dev"], "FluidSynth: \(file)",
+                       "a \(file.utf8.count)-byte name did not survive the engine's own config: \(second)",
+                       line: line)
+        XCTAssertEqual(second["fallback"], "", "\(second)", line: line)
+    }
+
     /// Finding 3: a session that ends before its music starts (an engine
     /// error loading its WADs) reports no fallback, not the previous
     /// session's.

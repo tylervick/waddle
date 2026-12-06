@@ -661,7 +661,8 @@ static int playing_device = -1;
 static const char **display_devices = NULL;
 // Debug/test telemetry (WoofIOS_DebugMusicState): the device this session's
 // music actually initialised, and the format of the last song registered.
-static char music_device_now[256];
+// "FluidSynth: " plus a file name of up to 255 bytes.
+static char music_device_now[512];
 static char music_format_now[64];
 // The player's FluidSynth choice, kept across a session that had to play
 // something else (see I_InitMusic). Owned here; replaced, never shared.

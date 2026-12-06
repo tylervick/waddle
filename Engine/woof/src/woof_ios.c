@@ -1708,20 +1708,11 @@ const char *WoofIOS_MusicFallback(void)
 // is playing, exactly as the engine menu's SetMidiPlayer does when FluidSynth
 // Reverb or Chorus (or an OPL3 setting) is toggled. The request is taken at
 // the next tic boundary (d_loop.c), never inside the UIKit callback.
-static volatile int midi_reapply_requested;
+void (*WoofIOS_TicHook)(void) = NULL;
 
-void WoofIOS_DebugRequestMidiReapply(void)
+static void ServiceMidiReapply(void)
 {
-    midi_reapply_requested = 1;
-}
-
-void WoofIOS_DebugServiceMidiReapply(void)
-{
-    if (!midi_reapply_requested)
-    {
-        return;
-    }
-    midi_reapply_requested = 0;
+    WoofIOS_TicHook = NULL;
     extern void I_SetMidiPlayer(void);
     extern void S_StopMusic(void);
     extern void S_RestartMusic(void);
@@ -1731,6 +1722,13 @@ void WoofIOS_DebugServiceMidiReapply(void)
     I_SetMidiPlayer();
     S_SetMusicVolume(snd_MusicVolume);
     S_RestartMusic();
+}
+
+// Only the app's #if DEBUG seam calls this (EngineSession), so a Release
+// link drops it and ServiceMidiReapply with it.
+void WoofIOS_DebugRequestMidiReapply(void)
+{
+    WoofIOS_TicHook = ServiceMidiReapply;
 }
 
 bool WoofIOS_MusicFallbackIsWADSoundFont(void)

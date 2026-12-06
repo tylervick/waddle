@@ -215,6 +215,10 @@ Current patches:
     engine menu shows a shortened copy (`I_DeviceDisplayList`, read by
     `mn_setup.c`'s `GetMidiPlayerStrings`). A name saved in the old 25-character
     form restores to the one SoundFont it begins, and is then saved in full.
+    `src/m_config.c`: `M_LoadDefaults` reads `woof.cfg` lines into a
+    1,152-byte buffer (upstream: 256) so a full name up to the 255-byte file
+    limit (about 85 CJK characters) round-trips; upstream's read split such a
+    line and the choice reloaded cut, every session (review of PR #620).
   - **No box.** `I_FL_InitStream` logs a SoundFont it cannot load instead of
     `I_MessageBox`, which held the session before it started.
   - **Dynamic sample loading.** `synth.dynamic-sample-loading` is on: only the
@@ -227,8 +231,10 @@ Current patches:
     that ends before its music starts reports nothing.
     `WoofIOS_DebugMusicState()` reports the device, format, fallback and saved
     name for `SoundFontSessionTests`, and `WoofIOS_DebugRequestMidiReapply()`
-    (serviced at a tic boundary in `d_loop.c`) re-initialises the device as the
-    menu does.
+    re-initialises the device as the menu does, at a tic boundary: it installs
+    `WoofIOS_TicHook`, which `d_loop.c` calls when set. Only the app's
+    `#if DEBUG` seam calls the request, so a Release link dead-strips it and
+    the hook stays NULL.
 
   The device order these rely on (EAS first, FluidSynth last) is checked by
   `Scripts/check-midi-module-order.sh`.
