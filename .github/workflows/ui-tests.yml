@@ -40,6 +40,13 @@ on:
   # main-baseline.md). Path-filtered so a docs- or script-only pull request
   # does not spend a macOS runner on it; the full suite still runs on every
   # push to main.
+  #
+  # A pull request that changes App/UITests also runs the UI test classes it
+  # changed, and those its changes reach through a helper (issue #617): the
+  # smoke subset alone let SaveSurfaceNumberTests (#601, #604) and a new
+  # BackgroundSuspendTests case (#606) run for the first time on main, and
+  # both turned it red. The plan job lists the changed files; the "Run UI
+  # tests" step turns them into classes with Scripts/ui-test-selection.sh.
   pull_request:
     paths:
       - App/Sources/**
@@ -127,8 +134,14 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       shared-build: ${{ steps.plan.outputs.shared-build }}
+      ui-test-changes: ${{ steps.changes.outputs.list }}
     steps:
+      # The whole history, so a pull request's merge base is here to diff
+      # against. Only this ubuntu job pays for it. The values are strings:
+      # `cond && 0 || 1` is always 1, because 0 is falsy in an expression.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
 
       # Every UI test class in exactly one shard, read from the sources: an
       # early warning before any runner is spent, and the same check ci.yml's
@@ -138,6 +151,26 @@ jobs:
       - name: Check every UI test class is in one shard
         run: Scripts/check-ui-test-shards.sh
 
+      # What a pull request changed under App/UITests, against its merge base
+      # with the branch it targets (the three-dot diff), as
+      # `git diff --name-status` prints it. Empty for every other event, and
+      # for a pull request that touches no UI test: its job then runs exactly
+      # the smoke subset, as before issue #617.
+      - name: List the UI test files this pull request changes
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          list="$(git diff --name-status -M "$BASE_SHA...$HEAD_SHA" -- App/UITests)"
+          echo "${list:-(no UI test file changed)}"
+          {
+            echo "list<<WADDLE_UI_TEST_CHANGES"
+            [ -z "$list" ] || printf '%s\n' "$list"
+            echo "WADDLE_UI_TEST_CHANGES"
+          } >> "$GITHUB_OUTPUT"
+
       # Inputs go through env rather than ${{ }} interpolation into the
       # script, so a value with shell metacharacters cannot break out.
       - name: Plan the jobs
@@ -146,9 +179,15 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_LEG: ${{ inputs.leg }}
           ONLY_TESTING: ${{ inputs.only_testing }}
+          UI_TEST_CHANGES: ${{ steps.changes.outputs.list }}
         run: |
+          # "true" when a pull request's job also runs the UI tests it changed.
+          select=false
           case "$EVENT" in
-            pull_request) legs="iPhone"; kind=smoke ;;
+            pull_request)
+              legs="iPhone"; kind=smoke
+              [ -z "$UI_TEST_CHANGES" ] || select=true
+              ;;
             push) legs="iPhone iPad"; kind=full ;;
             schedule) legs="iPad"; kind=full ;;
             workflow_dispatch)
@@ -170,12 +209,12 @@ jobs:
               i=1
               while [ "$i" -le "$shards" ]; do
                 name="UI tests (${label:+$label, }shard $i of $shards)"
-                entries="$entries${entries:+,}{\"leg\":\"$leg\",\"kind\":\"$kind\",\"shard\":\"$i\",\"shards\":\"$shards\",\"name\":\"$name\"}"
+                entries="$entries${entries:+,}{\"leg\":\"$leg\",\"kind\":\"$kind\",\"shard\":\"$i\",\"shards\":\"$shards\",\"select\":\"false\",\"name\":\"$name\"}"
                 i=$((i + 1))
               done
             else
               name="UI tests${label:+ ($label)}"
-              entries="$entries${entries:+,}{\"leg\":\"$leg\",\"kind\":\"$kind\",\"shard\":\"\",\"shards\":\"\",\"name\":\"$name\"}"
+              entries="$entries${entries:+,}{\"leg\":\"$leg\",\"kind\":\"$kind\",\"shard\":\"\",\"shards\":\"\",\"select\":\"$select\",\"name\":\"$name\"}"
             fi
           done
           matrix="{\"include\":[$entries]}"
@@ -274,7 +313,18 @@ jobs:
     # filtered dispatch keep 120: they build in the job. A dispatch filtered
     # to all of WaddleUITests is one job and does not fit; leave the filter
     # blank for the whole suite, which runs in shards.
-    timeout-minutes: ${{ matrix.kind == 'full' && 110 || 120 }}
+    #
+    # A pull request that changes UI tests (`select`, issue #617) gets 180 as
+    # a CEILING, sized for the largest selection: a change to a helper every
+    # class uses (XCTestCase+UIHelpers.swift) selects the whole suite, about
+    # 88 minutes of tests on the phone (main's 2026-12-05 run), on top of the
+    # smoke job's build and settle (up to about 36 minutes), and then the
+    # iPad's own settle (up to 17.7) and the tests the phone skipped (about
+    # 9): about 150 at worst. What bounds a SMALL selection is the step
+    # budgets below ("Run UI tests", the iPad's steps), sized from what was
+    # selected, so a hung test in a one-class selection is stopped at about
+    # an hour, not held for three (#590, #600).
+    timeout-minutes: ${{ matrix.kind == 'full' && 110 || matrix.select == 'true' && 180 || 120 }}
     strategy:
       # Each job's verdict is its own: a red shard or leg must not cancel the
       # others, or a device-specific failure would hide behind it.
@@ -374,14 +424,91 @@ jobs:
         id: simulator
         run: Scripts/prepare-ui-test-simulator.sh "$SIM_DEVICE" "$SIMULATOR_OS"
 
+      # A pull request that changed UI tests (issue #617): build for testing
+      # into build/, list the tests the build contains, and choose the classes
+      # the changed files reach. Scripts/ui-test-selection.sh says how files
+      # become classes, and what selects the whole suite.
+      #
+      # The enumeration is the one the shards' "Check every built test class
+      # is in one shard" step reads. #600 runs it AFTER its tests so that
+      # nothing about the session changes; here the selection needs it first,
+      # so it runs on the settled phone before the tests. It launches the test
+      # runner, not the app, for about a minute. In the demonstration run
+      # (47530598185) the launch report showed what a smoke-only run's does
+      # (145588430172): PosterBoard's one later 4-request prewarm about five
+      # minutes after the gallery in both (14:55 and 07:30), first launch 3.5 s
+      # against 6.7 s, no launch lagging 10 s. Moving it to another simulator
+      # would cost a boot; revisit if a first test after it starts to fail.
+      #
+      # Its budget output is the "Run UI tests" step's timeout: 60 minutes for
+      # the smoke subset (its tests took 27.6 to 34.9 in the runs measured,
+      # 34.9 in 47552566764, where GamePageTests alone ran 6.7 against 4.6 on
+      # main) plus 10 per class added (the longest single class on the phone
+      # is about 8.6), at most 150 (the whole suite is about 88 minutes of
+      # phone tests).
+      - name: Pick the UI tests this pull request changes
+        id: pick
+        if: matrix.select == 'true'
+        timeout-minutes: 40
+        env:
+          UI_TEST_CHANGES: ${{ needs.plan.outputs.ui-test-changes }}
+        run: |
+          xcodebuild build-for-testing \
+            -project App/Waddle.xcodeproj \
+            -scheme Waddle \
+            -destination "platform=iOS Simulator,name=$SIM_DEVICE,OS=$SIMULATOR_OS" \
+            -derivedDataPath build
+          shopt -s nullglob
+          xctestrun=(build/Build/Products/*.xctestrun)
+          if [ "${#xctestrun[@]}" -ne 1 ]; then
+            echo "::error::expected one .xctestrun in build/Build/Products, found ${#xctestrun[@]}"
+            exit 1
+          fi
+          enumeration="$RUNNER_TEMP/ui-test-enumeration.json"
+          rm -f "$enumeration"
+          xcodebuild test-without-building \
+            -xctestrun "${xctestrun[0]}" \
+            -destination "platform=iOS Simulator,name=$SIM_DEVICE,OS=$SIMULATOR_OS" \
+            -only-testing:WaddleUITests \
+            -enumerate-tests \
+            -test-enumeration-style flat \
+            -test-enumeration-format json \
+            -test-enumeration-output-path "$enumeration"
+          printf '%s\n' "$UI_TEST_CHANGES" > "$RUNNER_TEMP/ui-test-changes.txt"
+          args="$RUNNER_TEMP/ui-test-selected-args.txt"
+          Scripts/ui-test-selection.sh select "$RUNNER_TEMP/ui-test-changes.txt" build "$enumeration" "$RUNNER_TEMP/ui-test-selected.txt" > "$args"
+          echo "Changed UI tests add:"
+          if [ -s "$args" ]; then sed 's/^-only-testing:WaddleUITests\//  /' "$args"; else echo "  (no class)"; fi
+          smoke=" PlayTabTests GamePageTests FilesScreenTests HiddenGamesScreenTests ShipUITests "
+          added=0
+          while IFS= read -r arg; do
+            case "$smoke" in *" ${arg#-only-testing:WaddleUITests/} "*) ;; *) added=$((added + 1)) ;; esac
+          done < "$args"
+          budget=$((60 + 10 * added))
+          [ "$budget" -le 150 ] || budget=150
+          echo "Budget for the phone's tests: $budget minutes ($added class(es) beyond the smoke subset)."
+          {
+            echo "selected-tests=$RUNNER_TEMP/ui-test-selected.txt"
+            echo "selected-args=$args"
+            echo "budget=$budget"
+          } >> "$GITHUB_OUTPUT"
+
       # Inputs go through env rather than direct ${{ }} interpolation into
       # the script body, so a value containing shell metacharacters cannot
       # break out of the command.
+      #
+      # A selecting job's budget comes from its selection (see "Pick the UI
+      # tests this pull request changes"); every other job has none and is
+      # bounded by the job's timeout-minutes, as before.
       - name: Run UI tests
+        id: run
+        timeout-minutes: ${{ fromJSON(steps.pick.outputs.budget || '180') }}
         env:
           KIND: ${{ matrix.kind }}
           SHARD: ${{ matrix.shard }}
+          SELECT: ${{ matrix.select }}
           ONLY_TESTING: ${{ inputs.only_testing }}
+          SELECTED_ARGS: ${{ steps.pick.outputs.selected-args }}
         run: |
           ARGS=(
             -destination "platform=iOS Simulator,name=$SIM_DEVICE,OS=$SIMULATOR_OS"
@@ -423,6 +550,28 @@ jobs:
             ARGS+=(-only-testing:WaddleUITests/FilesScreenTests)
             ARGS+=(-only-testing:WaddleUITests/HiddenGamesScreenTests)
             ARGS+=(-only-testing:WaddleUITests/ShipUITests)
+            if [ "$SELECT" = true ]; then
+              # The pull request changed UI tests (issue #617): the smoke
+              # subset plus the classes "Pick the UI tests this pull request
+              # changes" chose, from the build it made.
+              xctestrun=(build/Build/Products/*.xctestrun)
+              RUN_ARGS=(
+                -xctestrun "${xctestrun[0]}"
+                -destination "platform=iOS Simulator,name=$SIM_DEVICE,OS=$SIMULATOR_OS"
+                -resultBundlePath UITestResults.xcresult
+                -skip-testing:WaddleUITests/RealWADTests
+              )
+              # The smoke subset, then each selected class it does not hold.
+              for arg in "${ARGS[@]}"; do
+                case "$arg" in -only-testing:*) RUN_ARGS+=("$arg") ;; esac
+              done
+              while IFS= read -r arg; do
+                [ -n "$arg" ] || continue
+                case " ${RUN_ARGS[*]} " in *" $arg "*) ;; *) RUN_ARGS+=("$arg") ;; esac
+              done < "$SELECTED_ARGS"
+              xcodebuild "${RUN_ARGS[@]}" test-without-building
+              exit
+            fi
           else
             # Unreachable: the plan job makes every other event a full,
             # sharded job. Refuse rather than run something unplanned.
@@ -442,6 +591,97 @@ jobs:
         env:
           SIM_UDID: ${{ steps.simulator.outputs.udid }}
         run: Scripts/ui-test-launch-report.sh "$SIM_UDID" UITestResults.xcresult simulator-log
+
+      # A selected test that skips on a phone has proved nothing until an
+      # iPad runs it (issue #617): the panel tests in PlayTabTests'
+      # extensions throw XCTSkip with no column beside the shelf. So the
+      # selected tests the phone run skipped run again on the iPad simulator
+      # the iPad leg uses, in this job, from the build the phone tested: no
+      # second runner, at the price of the iPad's settle (4.5 to 17.7
+      # minutes in #599's runs) and those tests, and only when there are
+      # any. A test that skips everywhere (one that wants a WAD CI does not
+      # have) still costs that settle; it skips on the iPad too.
+      #
+      # Each iPad test gets 3 minutes on top of 10 (the panel tests take 0.7
+      # to 1.5 each there; the whole phone-skipped set, 29 tests, 9.3).
+      - name: List the selected tests the phone skipped
+        id: skipped
+        if: ${{ !cancelled() && steps.pick.outputs.selected-tests != '' && steps.run.outcome != 'skipped' }}
+        env:
+          SELECTED_TESTS: ${{ steps.pick.outputs.selected-tests }}
+        run: |
+          results="$RUNNER_TEMP/ui-test-results.json"
+          xcrun xcresulttool get test-results tests --path UITestResults.xcresult > "$results"
+          Scripts/ui-test-selection.sh skipped "$SELECTED_TESTS" "$results" > "$RUNNER_TEMP/ui-test-ipad-args.txt"
+          n="$(grep -c . "$RUNNER_TEMP/ui-test-ipad-args.txt" || true)"
+          echo "The phone skipped $n selected test(s)."
+          sed 's/^-only-testing:WaddleUITests\//  /' "$RUNNER_TEMP/ui-test-ipad-args.txt"
+          budget=$((10 + 3 * n))
+          [ "$budget" -le 60 ] || budget=60
+          {
+            echo "count=$n"
+            echo "budget=$budget"
+          } >> "$GITHUB_OUTPUT"
+
+      # The phone is shut down first, so the iPad settles on an idle host.
+      # The phone check comes before the ensure script for the reason the
+      # iPad leg gives ("Verify simulator is available").
+      # Its waits are bounded by the script: up to 10 minutes for the host's
+      # boot window and 15 for the renders.
+      - name: Boot the iPad and wait for it to settle
+        id: ipad
+        if: ${{ !cancelled() && steps.skipped.outputs.count != '' && steps.skipped.outputs.count != '0' }}
+        timeout-minutes: 35
+        env:
+          PHONE_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcrun simctl shutdown "$PHONE_UDID"
+          Scripts/check-simulator-available.sh "$SIMULATOR_DEVICE" "$SIMULATOR_OS"
+          Scripts/ensure-ipad-simulator.sh "$SIMULATOR_OS" > /dev/null
+          ipad="$(Scripts/ensure-ipad-simulator.sh --name)"
+          Scripts/check-simulator-available.sh "$ipad" "$SIMULATOR_OS"
+          echo "IPAD_DEVICE=$ipad" >> "$GITHUB_ENV"
+          Scripts/prepare-ui-test-simulator.sh "$ipad" "$SIMULATOR_OS"
+
+      - name: Run the phone-skipped tests on the iPad
+        if: ${{ !cancelled() && steps.ipad.outputs.udid != '' }}
+        timeout-minutes: ${{ fromJSON(steps.skipped.outputs.budget || '60') }}
+        run: |
+          args=()
+          while IFS= read -r arg; do args+=("$arg"); done < "$RUNNER_TEMP/ui-test-ipad-args.txt"
+          xctestrun=(build/Build/Products/*.xctestrun)
+          xcodebuild test-without-building \
+            -xctestrun "${xctestrun[0]}" \
+            -destination "platform=iOS Simulator,name=$IPAD_DEVICE,OS=$SIMULATOR_OS" \
+            -resultBundlePath UITestResults-ipad.xcresult \
+            -skip-testing:WaddleUITests/RealWADTests \
+            "${args[@]}"
+
+      # The iPad's own simulator log and launch report, as the phone's
+      # "Collect the simulator log" gives, so a launch flake on the iPad has
+      # the same evidence. A measurement: it never decides the job's result.
+      - name: Collect the iPad's simulator log
+        if: ${{ always() && steps.ipad.outputs.udid != '' }}
+        continue-on-error: true
+        env:
+          IPAD_UDID: ${{ steps.ipad.outputs.udid }}
+        run: Scripts/ui-test-launch-report.sh "$IPAD_UDID" UITestResults-ipad.xcresult simulator-log-ipad
+
+      - name: Upload the iPad's simulator log
+        if: ${{ always() && steps.ipad.outputs.udid != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: simulator-log-ipad-selected
+          path: simulator-log-ipad
+          retention-days: 7
+
+      - name: Upload the iPad's test results
+        if: ${{ always() && steps.ipad.outputs.udid != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ui-test-results-ipad-selected
+          path: UITestResults-ipad.xcresult
+          retention-days: 7
 
       # The authority for "every test class in exactly one shard". The plan
       # job's check reads the Swift sources and misses a class declared in

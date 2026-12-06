@@ -235,7 +235,10 @@ iPad on every push to `main`, on the iPad nightly, and on the leg a manual
 dispatch names (`gh workflow run ui-tests.yml --ref <branch> -f leg=iPad`). A
 real engine session in the simulator is the slow, flake-prone half of the
 suite, so a pull request that touches the app runs only a five-class shell
-smoke subset on the phone, in one job. A full leg is split into shard jobs
+smoke subset on the phone, in one job, plus the UI test classes it changes
+(and those its changes reach through a shared helper), with any of their tests
+that skip on a phone run again on the iPad in the same job;
+`Scripts/ui-test-selection.sh` says how changed files become classes. A full leg is split into shard jobs
 that share one build: [`.github/ui-test-shards.txt`](.github/ui-test-shards.txt)
 puts every test class in exactly one shard, and
 `Scripts/check-ui-test-shards.sh` fails CI on a class in no shard or in two,
