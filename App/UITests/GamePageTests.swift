@@ -201,4 +201,58 @@ final class GamePageTests: XCTestCase {
             XCTAssertFalse(label.unicodeScalars.contains("\u{200B}"), "a text on the page reads an invisible character: '\(label)'")
         }
     }
+
+    /// The page's height, and the hero art sized from it, stay the same
+    /// while the navigation bar minimizes over a page scrolled under it
+    /// (issue #624). On a closed iPhone Duo the bar minimizes by itself, and
+    /// the safe area followed it: the page's height grew with every frame of
+    /// a scroll, and the art, capped by that height, grew with it.
+    ///
+    /// CI has no Duo for UI tests, so `WADDLE_TEST_MINIMIZE_BAR` makes the
+    /// bar minimize on this phone too: the real bar, under real drags. With
+    /// the fix taken out the page's height went 724, 724.33, 725 … 732 pt
+    /// here (iPhone 18 Pro, iOS 27.0, 2026-12-06). The art is not capped by
+    /// the height on this phone at this text size, so the height itself is
+    /// what is asserted; it is read from the seam's probe on the art. A size
+    /// at which the art is capped could not be used: at the accessibility
+    /// sizes that cap it, these drags either did not scroll the page or did
+    /// not minimize the bar.
+    @MainActor
+    func testTheArtKeepsItsSizeWhileTheBarMinimizes() throws {
+        let app = XCUIApplication()
+        app.provideFreedoom()
+        app.launchEnvironment["WADDLE_TEST_MINIMIZE_BAR"] = "1"
+        app.launch()
+        openGamePage(app, tile: "playFreedoom1")
+
+        let page = app.collectionViews["gamePage"]
+        let art = app.descendants(matching: .any).matching(identifier: "heroArtProbe").firstMatch
+        let title = app.buttons["gameNameButton"]
+        let back = app.buttons.matching(identifier: "BackButton").firstMatch
+        XCTAssertTrue(art.waitForExistence(timeout: 5), "the art's probe is missing")
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "the page's title is missing")
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "the back button is missing")
+        sleep(1)
+        let rest = art.frame
+        let restHeight = try XCTUnwrap(art.value as? String, "the probe carries no height")
+        let restGap = title.frame.minY - rest.maxY
+
+        var barMinimized = false
+        for step in 1...10 {
+            let start = page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            start.press(forDuration: 0.02, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -25)),
+                        withVelocity: 25, thenHoldForDuration: 0.5)
+            if !back.exists || !back.isHittable { barMinimized = true }
+            let now = art.frame
+            XCTAssertEqual(art.value as? String, restHeight,
+                           "drag \(step): the page's height moved with the bar, so the art's cap did")
+            XCTAssertEqual(now.height, rest.height, accuracy: 0.5,
+                           "drag \(step): the art is \(now.height) pt tall, \(rest.height) at rest")
+            XCTAssertEqual(now.width, rest.width, accuracy: 0.5, "drag \(step): the art's width changed")
+            XCTAssertEqual(title.frame.minY - now.maxY, restGap, accuracy: 0.5,
+                           "drag \(step): the title moved against the art")
+        }
+        XCTAssertLessThan(art.frame.minY, rest.minY - 40, "the page never scrolled, so nothing here was tested")
+        XCTAssertTrue(barMinimized, "the bar never minimized, so nothing here was tested")
+    }
 }

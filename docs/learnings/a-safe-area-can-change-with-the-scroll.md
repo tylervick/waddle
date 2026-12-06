@@ -29,20 +29,54 @@ on an 18 Pro Max's inspector sheet, or in an iPad's column: their bars do not
 move the form's safe area, and the same probe measured a constant height.
 Do not assume that holds on the next OS.
 
-## The fix
+## What it is: iOS 27's bar minimization
 
-The page takes the height only at the top of its scroll
-(`onScrollGeometryChange`), or when the container itself changes size (the
-form's size plus its safe-area insets, which the bar's compaction does not
-change: a turn, a fold, a narrowed window). Back at the top it takes what the
-form measures there. `GamePageScrollTests` stands a SwiftUI
-`safeAreaPadding` in for the bar; `additionalSafeAreaInsets` on the hosting
-controller did not reach the form's geometry in a test host and proved
-nothing. Pick a window where the art is capped and off its floor, or nothing
-can move and the test passes on the bug.
+The bar is minimizing (`UIBarMinimization`, new in iOS 27; SwiftUI's
+`toolbarMinimizationBehavior`). Its `safeAreaAdjustment` defaults to
+`automatic`, and on the closed Duo that moved the safe area with the bar.
+An iPhone 18 Pro does the same once its bar is made to minimize
+(`toolbarMinimizationBehavior(.onScrollDown)`): with the fix taken out the
+page's height went 724, 724.33, 725 … 732 pt under 25 pt drags.
+
+## The fix: take the dependency away, not sample around it
+
+`toolbarMinimizationSafeAreaAdjustment(.disabled, for: .navigationBar)`
+(`barMinimizationKeepsTheSafeArea()` in `App/Sources/UI/BarMinimization.swift`)
+on the page and on the shelf, whose hero is budgeted from the same height
+and which followed the bar the same way (562 to 564.67 pt under one slow
+drag, a full shelf on the closed Duo). The bar still minimizes; the safe area
+stays where it is at rest, so the height the art is sized from is the same
+at every offset. Logged on the closed Duo with it: the page measured 562 pt
+once and never again, and each slow drag moved the title 5 pt, the first
+one too.
+
+**Do not hold the height while scrolled instead.** The first version of the
+fix did: it took the height only with the page at its top
+(`onScrollGeometryChange`, offset plus top inset over 0.5 pt) or when the
+container changed size. Review of pull request 625 found both gates leak:
+
+- The bar's minimization shrinks the scroll view's top content inset frame
+  by frame along with the offset, so offset plus inset stays where the first
+  frame left it. A slow drag whose first frame moved 0.33 pt never counted
+  as scrolled, and the art grew with the bar (562 → 566.67 pt taken while
+  "at the top"; reproduced on a second Duo).
+- A container change while scrolled took the minimized-bar height, so the
+  art was 30 pt too tall until the page came back to the top, and then
+  jumped.
+
+## The checks
+
+- `GamePageScrollTests` reads `navigationBarMinimization.safeAreaAdjustment`
+  on the hosted page's and shelf's navigation item. A hosted test cannot
+  minimize the bar (a programmatic offset does not; only a drag does), and a
+  `safeAreaPadding` stand-in does not move the scroll view's content insets
+  the way the real bar does, so it could not see the first leak.
+- `GamePageTests.testTheArtKeepsItsSizeWhileTheBarMinimizes` drives the real
+  bar on CI's iPhone through the `WADDLE_TEST_MINIMIZE_BAR` seam.
 
 `closed-duo-before-after.webp` (in `assets/game-page-scroll-2026-12-05/`):
-`main` above, the fix below, at rest and after one, two and three 40 pt drags.
+`main` above, the first version of the fix below, at rest and after one, two
+and three 40 pt drags, which were fast enough to get past its gate.
 
 ## How it hid
 

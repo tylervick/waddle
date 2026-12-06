@@ -52,25 +52,6 @@ struct GamePageMeasurements: Hashable {
     }
 }
 
-/// One reading of the game page's form: the width the art is sized from, the
-/// height inside the safe area, and the container's whole size, safe area
-/// included, which scrolling cannot change.
-struct ViewportReading: Equatable {
-    var contentWidth: CGFloat = 0
-    var height: CGFloat = 0
-    var container: CGSize = .zero
-
-    init() {}
-
-    init(_ proxy: GeometryProxy) {
-        contentWidth = proxy.size.width - PlayableDetailLayout.rowHorizontalInset * 2
-        height = proxy.size.height
-        let insets = proxy.safeAreaInsets
-        container = CGSize(width: proxy.size.width + insets.leading + insets.trailing,
-                           height: proxy.size.height + insets.top + insets.bottom)
-    }
-}
-
 extension EnvironmentValues {
     /// Called with each new set of measurements a `GamePageView` takes.
     /// Tests set it; the app never does.
@@ -79,10 +60,6 @@ extension EnvironmentValues {
     /// Called with where each of the hero's action buttons is drawn, by its
     /// accessibility identifier. Tests set it; the app never does.
     @Entry var gamePageActionFrameReport: ((String, CGRect) -> Void)?
-
-    /// Called with where the hero's art is drawn. Tests set it; the app
-    /// never does.
-    @Entry var gamePageArtFrameReport: ((CGRect) -> Void)?
 }
 
 /// One page for every tile (spec §3.2): art and Play, then what the game loads,
@@ -132,15 +109,7 @@ struct GamePageView: View {
     /// dismissing itself (the cfaed69 race).
     /// A base or file edit waiting on the change-with-saves confirmation.
     @State private var artContentWidth: CGFloat = 0
-    /// The height the hero is laid out from: the form's height inside its
-    /// safe area, as it was with the page scrolled to its top (issue #624).
     @State private var viewportHeight: CGFloat = 0
-    /// What the form measures now, which scrolling can change: on a closed
-    /// iPhone Duo the bar over the page compacts as the page scrolls under
-    /// it, and the form's safe area grows with every frame of the scroll.
-    @State private var viewport = ViewportReading()
-    /// Whether the page is scrolled down from its top.
-    @State private var scrolledFromTop = false
     /// The widest unbreakable thing in the hero's caption, from
     /// `captionProbe`. Nil until measured, and until then the hero stacks.
     @State private var captionWordWidth: CGFloat?
@@ -154,8 +123,6 @@ struct GamePageView: View {
     @Environment(\.gamePageMeasurementsReport) private var measurementsReport
     /// Where a test reads where the action buttons were drawn; nil in the app.
     @Environment(\.gamePageActionFrameReport) private var actionFrameReport
-    /// Where a test reads where the art was drawn; nil in the app.
-    @Environment(\.gamePageArtFrameReport) private var artFrameReport
 
     private var measurements: GamePageMeasurements {
         GamePageMeasurements(artContentWidth: artContentWidth, viewportHeight: viewportHeight,
@@ -181,31 +148,29 @@ struct GamePageView: View {
         // again (as this did until 2026-09-30) under-measured the viewport by
         // 150 pt and capped the art in portrait, where it has room to spare.
         // See `docs/learnings/geometry-proxy-size-already-excludes-safe-area.md`.
-        //
-        // The height is taken only with the page at its top, or when the
-        // container itself changes size (a turn, a fold, a narrowed window).
-        // On a closed iPhone Duo the bar over the page compacts as the page
-        // scrolls under it, so the form's safe area grows with the scroll:
-        // 562 pt at the top, 591 pt and more 30 pt down. Read every frame,
-        // that resized the art on every frame of a scroll, out of its 96 pt
-        // floor and back, and the rows under it jumped (issue #624).
-        .onGeometryChange(for: ViewportReading.self) { proxy in
-            ViewportReading(proxy)
-        } action: { reading in
-            artContentWidth = reading.contentWidth
-            if viewportHeight == 0 || !scrolledFromTop || reading.container != viewport.container {
-                viewportHeight = reading.height
-            }
-            viewport = reading
+        .onGeometryChange(for: CGSize.self) { proxy in
+            CGSize(width: proxy.size.width - PlayableDetailLayout.rowHorizontalInset * 2,
+                   height: proxy.size.height)
+        } action: { size in
+            artContentWidth = size.width
+            viewportHeight = size.height
         }
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentOffset.y + geometry.contentInsets.top > 0.5
-        } action: { _, scrolled in
-            scrolledFromTop = scrolled
-            // Back at the top, take what the form measures there: the bar is
-            // as it is at rest, and so is the height.
-            if !scrolled, viewport.height > 0 { viewportHeight = viewport.height }
-        }
+        // That height is the art's, so nothing that scrolling does may move
+        // it. From iOS 27 the navigation bar can minimize as the page scrolls
+        // under it (a closed iPhone Duo's does), and by default the safe
+        // area follows the bar down: the form's height grew on every frame
+        // of a scroll, 562 pt at the top to 591 pt 30 pt down, the art grew
+        // with it and the rows under it jumped (issue #624). The bar still
+        // minimizes; the safe area stays where it is at rest.
+        .barMinimizationKeepsTheSafeArea()
+        #if DEBUG
+        // Test-only seam, same WADDLE_* family as the others: makes the bar
+        // minimize on any phone, as a closed iPhone Duo's does by itself, so
+        // a UI test on CI's iPhone drives the real bar
+        // (`GamePageTests.testTheArtKeepsItsSizeWhileTheBarMinimizes`).
+        // Never set in production.
+        .modifier(TestBarMinimizes(enabled: Self.testBarMinimizes))
+        #endif
         .onChange(of: measurements, initial: true) { _, measured in
             measurementsReport?(measured)
         }
@@ -453,14 +418,26 @@ struct GamePageView: View {
                 RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                     .strokeBorder(Color.appHairline, lineWidth: Theme.tileHairlineWidth)
             )
-            .background {
-                Color.clear.onGeometryChange(for: CGRect.self) { proxy in
-                    proxy.frame(in: .global)
-                } action: { frame in
-                    artFrameReport?(frame)
+            #if DEBUG
+            // With the seam above, the art's frame as an element a UI test
+            // can read, and the page's height as its value. The art is
+            // decorative, so only under the seam.
+            .overlay {
+                if Self.testBarMinimizes {
+                    // Its value is the height the art is sized from.
+                    Color.clear
+                        .accessibilityElement()
+                        .accessibilityLabel("Hero art")
+                        .accessibilityValue(Text(verbatim: String(format: "%.2f", viewportHeight)))
+                        .accessibilityIdentifier("heroArtProbe")
                 }
             }
+            #endif
     }
+
+    #if DEBUG
+    static let testBarMinimizes = ProcessInfo.processInfo.environment["WADDLE_TEST_MINIMIZE_BAR"] == "1"
+    #endif
 
     /// Tap to rename (spec §3.2). A button rather than an inline field so the
     /// title reads as a title and VoiceOver announces one action.
@@ -977,3 +954,18 @@ extension View {
         modifier(DeleteGamePrompt(game: game, library: library, onDeleted: onDeleted))
     }
 }
+
+#if DEBUG
+/// `GamePageView`'s test seam: the bar minimizes on a scroll down.
+private struct TestBarMinimizes: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled, #available(iOS 27.0, *) {
+            content.toolbarMinimizationBehavior(.onScrollDown, for: .navigationBar)
+        } else {
+            content
+        }
+    }
+}
+#endif
