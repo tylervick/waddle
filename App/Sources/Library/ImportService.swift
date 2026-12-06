@@ -55,6 +55,20 @@ struct ImportOutcome: Equatable {
     /// 1 GB, the import limit." Every one also has its entry in `rejected`.
     /// `ImportNotices.summary` shows the first and counts the rest.
     var explained: [String] = []
+    /// SoundFonts copied into the SoundFont folder (#609), by name without
+    /// extension. Kept apart from `imported`, which is the library's: a
+    /// SoundFont is not a WAD, has no row, and must not be folded into a
+    /// game's banner line or the usage count of WADs (review of PR #630).
+    var soundFonts: [String] = []
+    /// SoundFonts whose bytes were already in the folder.
+    var soundFontDuplicates: [String] = []
+    /// SoundFonts left in a zip because it held more than one zip adds
+    /// (`ZipExtractor.maxSoundFontEntries`, or the total cap after its game
+    /// files). Never a reason to refuse the zip (review of PR #630).
+    var soundFontsSkipped = 0
+    /// SoundFonts in a zip that would not unpack (review of PR #634):
+    /// dropped, the zip's other files imported as usual.
+    var soundFontsUnreadable = 0
 
     /// Records `name` as rejected for `reason`, and with `explained` also
     /// gives the banner a line that says so.
@@ -82,6 +96,10 @@ struct ImportOutcome: Equatable {
         keptForSaves += other.keptForSaves
         keptForSession += other.keptForSession
         explained += other.explained
+        soundFonts += other.soundFonts
+        soundFontDuplicates += other.soundFontDuplicates
+        soundFontsSkipped += other.soundFontsSkipped
+        soundFontsUnreadable += other.soundFontsUnreadable
         for (name, reason) in other.rejected {
             var candidate = name
             var counter = 2
@@ -116,10 +134,14 @@ enum ImportFileType: Sendable, Equatable {
     /// only ever recognised by name.
     case dehacked
     case zip
+    /// A SoundFont, `.sf2` or `.sf3`, for the FluidSynth music device
+    /// (#609). Taken by its name or its RIFF `sfbk` header, and imported
+    /// only once the header is checked (`SoundFontStore.hasSoundFontHeader`).
+    case soundFont
 
     /// Every accepted extension, lowercased, in the order the picker offers
     /// them.
-    static let acceptedExtensions: [String] = ["wad", "deh", "bex", "zip"]
+    static let acceptedExtensions: [String] = ["wad", "deh", "bex", "zip", "sf2", "sf3"]
 
     /// What `ZipExtractor` takes out of a zip: everything but another zip.
     static let zipMemberExtensions: Set<String> =
@@ -133,7 +155,7 @@ enum ImportFileType: Sendable, Equatable {
     static let refusedExtensions: Set<String> = ["pk3"]
 
     /// The reason a file named with a refused extension is rejected.
-    static let refusedReason = "PK3 mods are not supported. Waddle takes .wad, .deh, .bex and .zip files."
+    static let refusedReason = "PK3 mods are not supported. Waddle takes .wad, .deh, .bex, .zip, .sf2 and .sf3 files."
 
     /// Whether `name` or `url` names a refused type.
     static func isRefused(url: URL, name: String) -> Bool {
@@ -147,6 +169,7 @@ enum ImportFileType: Sendable, Equatable {
         case "wad": self = .wad
         case "deh", "bex": self = .dehacked
         case "zip": self = .zip
+        case "sf2", "sf3": self = .soundFont
         default: return nil
         }
     }
@@ -157,10 +180,13 @@ enum ImportFileType: Sendable, Equatable {
     init?(sniffing url: URL) {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        guard let head = try? handle.read(upToCount: 4), head.count == 4 else { return nil }
-        switch [UInt8](head) {
+        guard let head = try? handle.read(upToCount: 12), head.count >= 4 else { return nil }
+        let bytes = [UInt8](head)
+        switch Array(bytes[0..<4]) {
         case Array("IWAD".utf8), Array("PWAD".utf8): self = .wad
         case [0x50, 0x4B, 0x03, 0x04]: self = .zip
+        case Array("RIFF".utf8) where bytes.count == 12 && Array(bytes[8..<12]) == Array("sfbk".utf8):
+            self = .soundFont
         default: return nil
         }
     }
@@ -185,6 +211,7 @@ enum ImportFileType: Sendable, Equatable {
         case .wad: return name + ".wad"
         case .dehacked: return name + ".deh"
         case .zip: return name + ".zip"
+        case .soundFont: return name + ".sf2"
         }
     }
 }
@@ -256,6 +283,12 @@ final class ImportService {
     /// path without shipping a real 512 MB fixture.
     var maxZipEntryBytes: Int64 = ZipExtractor.maxEntryBytes
 
+    /// Where SoundFonts go (#609), and the largest one taken. Injectable for
+    /// tests only, like the zip caps: production uses the app's folder and
+    /// `SoundFontStore.maxBytes`.
+    var soundFonts = SoundFontStore()
+    var maxSoundFontBytes: Int64 = SoundFontStore.maxBytes
+
     /// Injectable seams for tests only, as `maxZipEntryBytes` is: the caps
     /// that refuse a whole zip (#516). Production always uses
     /// ZipExtractor's own defaults of 1 GiB, 64 game files and 10,000
@@ -263,6 +296,7 @@ final class ImportService {
     var maxZipTotalBytes: Int64 = ZipExtractor.maxTotalBytes
     var maxZipGameEntries: Int = ZipExtractor.maxGameEntries
     var maxZipEntries: Int = ZipExtractor.maxEntries
+    var maxZipSoundFonts: Int = ZipExtractor.maxSoundFontEntries
 
     /// Reason recorded for every zip entry ZipExtractor skips for being
     /// over the size cap. Shared by both extraction paths and matched by
@@ -480,7 +514,8 @@ final class ImportService {
                 || ImportFileType(extension: url.pathExtension) == .zip
             do {
                 let limits = ZipExtractor.Limits(entryBytes: maxZipEntryBytes, totalBytes: maxZipTotalBytes,
-                                                 gameEntries: maxZipGameEntries, entries: maxZipEntries)
+                                                 gameEntries: maxZipGameEntries, entries: maxZipEntries,
+                                                 soundFonts: maxZipSoundFonts)
                 let extraction = try await Task.detached {
                     try ZipExtractor.extractGameFiles(from: url, limits: limits,
                                                       refusingPK3Layout: !namedZip)
@@ -495,6 +530,8 @@ final class ImportService {
                 for oversizeName in extraction.skippedOversize {
                     outcome.rejected[oversizeName] = oversizeRejectionReason
                 }
+                outcome.soundFontsSkipped += extraction.skippedSoundFonts
+                outcome.soundFontsUnreadable += extraction.unreadableSoundFonts
                 if extraction.files.isEmpty {
                     if extraction.skippedOversize.isEmpty {
                         // Only a file that calls itself a zip is reported as
@@ -519,6 +556,8 @@ final class ImportService {
             } catch {
                 outcome.rejected[name] = "Could not read zip archive."
             }
+        case .soundFont:
+            await importSoundFont(url: url, name: ImportFileType.soundFont.naming(name), into: &outcome)
         case .dehacked:
             // A patch is only ever recognised by name, so if the suggested
             // name does not say .deh/.bex the URL did: keep its extension,
@@ -636,6 +675,43 @@ final class ImportService {
             categorize(wad, as: displayName, into: &outcome)
         } catch {
             outcome.rejected[name] = "Could not copy file into the library."
+        }
+    }
+
+    /// A SoundFont goes to its own folder, not the WAD store, and gets no
+    /// library row (#609). It is taken only with a SoundFont header, whatever
+    /// its name says, and only up to the size cap.
+    private func importSoundFont(url: URL, name: String, into outcome: inout ImportOutcome) async {
+        let store = soundFonts
+        let cap = maxSoundFontBytes
+        enum Result { case rejected(String), stored(SoundFontStore.Stored), failed, full(Int) }
+        let result = await Task.detached { () -> Result in
+            guard SoundFontStore.hasSoundFontHeader(url) else {
+                return .rejected(SoundFontStore.notASoundFontReason)
+            }
+            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?
+                .int64Value ?? 0
+            guard size <= cap else { return .rejected(SoundFontStore.oversizeReason(limit: cap)) }
+            guard let sha1 = try? WADStore.sha1(ofFileAt: url) else { return .failed }
+            do {
+                return .stored(try store.store(fileAt: url, preferredName: name, sha1: sha1))
+            } catch SoundFontStore.StoreError.full(let limit) {
+                return .full(limit)
+            } catch {
+                return .failed
+            }
+        }.value
+        switch result {
+        case .rejected(let reason):
+            outcome.reject(name, reason: reason, explained: true)
+        case .failed:
+            outcome.rejected[name] = "Could not copy the SoundFont into Waddle."
+        case .stored(.imported(let stored)):
+            outcome.soundFonts.append((stored as NSString).deletingPathExtension)
+        case .stored(.duplicate(let existing)):
+            outcome.soundFontDuplicates.append((existing as NSString).deletingPathExtension)
+        case .full(let limit):
+            outcome.reject(name, reason: SoundFontStore.fullReason(limit: limit), explained: true)
         }
     }
 

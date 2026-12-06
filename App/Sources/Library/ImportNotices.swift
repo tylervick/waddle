@@ -186,6 +186,30 @@ final class ImportNotices {
         if !outcome.duplicates.isEmpty {
             parts.append("\(outcome.duplicates.count) already in library")
         }
+        // SoundFonts (#609) have their own lines: they are not in the
+        // library, and a name shared with a game must not hide one (review
+        // of PR #630).
+        if !outcome.soundFonts.isEmpty {
+            let names = outcome.soundFonts.joined(separator: ", ")
+            parts.append(outcome.soundFonts.count == 1 ? "Added SoundFont \(names)" : "Added SoundFonts \(names)")
+        }
+        if outcome.soundFontsSkipped > 0 {
+            let count = outcome.soundFontsSkipped
+            // Not "in the zip": the count is summed over every zip in one
+            // import (review of PR #634).
+            parts.append((count == 1 ? "1 SoundFont" : "\(count) SoundFonts")
+                + " skipped: one zip adds at most \(ZipExtractor.maxSoundFontEntries),"
+                + " within its \(ZipExtractor.describe(bytes: ZipExtractor.maxTotalBytes)) import limit")
+        }
+        if outcome.soundFontsUnreadable > 0 {
+            let count = outcome.soundFontsUnreadable
+            parts.append(count == 1 ? "1 SoundFont in a zip could not be read and was skipped"
+                         : "\(count) SoundFonts in zips could not be read and were skipped")
+        }
+        if !outcome.soundFontDuplicates.isEmpty {
+            let count = outcome.soundFontDuplicates.count
+            parts.append(count == 1 ? "1 SoundFont already added" : "\(count) SoundFonts already added")
+        }
         if !outcome.rejected.isEmpty {
             let suffix = quarantines ? " (moved to Import Failed)" : ""
             // The first rejection the player can act on (a zip over an

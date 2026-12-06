@@ -264,6 +264,17 @@ final class SoundFontSessionTests: XCTestCase {
                        "a request left from before the session re-applied the device: \(state)")
     }
 
+    /// Review of PR #630, finding 2: an interrupted copy's hidden
+    /// `.partial-` file in the SoundFont folder is not offered as a device.
+    @MainActor
+    func testAHiddenPartialCopyIsNotListed() throws {
+        try SoundFontFixture.write(to: soundFonts.appendingPathComponent("Alpha.sf2"))
+        try SoundFontFixture.write(to: soundFonts.appendingPathComponent(".partial-Beta.sf2"))
+        let app = launch(choosing: nil)
+        let state = play(app, name: "partial")
+        XCTAssertEqual(state["fldevices"], "1", "a hidden partial copy was listed: \(state)")
+    }
+
     /// Finding 3: a session that ends before its music starts (an engine
     /// error loading its WADs) reports no fallback, not the previous
     /// session's.

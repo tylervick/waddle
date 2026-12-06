@@ -183,7 +183,10 @@ Current patches:
     (`Library/Application Support/SoundFonts/`), and nothing if none.
     Upstream also scans `D_DoomPrefDir()/soundfonts` (creating it),
     `/usr/share/...` and `$HOME/.local/share/...` (the Mac's own folders on
-    the simulator) and `soundfont_dirs`, which is ignored here.
+    the simulator) and `soundfont_dirs`, which is ignored here. Hidden files are
+    skipped: the app copies a SoundFont into a `.partial-` file and renames it
+    into place, so an interrupted copy must not become a device (review of
+    PR #630).
   - **Lists per session.** Upstream builds `I_DeviceList`, `I_OAL_DeviceList`,
     `I_FL_DeviceList` and the SoundFont list once per process. Here SoundFonts
     come and go between sessions, and a `SNDFONT` WAD changes the list, so
