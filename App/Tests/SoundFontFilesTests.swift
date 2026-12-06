@@ -103,7 +103,7 @@ final class SoundFontFilesTests: XCTestCase {
     func testDeletingTheChosenSoundFontKeepsGamesOwnSoundFonts() throws {
         try addSoundFont("Alpha.sf2", bytes: 10)
         try writeConfig(engineLines)
-        XCTAssertTrue(FilesView.deletingSoundFonts(["Alpha.sf2"], store: store, config: config))
+        FilesView.deletingSoundFonts(["Alpha.sf2"], store: store, config: config)
         XCTAssertEqual(store.filenames(), [])
         XCTAssertEqual(config.midiPlayer(), "FluidSynth: SNDFONT")
         XCTAssertNil(config.chosenSoundFont(), "the WAD-SoundFont value marked a file as chosen")
@@ -121,8 +121,10 @@ final class SoundFontFilesTests: XCTestCase {
     // MARK: Review of PR #634: a rewrite never loses what it cannot read
 
     /// A file that is there but not UTF-8 is never rewritten: setMidiPlayer
-    /// throws and the bytes stay as they were; a delete still removes the
-    /// SoundFont and says the config was not updated.
+    /// throws and the bytes stay as they were. A delete still removes the
+    /// SoundFont and leaves the file as it was too (re-review of PR #634:
+    /// nothing tells the player; the engine's notice does at the next
+    /// session).
     func testAConfigThatIsNotUTF8IsLeftUntouched() throws {
         var bytes = Data(engineLines.joined(separator: "\n").utf8)
         bytes.insert(0xFF, at: 5)
@@ -134,6 +136,10 @@ final class SoundFontFilesTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: config.url), bytes)
         XCTAssertNil(config.midiPlayer())
+        try addSoundFont("Alpha.sf2", bytes: 10)
+        FilesView.deletingSoundFonts(["Alpha.sf2"], store: store, config: config)
+        XCTAssertEqual(store.filenames(), [])
+        XCTAssertEqual(try Data(contentsOf: config.url), bytes)
     }
 
     /// CRLF lines: the key is found, replaced in place with its CRLF kept,

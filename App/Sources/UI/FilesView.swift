@@ -130,24 +130,22 @@ struct FilesView: View {
     /// the engine's saved device names, the saved device becomes
     /// `EngineConfig.wadSoundFontsOnly`: games play SONiVOX without #608's
     /// notice about a missing SoundFont (the player chose this), and a game
-    /// with its own SoundFont still plays it (review of PR #634). Returns
-    /// false when the config needed that change and could not take it (a
-    /// file that cannot be read is left untouched; the engine then falls back
-    /// with its notice). Static and service-taking so it is tested without a
-    /// view.
-    @discardableResult
-    static func deletingSoundFonts(_ names: [String], store: SoundFontStore, config: EngineConfig) -> Bool {
+    /// with its own SoundFont still plays it (review of PR #634).
+    ///
+    /// Nothing is said when the config cannot take that change (re-review of
+    /// PR #634). A config the app cannot read names no chosen SoundFont here,
+    /// so it is never rewritten, and the delete goes ahead without asking;
+    /// the engine, which can read it, then plays SONiVOX at the next session
+    /// and its notice names the missing SoundFont. A write that fails for
+    /// another reason (a full disk) ends the same way. Static and
+    /// service-taking so it is tested without a view.
+    static func deletingSoundFonts(_ names: [String], store: SoundFontStore, config: EngineConfig) {
         let chosen = config.chosenSoundFont()
         for name in names {
             try? store.delete(filename: name)
         }
-        guard deletesChosenSoundFont(names, chosen: chosen) else { return true }
-        do {
-            try config.setMidiPlayer(EngineConfig.wadSoundFontsOnly)
-            return true
-        } catch {
-            return false
-        }
+        guard deletesChosenSoundFont(names, chosen: chosen) else { return }
+        try? config.setMidiPlayer(EngineConfig.wadSoundFontsOnly)
     }
 
     var body: some View {
