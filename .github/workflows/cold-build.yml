@@ -71,6 +71,13 @@ jobs:
       - name: Verify the freshly built engine matches its sources
         run: Scripts/check-engine-fresh.sh
 
+      # Every build tree exists here, so --require-build: a shipped library
+      # with no tree, or no tree at all, is a failure rather than a skip.
+      # Every file compiled into the engine must be covered by a notice
+      # (issue #614).
+      - name: Verify the bundled-code notices
+        run: Scripts/check-bundled-notices.sh --require-build
+
       # fetch-freedoom.sh is checksum-verified and deliberately uncached, so
       # the setup step above already exercised it. Assert the WADs actually
       # landed rather than trusting that a silent no-op counts as success.

@@ -959,9 +959,15 @@ void R_InitTextures (void)
 //
 // R_InitFlats
 //
+// R_SavedFlatNum() and R_SavedTextureNum() count what they replace, for
+// R_SavedSurfaceFallbacks(); a new session starts again from 0.
+static int saved_surface_fallbacks;
+
 void R_InitFlats(void)
 {
   int i;
+
+  saved_surface_fallbacks = 0;
 
   firstflat = W_GetNumForName("F_START") + 1;
   lastflat  = W_GetNumForName("F_END") - 1;
@@ -988,6 +994,93 @@ void R_InitFlats(void)
     flattranslation[i] = i;
     flatterrain[i] = 0; // terrain_solid
   }
+}
+
+//
+// R_SavedFlatNum, R_SavedTextureNum
+//
+// A savegame names every floor, ceiling and wall picture by its index in
+// the flat and texture tables of the WADs it was made with, and nothing
+// about a save ties it to those tables: G_Signature() sums the map's own
+// lumps, so a PWAD's map passes under any IWAD. Loaded under WADs with
+// smaller tables, such an index is past the end of them and the renderer
+// reads texturewidth[] or flattranslation[] with it. The loaders pass every
+// such number through here and keep what the level has when it is not one
+// this game has. Take the number as an int, before it is narrowed to the
+// short it is stored in, or 65536 + n comes back as n.
+//
+// A flat number in range is not enough: numflats counts every lump between
+// F_START and F_END, the inner markers (F1_START, F2_END, ...) among them,
+// and a marker has no picture. V_CacheFlatNum() hands one back as NULL and
+// R_DrawSpan() reads through it. Upstream's [crispy] guard in p_saveg.c
+// checks the lump's length for this; a Woof 16 flat may also be a PNG
+// shorter than FLATSIZE, which V_CacheFlatNum() decodes, so one is allowed.
+//
+// Never look at a flat through the lump cache here. Once V_CacheFlatNum()
+// has decoded a PNG flat, lumpcache[] holds its pixels and fmt_size their
+// size, not the PNG; and a raw PNG put in lumpcache[] would be returned
+// undecoded by the next V_CacheFlatNum() and drawn as pixels.
+//
+
+boolean R_FlatIsDrawable(int num)
+{
+  if (num < 0 || num >= numflats)
+  {
+    return false;
+  }
+
+  const int lump = firstflat + num;
+  const int length = W_LumpLength(lump);
+
+  if (length >= FLATSIZE || lumpinfo[lump].fmt_size)
+  {
+    return true;
+  }
+  if (length < 8)
+  {
+    return false;
+  }
+
+  // The whole lump, not its first 8 bytes: a lump in a zip or pk3 cannot be
+  // read in part (miniz refuses a buffer smaller than the entry).
+  byte data[FLATSIZE];
+  W_ReadLumpSize(lump, data, length);
+  return !memcmp(data, "\211PNG\r\n\032\n", 8);
+}
+
+int R_SavedFlatNum(int num, int fallback)
+{
+  // NO_TEXTURE is a flat a level names and the WADs lack (R_FlatNumForName);
+  // the renderer draws it as the missing-flat pattern, and a save keeps it.
+  if (num == NO_TEXTURE || R_FlatIsDrawable(num))
+  {
+    return num;
+  }
+
+  saved_surface_fallbacks++;
+  I_Printf(VB_DEBUG, "R_SavedFlatNum: flat %d is not one of %d drawable, keeping %d",
+           num, numflats, fallback);
+  return fallback;
+}
+
+int R_SavedTextureNum(int num, int fallback)
+{
+  if (num >= 0 && num < numtextures)
+  {
+    return num;
+  }
+
+  saved_surface_fallbacks++;
+  I_Printf(VB_DEBUG, "R_SavedTextureNum: texture %d is not one of %d, keeping %d",
+           num, numtextures, fallback);
+  return fallback;
+}
+
+// How many numbers R_SavedFlatNum() and R_SavedTextureNum() have replaced
+// since this session's R_InitFlats() (debug telemetry).
+int R_SavedSurfaceFallbacks(void)
+{
+  return saved_surface_fallbacks;
 }
 
 //

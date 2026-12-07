@@ -69,6 +69,19 @@ NON_BINARY_PATHS=(
     ':(exclude)Scripts/build-mark.py.lock'
     ':(exclude)Scripts/render-icons.sh'
     ':(exclude)Scripts/extract-freedoom-glyphs.py'
+    # The UI-test workflow's helpers. ui-tests.yml is their only caller: they
+    # boot and settle the simulator, pick, shard and retry the UI tests, and
+    # read the simulator log, after the build they test is made. None is read
+    # by archive.sh or by App/project.yml, so none can change the archived
+    # app. Named one by one, not by a `ui-test-*` pattern, so a new script in
+    # Scripts/ still ships until someone classifies it (case 15 pins that).
+    # Before this, merging #618 and #629 each made a build due with the app
+    # unchanged.
+    ':(exclude)Scripts/prepare-ui-test-simulator.sh'
+    ':(exclude)Scripts/ui-test-infra-retry.sh'
+    ':(exclude)Scripts/ui-test-launch-report.sh'
+    ':(exclude)Scripts/ui-test-selection.sh'
+    ':(exclude)Scripts/ui-test-shards.sh'
     # The mise config for tools that never reach the binary (uv). Only this
     # one file: mise.toml stays IN, and so does any other mise config, which
     # could pin a build tool.

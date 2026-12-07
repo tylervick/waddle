@@ -160,6 +160,103 @@ final class BackgroundSuspendTests: XCTestCase {
         XCTAssertFalse(hero.exists, "a title-screen session must not leave a save behind")
     }
 
+    /// Issue #595: the same suspend save, from a session started with the
+    /// game page's own Play. The session runs over the page without taking
+    /// it off screen, so the page has to hear that the session ended: it
+    /// showed Play rather than Continue, and then applied a base change on a
+    /// game that now had a save with no question. On a copy of Freedoom
+    /// Phase 1, whose base can be changed.
+    @MainActor
+    func testAPageThatStartedASessionShowsItsSaveAndAsksBeforeABaseChange() throws {
+        let copyName = "Freedoom Phase 1 copy"
+        let setup = XCUIApplication()
+        setup.provideFreedoom()
+        setup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+        setup.launch()
+        openGamePage(setup, tile: "playFreedoom1")
+        scrollTo(setup.buttons["duplicateButton"], in: setup)
+        setup.buttons["duplicateButton"].tap()
+        XCTAssertTrue(setup.buttons["game-\(copyName)"].waitForExistence(timeout: 5), "the copy never appeared")
+        setup.terminate()
+
+        // Keep the store the setup launch wrote: a plain provideFreedoom()
+        // resets it, and the copy with it.
+        let app = XCUIApplication()
+        app.provideFreedoom(keepingStore: true)
+        app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "30"
+        app.holdAutoquit()
+        app.launchEnvironment["WADDLE_TEST_WARP"] = "1"
+        app.launchEnvironment["WADDLE_FORCE_TOUCH_OVERLAY"] = "1"
+        app.launchEnvironment["WADDLE_DEBUG_SESSION_START"] = "1"
+        app.launchArguments += ["-debugHUD", "YES"]
+        app.launch()
+        let ok = app.alerts.buttons["OK"]
+        if ok.waitForExistence(timeout: 3) { ok.tap() }
+        openGamePage(app, tile: "game-\(copyName)")
+        let continueButton = app.buttons["continueButton"]
+        XCTAssertFalse(continueButton.exists, "the copy must start without a save")
+
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5), "no Play on the copy's page")
+        play.tap()
+        let hud = app.staticTexts["sessionDebugHUD"]
+        XCTAssertTrue(hud.waitForExistence(timeout: 30), "debug HUD never appeared")
+        let inLevel = waitForHUD(hud, timeout: 30) {
+            $0["pad"]?.hasSuffix(" virtual") == true && $0["gs"] == "level" && $0["menu"] == "off"
+        }
+        XCTAssertEqual(inLevel["gs"], "level", "the warp should put the session in a level: \(lastSeenStrip)")
+        Thread.sleep(forTimeInterval: 2)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        app.activate()
+        XCTAssertTrue(hud.waitForExistence(timeout: 15), "debug HUD gone after returning to the app")
+        releaseAutoquit()
+        let exitLabel = app.staticTexts["engineExitLabel"]
+        XCTAssertTrue(exitLabel.waitForExistence(timeout: 90), "engine never returned to the launcher")
+        XCTAssertEqual(exitLabel.label, "Engine exited: 0")
+        let state = app.staticTexts["backgroundStateLabel"]
+        XCTAssertTrue(state.waitForExistence(timeout: 5), "no background-state readout")
+        XCTAssertEqual(fields(of: state.label)["bgsave"], "1", "one save expected: \(state.label)")
+
+        // Still the page it started from, never closed and opened again.
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "gamePage").firstMatch.exists,
+                      "the session should end back on the copy's page")
+        XCTAssertTrue(continueButton.waitForExistence(timeout: 5),
+                      "the page that started the session should offer Continue on the save it wrote")
+        let saveRows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'saveRow-'"))
+        scrollTo(saveRows.firstMatch, in: app)
+        XCTAssertEqual(saveRows.count, 1, "the page's Saves list should show the one save")
+
+        // A base change now asks first, and stores nothing until answered.
+        let picker = app.buttons["basePicker"]
+        scrollTo(picker, in: app)
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "no base picker on the copy's page")
+        picker.tap()
+        app.buttons["Freedoom Phase 2"].firstMatch.tap()
+        let changeAnyway = app.buttons.matching(identifier: "changeAnywayAction").firstMatch
+        XCTAssertTrue(changeAnyway.waitForExistence(timeout: 8),
+                      "a base change on a game with a save must ask first")
+
+        // Unanswered, the picker shows the choice it asks about; Cancel puts
+        // it back on what the game has stored, which must still be Phase 1.
+        // (A relaunch cannot read it from the copy's tile: with a save the
+        // copy is the shelf's Continue hero.)
+        let cancel = app.buttons.matching(identifier: "cancelEditAction").firstMatch
+        if cancel.waitForExistence(timeout: 3) {
+            cancel.tap()
+        } else {
+            // Drawn as a popover (an iPhone on iOS 27) the dialog has no
+            // Cancel button: tapping outside it is its cancel. Low on the
+            // screen, clear of the popover under the picker.
+            app.otherElements["PopoverDismissRegion"].firstMatch
+                .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        }
+        XCTAssertTrue(changeAnyway.waitForNonExistence(timeout: 5), "the warning did not go when cancelled")
+        XCTAssertTrue(picker.label.contains("Freedoom Phase 1"),
+                      "the unanswered warning must leave the stored base alone: \(picker.label)")
+    }
+
     // MARK: HUD reading (same strip DebugHUDInputTelemetryTests parses)
 
     private var lastSeenStrip = ""

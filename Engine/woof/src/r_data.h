@@ -76,6 +76,16 @@ void R_InvulMode(void);
 
 extern int numflats;
 
+// A flat or texture number read from a savegame. A save stores them as
+// indices into the tables of the WADs it was made with, so under other WADs
+// one can lie past the end of the tables. Returns num when it is a valid
+// index and fallback when it is not. A flat must also have a picture in its
+// lump (R_FlatIsDrawable), and NO_TEXTURE is kept as it is.
+boolean R_FlatIsDrawable(int num);
+int R_SavedFlatNum(int num, int fallback);
+int R_SavedTextureNum(int num, int fallback);
+int R_SavedSurfaceFallbacks(void);
+
 typedef enum
 {
   INVUL_VANILLA,

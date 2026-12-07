@@ -20,7 +20,7 @@ for one, and `Scripts/provision-test-wads.sh`'s `simctl get_app_container`
 route needs the host, so a test cannot do it for itself.
 
 Since issue #505 the app bundles no Freedoom, so the seam is the only way a
-UI test gets it. Four things about it that are easy to trip on:
+UI test gets it. Five things about it that are easy to trip on:
 
 - **A launch without it has no Freedoom of its own.** With
   `WADDLE_RESET_STORE` that is a new install: the welcome card over the Get
@@ -30,6 +30,24 @@ UI test gets it. Four things about it that are easy to trip on:
   on every `XCUIApplication` in a test that plays Freedoom after a reset,
   including relaunches and cleanup launches. No UI test taps Get: that would
   download 24 MB from GitHub.
+- **It resets the store, because the store outlives the class.** The app's
+  Documents and SwiftData store persist on the simulator from one test class
+  to the next, and `installFreedoomForTest` keeps an existing Freedoom row, so
+  its saves survive too. `LegacySaveLoadTests` left `suspend.dsg` on Freedoom
+  Phase 1; the next launch without `WADDLE_RESET_STORE` showed that game as
+  the Continue hero, the grid dropped its `playFreedoom1` tile, and every
+  class that taps it failed, but only when nothing that reset ran in between
+  (issue #602: 28 failures on `main` after `SaveSurfaceNumberTests` landed
+  next to them in class order). So `provideFreedoom()` sets
+  `WADDLE_RESET_STORE` itself; pass `keepingStore: true` only on a relaunch
+  that reads back what an earlier launch in the same test stored, or on a
+  launch that needs WADs provisioned by hand or by a script. Adoption deletes
+  the loose original, so a reset would leave such a WAD for one run only:
+  `DemoLoopReplayTests`, `GlobalsDiffProbeTests`, `RealWADTests`, the whole
+  `DuoLayoutSweepTests` and, since #505 put it on the seam,
+  `ScreenshotCaptureTests` (its map sets come from `capture-screenshots.sh`'s
+  warm-up, and `testB` needs `testA`'s game as the last played) keep the
+  store.
 - **Freedoom alone is factory state.** `LibraryService.isFactoryState()`
   holds while the library has nothing but the Freedoom the app offers (by
   content, however it arrived), no other game and no save. So a reset launch

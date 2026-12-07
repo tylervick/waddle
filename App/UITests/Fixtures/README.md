@@ -70,3 +70,30 @@ xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
 find ~/Library/Developer/CoreSimulator/Devices/<udid>/data/Containers/Data/Application \
   -name suspend.dsg
 ```
+
+## `suspend-current.dsg`
+
+A background-suspend save in the format the engine writes today (Woof 16.0.0
+final: a 24-byte description, a `uint32` length, the JSON document as a zlib
+stream, then `WOOF_SNAPSHOT` and the 320x200 menu snapshot), made on Freedoom
+Phase 1 E1M1, skill 1, 161 tics into the level, by the commit that added it.
+`SaveSurfaceNumberTests` (issue #594) inflates it, writes a number past the
+end of every table over each wall texture or each flat in the JSON, packs it
+again in the same layout and resumes it through Continue. It is a fixture
+rather than a save the test makes because the test cannot reach into the
+app's container to edit one.
+
+SHA-256 `9b3d7a8bdd92bb20b69f6b85ff774a70b457c1ded27530e4eca77d8c29e2629d`,
+113647 bytes; the JSON is 485190 bytes. The only path it embeds is the string
+`freedoom1.wad`. It depends on Freedoom's E1M1 only through `G_Signature` (the
+lengths of the map's lumps), as the 1.3 save above does.
+
+Regenerate on any commit whose engine writes this format:
+
+```sh
+xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -only-testing:WaddleUITests/BackgroundSuspendTests/testBackgroundingALiveLevelOpensTheMenuAndWritesASave test
+find ~/Library/Developer/CoreSimulator/Devices/<udid>/data/Containers/Data/Application \
+  -name suspend.dsg
+```

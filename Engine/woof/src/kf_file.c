@@ -35,6 +35,7 @@
 #include "p_setup.h"
 #include "p_spec.h"
 #include "p_tick.h"
+#include "r_data.h"
 #include "r_defs.h"
 #include "r_state.h"
 
@@ -857,7 +858,8 @@ static void read_ceiling_t(ceiling_t *str, thinker_class_t tc, json_t *obj)
     str->crush = JS_GetIntegerValue(obj, "crush");
     str->newspecial = JS_GetIntegerValue(obj, "newspecial");
     str->oldspecial = JS_GetIntegerValue(obj, "oldspecial");
-    str->texture = JS_GetIntegerValue(obj, "texture");
+    str->texture = R_SavedFlatNum(JS_GetIntegerValue(obj, "texture"),
+                                  str->sector ? str->sector->ceilingpic : NO_TEXTURE);
     str->direction = JS_GetIntegerValue(obj, "direction");
     str->tag = JS_GetIntegerValue(obj, "tag");
     str->olddirection = JS_GetIntegerValue(obj, "olddirection");
@@ -932,7 +934,8 @@ static void read_floormove_t(floormove_t *str, thinker_class_t tc, json_t *obj)
     str->direction = JS_GetIntegerValue(obj, "direction");
     str->newspecial = JS_GetIntegerValue(obj, "newspecial");
     str->oldspecial = JS_GetIntegerValue(obj, "oldspecial");
-    str->texture = JS_GetIntegerValue(obj, "texture");
+    str->texture = R_SavedFlatNum(JS_GetIntegerValue(obj, "texture"),
+                                  str->sector ? str->sector->floorpic : NO_TEXTURE);
     str->floordestheight = JS_GetIntegerValue(obj, "floordestheight");
     str->speed = JS_GetIntegerValue(obj, "speed");
 }
@@ -1319,7 +1322,8 @@ static void read_button_t(button_t *str, json_t *obj)
 {
     JS_GetIdx(str->line, lines, obj, "line");
     str->where = JS_GetIntegerValue(obj, "where");
-    str->btexture = JS_GetIntegerValue(obj, "btexture");
+    str->btexture = P_SavedButtonTexture(
+        str->line, str->where, JS_GetIntegerValue(obj, "btexture"));
     str->btimer = JS_GetIntegerValue(obj, "btimer");
 }
 
@@ -1381,13 +1385,19 @@ static json_mut_t *write_divline_t(divline_t *str, json_mut_doc_t *doc)
     return obj;
 }
 
-static void read_partial_side_t(partial_side_t *str, json_t *obj)
+// side is the level's own, read before UnArchiveWorld() changes it: what a
+// texture number this game does not have falls back to.
+static void read_partial_side_t(partial_side_t *str, const side_t *side,
+                                json_t *obj)
 {
     str->textureoffset = JS_GetIntegerValue(obj, "textureoffset");
     str->rowoffset = JS_GetIntegerValue(obj, "rowoffset");
-    str->toptexture = JS_GetIntegerValue(obj, "toptexture");
-    str->bottomtexture = JS_GetIntegerValue(obj, "bottomtexture");
-    str->midtexture = JS_GetIntegerValue(obj, "midtexture");
+    str->toptexture = R_SavedTextureNum(
+        JS_GetIntegerValue(obj, "toptexture"), side->toptexture);
+    str->bottomtexture = R_SavedTextureNum(
+        JS_GetIntegerValue(obj, "bottomtexture"), side->bottomtexture);
+    str->midtexture = R_SavedTextureNum(
+        JS_GetIntegerValue(obj, "midtexture"), side->midtexture);
 }
 
 static json_mut_t *write_partial_side_t(partial_side_t *str, json_mut_doc_t *doc)
@@ -1470,7 +1480,7 @@ static void UnArchiveDirty(json_t *root)
         ds->side = sides + JS_GetIntegerValue(side_obj, "side");
         ds->side->dirty = true;
         json_t *partial_side_obj = JS_GetObject(side_obj, "partial_side");
-        read_partial_side_t(&ds->clean_side, partial_side_obj);
+        read_partial_side_t(&ds->clean_side, ds->side, partial_side_obj);
     }
     JS_ArrayIteratorFree(sides_iter);
 }
@@ -1618,8 +1628,12 @@ static void UnArchiveWorld(json_t *root)
             JS_GetIntegerValue(sector_obj, "ceiling_rotation");
         sector->tint = JS_GetIntegerValue(sector_obj, "tint");
 
-        sector->floorpic = JS_GetIntegerValue(sector_obj, "floorpic");
-        sector->ceilingpic = JS_GetIntegerValue(sector_obj, "ceilingpic");
+        // A number this game has no flat for keeps the level's own, as
+        // p_saveg.c does (R_SavedFlatNum).
+        sector->floorpic = R_SavedFlatNum(
+            JS_GetIntegerValue(sector_obj, "floorpic"), sector->floorpic);
+        sector->ceilingpic = R_SavedFlatNum(
+            JS_GetIntegerValue(sector_obj, "ceilingpic"), sector->ceilingpic);
         sector->lightlevel = JS_GetIntegerValue(sector_obj, "lightlevel");
         sector->special = JS_GetIntegerValue(sector_obj, "special");
         sector->tag = JS_GetIntegerValue(sector_obj, "tag");
@@ -1667,10 +1681,15 @@ static void UnArchiveWorld(json_t *root)
                     JS_GetIntegerValue(side_obj, "textureoffset");
                 side->rowoffset = JS_GetIntegerValue(side_obj, "rowoffset");
 
-                side->toptexture = JS_GetIntegerValue(side_obj, "toptexture");
-                side->bottomtexture =
-                    JS_GetIntegerValue(side_obj, "bottomtexture");
-                side->midtexture = JS_GetIntegerValue(side_obj, "midtexture");
+                side->toptexture = R_SavedTextureNum(
+                    JS_GetIntegerValue(side_obj, "toptexture"),
+                    side->toptexture);
+                side->bottomtexture = R_SavedTextureNum(
+                    JS_GetIntegerValue(side_obj, "bottomtexture"),
+                    side->bottomtexture);
+                side->midtexture = R_SavedTextureNum(
+                    JS_GetIntegerValue(side_obj, "midtexture"),
+                    side->midtexture);
             }
         }
     }

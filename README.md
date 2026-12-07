@@ -94,6 +94,12 @@ license texts ship in the app (About screen) and live in
 [`App/Resources/Licenses/`](App/Resources/Licenses/), with attribution
 notes in
 [`App/Resources/Licenses/NOTICES.md`](App/Resources/Licenses/NOTICES.md).
+Those projects carry third-party material of their own (miniz, PFFFT, Nuked
+OPL3, Apple's ALAC codec, Woof!'s CC BY artwork and others), compiled into
+the same binary or packed into `woof.pk3`; each notice is in
+[`App/Resources/Licenses/BUNDLED-COMPONENTS.txt`](App/Resources/Licenses/BUNDLED-COMPONENTS.txt),
+and [`Scripts/check-bundled-notices.sh`](Scripts/check-bundled-notices.sh)
+fails CI when anything shipped is not covered.
 The engine's provenance and the iOS patch set carried on top of upstream
 are documented in [`Engine/WOOF_UPSTREAM.md`](Engine/WOOF_UPSTREAM.md).
 
@@ -215,7 +221,7 @@ with the Xcode and simulator versions pinned in each workflow's `env:` block:
 | Workflow | Runs when | What it does |
 | --- | --- | --- |
 | [`ci.yml`](.github/workflows/ci.yml) | Every pull request, and every push to `main` | The build-script helper suites, and the unit tests on three simulators, as four parallel jobs |
-| [`ui-tests.yml`](.github/workflows/ui-tests.yml) | Manual dispatch only | The UI test suite |
+| [`ui-tests.yml`](.github/workflows/ui-tests.yml) | Every push to `main`, nightly, pull requests that touch the app, and manual dispatch | The UI test suite, in shards on a full run |
 
 **`ci.yml`** runs the build-script helper tests and
 `Scripts/check-substrate.sh` in one job (they guard the values the build
@@ -232,15 +238,26 @@ scheme's test action also includes `WaddleUITests`, which boot the real engine
 and belong to the workflow below. So `mise run test` locally is *broader* than
 CI — it runs the whole scheme, UI tests included.
 
-**`ui-tests.yml`** is manual dispatch only
-(`gh workflow run ui-tests.yml --ref <branch>`), because a real engine session
-in the simulator is the slow, flake-prone half of the suite and is kept off
-the pull-request path. It takes two inputs:
+**`ui-tests.yml`** runs the whole of `WaddleUITests` on the phone and the
+iPad on every push to `main`, on the iPad nightly, and on the leg a manual
+dispatch names (`gh workflow run ui-tests.yml --ref <branch> -f leg=iPad`). A
+real engine session in the simulator is the slow, flake-prone half of the
+suite, so a pull request that touches the app runs only a five-class shell
+smoke subset on the phone, in one job, plus the UI test classes it changes
+(and those its changes reach through a shared helper), with any of their tests
+that skip on a phone run again on the iPad in the same job;
+`Scripts/ui-test-selection.sh` says how changed files become classes. A full leg is split into shard jobs
+that share one build: [`.github/ui-test-shards.txt`](.github/ui-test-shards.txt)
+puts every test class in exactly one shard, and
+`Scripts/check-ui-test-shards.sh` fails CI on a class in no shard or in two,
+so a new test class has to be given a line there. A dispatch takes three
+inputs:
 
-- `device` — simulator device name. Default `iPhone 18 Pro`.
+- `leg` — `iPhone` (the default) or `iPad`.
+- `device` — simulator device name for the iPhone leg. Default `iPhone 18 Pro`.
 - `only_testing` — an optional `-only-testing` filter, e.g.
-  `WaddleUITests/EngineSmokeTests`. Leave it blank to run all of
-  `WaddleUITests`.
+  `WaddleUITests/EngineSmokeTests`, run as one job. Leave it blank to run all
+  of `WaddleUITests` in shards.
 
 **`WaddleUITests/RealWADTests` never runs in CI**, under either workflow.
 `ui-tests.yml` passes `-skip-testing:WaddleUITests/RealWADTests`

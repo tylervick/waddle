@@ -50,13 +50,17 @@ What follows:
   moved "by shortest texture" (`P_FindShortestTextureAround`) reads the
   texture's height through the saved number, stops somewhere else, and that
   height is saved. From the source (same review), not run.
-- **A number past the end of the smaller table is a crash, not a wrong
-  picture.** Nothing bounds the numbers on load, so a save from the larger
-  table takes the app down under the smaller one. This was seen in one
-  direction with a made IWAD; no commercial IWAD was tried. Freedoom's
-  `TEXTURE1` and `TEXTURE2` (801 and 162 entries) are larger than those of the
-  IWADs it stands in for (general knowledge of those files, not read here), so a base change from Freedoom to one of them is the
-  direction to expect it in.
+- **A number past the end of the smaller table was a crash, not a wrong
+  picture,** until issue #594. Nothing bounded the numbers on load, so a save
+  from the larger table took the app down under the smaller one. This was
+  seen in one direction with a made IWAD; no commercial IWAD was tried.
+  Freedoom's `TEXTURE1` and `TEXTURE2` (801 and 162 entries) are larger than
+  those of the IWADs it stands in for (general knowledge of those files, not
+  read here), so a base change from Freedoom to one of them is the direction
+  to expect it in. Every loader now keeps the level's own picture for a
+  number the loaded game does not have (`R_SavedFlatNum`,
+  `R_SavedTextureNum`; `SaveSurfaceNumberTests` is the check), so such a save
+  loads with those surfaces as the map draws them and the rest still wrong.
 - A save on a map that came from the old base itself is the other case: its
   signature fails, and a command-line load falls back to the title screen
   (`G_LoadGameErr`). Read from the source, not run.
@@ -70,9 +74,10 @@ What follows:
 and promises nothing about undoing it; the advice it gives is the one thing
 that is always safe, Duplicate Instead, which makes the change on a copy with
 a new id and leaves the original game and its saves folder alone
-(`LibraryService.duplicate`). If the engine ever checks the numbers on load,
-or stores names, the message is the thing to revisit. The crash is issue
-#594.
+(`LibraryService.duplicate`). The engine now checks the numbers against the loaded
+tables (#594), which turns the crash into wrong or reset pictures; "fail to
+load" still covers the signature case above. If it ever stores names, the
+message is the thing to revisit.
 
 Seen on the way: a game page that started a session does not read its saves
 again when the session ends, so it still offers Play rather than Continue and
