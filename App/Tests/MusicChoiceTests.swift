@@ -29,7 +29,7 @@ final class MusicChoiceTests: XCTestCase {
         XCTAssertEqual(MusicDevice.builtIn.map(\.engineName),
                        ["SONiVOX EAS Wavetable", "OPL3 Emulation: GENMIDI", "OPL3 Emulation: DMXOPL"])
         XCTAssertEqual(MusicDevice.soundFont("Alpha.sf2").engineName, "FluidSynth: Alpha.sf2")
-        XCTAssertEqual(MusicDevice.builtIn.map(\.title), ["SONiVOX", "OPL3 GENMIDI", "OPL3 DMXOPL"])
+        XCTAssertEqual(MusicDevice.builtIn.map(\.title), ["SONiVOX", "OPL3 (Doom's original)", "OPL3 (DMXOPL patches)"])
     }
 
     func testNoSavedDeviceIsSONiVOX() {
@@ -50,13 +50,15 @@ final class MusicChoiceTests: XCTestCase {
         XCTAssertEqual(resolve("fluidsynth: alpha.SF2").device, .soundFont("Alpha.sf2"))
     }
 
-    /// A choice that no longer exists shows as SONiVOX with #608's notice,
-    /// not as a blank selection.
+    /// A choice that no longer exists shows as SONiVOX with a note in the
+    /// present tense, not as a blank selection.
     func testAMissingSoundFontShowsAsSONiVOXWithTheNotice() {
         let selection = resolve("FluidSynth: Gone.sf2")
         XCTAssertEqual(selection.device, .sonivox)
-        XCTAssertEqual(selection.note, "Gone.sf2 couldn't be loaded, so music played with SONiVOX.")
-        XCTAssertEqual(selection.note, SoundFontFolder.fallbackNotice(soundFont: "Gone.sf2"))
+        XCTAssertEqual(selection.note, "Gone.sf2 is missing, so music plays with SONiVOX.")
+        // The notice after a session keeps its own wording.
+        XCTAssertEqual(SoundFontFolder.fallbackNotice(soundFont: "Gone.sf2"),
+                       "Gone.sf2 couldn't be loaded, so music played with SONiVOX.")
     }
 
     /// What Files saves after the chosen SoundFont is deleted (#610).

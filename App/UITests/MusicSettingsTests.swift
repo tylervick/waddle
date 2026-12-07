@@ -66,8 +66,9 @@ final class MusicSettingsTests: XCTestCase {
         let sonivox = option(app, "SONiVOX EAS Wavetable")
         XCTAssertTrue(sonivox.isSelected)
         XCTAssertEqual(sonivox.label, "SONiVOX, Default")
-        XCTAssertTrue(option(app, "OPL3 Emulation: GENMIDI").exists)
-        XCTAssertTrue(option(app, "OPL3 Emulation: DMXOPL").exists)
+        // Named for how they sound; woof.cfg keeps the engine's names.
+        XCTAssertEqual(option(app, "OPL3 Emulation: GENMIDI").label, "OPL3 (Doom's original)")
+        XCTAssertEqual(option(app, "OPL3 Emulation: DMXOPL").label, "OPL3 (DMXOPL patches)")
         XCTAssertEqual(hint(app).label, "Import a .sf2 or .sf3 SoundFont with Add to play music through it.")
         attachScreenshot(app, "2-picker-no-soundfonts")
     }
@@ -84,7 +85,7 @@ final class MusicSettingsTests: XCTestCase {
     }
 
     /// A chosen SoundFont that is gone (deleted outside Files, lost to a
-    /// restore) shows as SONiVOX with #608's notice, not as no selection.
+    /// restore) shows as SONiVOX with a present-tense note, not as no selection.
     @MainActor
     func testAMissingChoiceShowsAsSONiVOXWithTheNotice() throws {
         try addSoundFonts(["Alpha.sf2"])
@@ -93,7 +94,7 @@ final class MusicSettingsTests: XCTestCase {
         XCTAssertTrue(app.buttons["musicButton"].label.contains("SONiVOX"), app.buttons["musicButton"].label)
         openMusic(app)
         XCTAssertTrue(option(app, "SONiVOX EAS Wavetable").isSelected, "a missing choice left no selection")
-        XCTAssertEqual(note(app).label, "Gone.sf2 couldn't be loaded, so music played with SONiVOX.")
+        XCTAssertEqual(note(app).label, "Gone.sf2 is missing, so music plays with SONiVOX.")
         attachScreenshot(app, "5-picker-chosen-missing")
     }
 

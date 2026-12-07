@@ -30,8 +30,10 @@ enum MusicDevice: Hashable, Sendable {
     var title: String {
         switch self {
         case .sonivox: "SONiVOX"
-        case .oplGENMIDI: "OPL3 GENMIDI"
-        case .oplDMXOPL: "OPL3 DMXOPL"
+        // What they sound like, not the engine's patch names (the owner's
+        // choice on PR #636); `engineName` is what woof.cfg keeps.
+        case .oplGENMIDI: "OPL3 (Doom's original)"
+        case .oplDMXOPL: "OPL3 (DMXOPL patches)"
         case .soundFont(let name): name
         }
     }
@@ -83,8 +85,16 @@ struct MusicSelection: Equatable, Sendable {
             if matches.count == 1 { return MusicSelection(device: .soundFont(matches[0]), note: nil) }
         }
         // Deleted outside Files or lost to a restore: the engine plays
-        // SONiVOX and says so with this notice (#608).
-        return MusicSelection(device: .sonivox, note: SoundFontFolder.fallbackNotice(soundFont: name))
+        // SONiVOX (#608). Said in the present tense, about what will play;
+        // the notice after a session keeps its own past-tense wording.
+        return MusicSelection(device: .sonivox, note: missingNote(soundFont: name))
+    }
+
+    /// Said in the picker when the chosen SoundFont is not in the folder (the
+    /// owner's wording on PR #636). Not `SoundFontFolder.fallbackNotice`,
+    /// which reports a session that has already played.
+    static func missingNote(soundFont name: String) -> String {
+        "\(name) is missing, so music plays with SONiVOX."
     }
 
     /// The length, in bytes after "FluidSynth: ", of a name cut before #620.
