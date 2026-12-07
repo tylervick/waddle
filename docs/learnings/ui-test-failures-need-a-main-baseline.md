@@ -6,9 +6,11 @@ No pull request runs the whole of `WaddleUITests`. `ci.yml` is deliberately
 touches `App/Sources/**`, `App/UITests/**`, `App/Assets.xcassets/**` or
 `App/project.yml` it runs only a shell smoke subset (`PlayTabTests`,
 `GamePageTests`, `FilesScreenTests`, `HiddenGamesScreenTests`, `ShipUITests`),
-none of which starts an engine session. Engine-session and touch tests
-(`EngineSmokeTests`, `TouchControlsTests` and the rest) need a dispatch or
-`main`. So `main` can carry a red UI test indefinitely with no red check on
+none of which starts an engine session, plus the classes the pull request's
+own changes reach (issue #617; `a-changed-ui-test-ran-first-on-main.md`).
+Engine-session and touch tests (`EngineSmokeTests`, `TouchControlsTests` and
+the rest) that the pull request does not touch need a dispatch or `main`. So
+`main` can carry a red UI test indefinitely with no red check on
 anybody's branch, a green pull request says nothing about those tests, and the
 first person to run the suite locally sees failures that have nothing to do
 with their diff.

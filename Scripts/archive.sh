@@ -70,6 +70,10 @@ xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
   -archivePath "$ARCHIVE" \
   "${ASC_ARGS[@]+"${ASC_ARGS[@]}"}" "${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}" \
   archive
+# The binary about to be exported is the one Apple reads the privacy manifest
+# against: refuse it if a required-reason API it references is undeclared, or
+# a declared one is unused (issue #564).
+"$ROOT/Scripts/check-required-reason-apis.sh" "$ARCHIVE/Products/Applications/Waddle.app"
 rm -rf "$ROOT/Vendor/archive/export"
 # The export MUST use the system rsync (/usr/bin/rsync, openrsync). A Homebrew
 # rsync 3.4.x earlier on PATH makes Xcode's IPA-copy step die with

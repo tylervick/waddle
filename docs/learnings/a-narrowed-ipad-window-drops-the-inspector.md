@@ -89,10 +89,31 @@ A new iPad simulator on iOS 27 runs apps in windows. SpringBoard has a
 id>`. A slow `press(forDuration:thenDragTo:)` from the grabber resizes the
 window. Narrowed to 375 pt, the system centres it (x 329), and **the size is
 kept for the next launch**, so a test that narrows the window has to give the
-whole screen back in a teardown block. Drag the window by its top edge to
-x 0, then drag the grabber past the screen's right edge
-(`WindowWidthPanelTests.restoreFullWidth`). If a run dies before teardown,
+whole screen back in a teardown block. If a run dies before teardown,
 `simctl erase` your own device.
+
+Giving it back (issue #628, measured 2026-12-06 on an iPad Pro 13-inch (M4),
+iOS 27.0 simulator, Xcode 27.1):
+
+- **Tap Zoom.** A tap on `window-controls:<bundle id>` shows `Close-button`,
+  `Minimize-button` and `Zoom-button`; Zoom filled the screen from x 329 and
+  from x 0, first time each. A full-width window has no controls, so tap only
+  while it is not full width.
+- **Never move the window against the left edge.** A 375 pt window moved to
+  x 0 by its top edge has only a `Bottom Left` grabber, half off the screen
+  at x -20, and no `Bottom Right` one. Fifteen grabber drags and three moves
+  back to the right left it at 375 pt; only Zoom brought it back. Ask for the
+  grabber by `value == 'Bottom Right'`, never `firstMatch` on the identifier.
+- **Go by the frame, not a count of tries.** The old helper's move by the top
+  edge missed in every round of the failing CI job and in 8 of 8 local rounds
+  from x 329, and when a move from y 8 did take, it put the window at x 0,
+  the trap above. Its grabber drag past the screen's edge widened the
+  window in 5 of 12 tries in one CI job
+  (UI Tests run 47672979038) yet 8 of 8 locally. Why CI dropped those drags is
+  not established; dragged to the screen's edge *inside* the screen, the
+  grabber fills it too. `WindowWidthPanelTests.restoreFullWidth` now taps Zoom,
+  then drags the grabber, re-reading the frame each round until a deadline,
+  and its failure message counts what each one did.
 
 On a phone there is no grabber, and the test skips. CI's UI-test leg is the
 iPhone only, so `testNarrowingTheWindowKeepsTheSaveWarningUpAndItsAnswerStillApplies`
