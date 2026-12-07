@@ -5,9 +5,10 @@ Complete corresponding source: https://github.com/tylervick/waddle
 
 - Woof! (Doom engine) — GPL-2.0, © Fabian Greffrath and contributors.
   Vendored with iOS patches; see Engine/WOOF_UPSTREAM.md in the source repo.
-- Freedoom (game data, and the font artwork the app mark is drawn from) —
-  BSD-style license (FREEDOOM-BSD.txt), © 2001-2024 Contributors to the
-  Freedoom project.
+- Freedoom (the title art on the Get Freedoom tile, and the font artwork the
+  app mark is drawn from) — BSD-style license (FREEDOOM-BSD.txt), © 2001-2024
+  Contributors to the Freedoom project. The app bundles no Freedoom game data;
+  it offers the games as a download from the Freedoom project's own release.
 - SDL 3 — zlib license (SDL3-ZLIB.txt).
 - OpenAL Soft — LGPL-2.0 (OPENALSOFT-LGPL.txt). Statically linked and
   conveyed as part of this GPL-3.0 application per LGPL §3, which permits
@@ -35,3 +36,41 @@ Complete corresponding source: https://github.com/tylervick/waddle
   Required because libsndfile gates Ogg, Vorbis, FLAC and Opus behind a single
   build flag; it is linked whether or not any WAD uses Opus.
 - ZIPFoundation — MIT (ZIPFOUNDATION-MIT.txt).
+
+Code and assets inside those projects — the projects above vendor
+third-party material of their own: code compiled into the same binary, and
+artwork, sounds and an instrument bank in woof.pk3, which ships in the app.
+Each notice is reproduced in BUNDLED-COMPONENTS.txt, copied from the
+component's licence file at the version Waddle builds:
+
+- In Woof!'s code: miniz, yyjson, libebur128 (MIT); libspng (BSD-2-Clause,
+  with libpng-derived code under the PNG Reference Library License 2); PFFFT
+  (FFTPACK licence); base64 from wpa_supplicant (BSD-3-Clause); the DECORATE
+  parser (BSD-3-Clause); gyro and flick stick, nano_bsp and Project Nayuki's
+  sRGB transform (MIT); and Nuked OPL3 (LGPL-2.1-or-later). Nuked OPL3 is
+  statically linked and conveyed as part of this GPL-3.0 application per
+  LGPL §3, which permits conversion to GPL version 2 "or any later version",
+  with complete source available at the repository above.
+- In Woof!'s assets: the DMXOPL instrument bank by Shannon Freeman (MIT);
+  the helper dog's sprites and sounds (Nash Muhandes, apolloaiello,
+  TobiasKosmos), bonus sprites (Amaruq Wulfe), weapon icons and the window
+  icon (Julia Nechaevskaya) and id1.wad weapon icons (DragonKnightKX), all
+  CC BY 3.0; and the Hauge 8x18 console font by Zokum (CC BY-SA 4.0),
+  converted to a C array without altering its glyphs. Freedoom's plasma
+  sprites are covered by FREEDOOM-BSD.txt.
+- In SDL 3: yuv2rgb (BSD-3-Clause), fdlibm (Sun Microsystems), the Khronos
+  Vulkan headers (Apache-2.0), and float_to_half, a Stack Overflow answer by
+  njuffa (CC BY-SA 4.0).
+- In OpenAL Soft: PFFFT (FFTPACK licence); bs2b, ghc::filesystem and
+  Microsoft GSL (MIT); the compressor and vocal morpher effects and the
+  ambisonic rotation adapted from Archontis Politis (BSD-3-Clause); the MIT
+  KEMAR HRTF data set, whose authors are cited there; and {fmt} (MIT).
+  {fmt}'s licence has an exception that lets object code embedding it omit
+  its notice; Waddle relies on that exception and reproduces the notice
+  anyway.
+- In libsndfile: Apple Lossless (Apache-2.0), GSM 06.10 (Degener and Bormann,
+  TU Berlin; libvorbis preserves the same notice), CCITT G.72x (Sun
+  Microsystems) and Xiph.Org code (BSD-3-Clause).
+- In SONiVOX EAS: CCITT G.711 code (Sun Microsystems).
+- In libopus: files by Parrot, Vidyo, Google and Arm, under the same BSD terms
+  as LIBOPUS-BSD.txt.
