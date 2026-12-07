@@ -412,7 +412,9 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     # A link to a Stack Overflow or Stack Exchange question or answer: posts
     # there are CC BY-SA, whatever the file around them says. Its row must
     # say what was taken -- a section if code was, none:stackoverflow with
-    # the reason if it is only a reference.
+    # the reason if it is only a reference, or if the author of the code
+    # also released it under a licence that needs no notice (say CC0, with
+    # a none:cc0 beside it).
     /(stackoverflow|stackexchange|superuser|serverfault|askubuntu)\.com\/(a|q|questions|answers)\// { mark("stackoverflow") }
     END { if (held != "") print prev "\t" held > copyright }
 ') 2> "$WORK/scan.err"; then
