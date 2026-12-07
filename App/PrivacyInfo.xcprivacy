@@ -18,10 +18,12 @@
                 <string>CA92.1</string>
             </array>
         </dict>
-        <!-- The statically linked engine's miniz zip reader references stat()
-             (verified: `_stat` is an undefined symbol in libWoofEngine.a), a
-             required-reason API. C617.1 = timestamps of files inside the app
-             container (imported WADs/zips). -->
+        <!-- The statically linked engine references stat(), fstat() and
+             lstat() (miniz's zip reader, SDL's file I/O, libFLAC), and the
+             app reads contentModificationDate to sort its session logs,
+             diagnostics exports and library folders. C617.1 = timestamps of
+             files inside the app container. ZIPFoundation's own lstat() is
+             declared by its bundled manifest. -->
         <dict>
             <key>NSPrivacyAccessedAPIType</key>
             <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
@@ -40,6 +42,18 @@
             <key>NSPrivacyAccessedAPITypeReasons</key>
             <array>
                 <string>E174.1</string>
+            </array>
+        </dict>
+        <!-- TouchOverlayView reads ProcessInfo.systemUptime to time the
+             weapon-zone hint and touch presses, and the engine's SDL timer
+             calls mach_absolute_time() (issue #564). 35F9.1 = measure time
+             between events inside the app. -->
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>35F9.1</string>
             </array>
         </dict>
     </array>

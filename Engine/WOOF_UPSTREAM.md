@@ -246,6 +246,21 @@ Current patches:
   is marked unavailable in the iOS SDK (hard compile error). On
   `TARGET_OS_IPHONE`, use the same "can't select files" stub as `_WIN32`
   and compile out the fork/exec helper.
+- `src/m_misc.c` — licensing, not portability (PR #619, issue #614).
+  Upstream's `M_strcasestr` is a Stack Overflow answer under CC BY-SA 3.0
+  (its comment says so), a licence with no declared compatibility with
+  this app's GPL-3.0. Under `WOOF_IOS` it is replaced by the C library's
+  `strcasestr_l(haystack, needle, LC_C_LOCALE)`, and upstream's body stays
+  in the `#else` branch so a re-vendor still merges cleanly. Same results
+  for every input the callers pass (`M_StringReplace`/`M_StringReplaceWord`:
+  obituary, menu and key-message strings with non-empty needles): both
+  fold ASCII letters only, the C library pinned to the C locale and
+  upstream's `tolower()` because nothing in the app changes `LC_CTYPE`
+  (Woof sets only `LC_TIME`); both return the haystack for an empty needle
+  and NULL when there is no match. `Scripts/test-m-strcasestr.sh` compiles
+  this file with `WOOF_IOS` and pins those cases;
+  `Scripts/check-bundled-notices.sh` reads Engine/woof/src with `WOOF_IOS`
+  branches resolved, so the snippet coming back into the build fails it.
 - `textscreen/txt_window.c` — `TXT_OpenURL()` uses `system()` (hard
   compile error on iOS). Added a `TARGET_OS_IPHONE` stub branch that
   logs instead; opening URLs is up to the host app.
