@@ -1067,6 +1067,20 @@ weighing it.
 Required on every update. The current version's text is `listing/whats-new.txt`;
 replace it for each release. Older versions are recorded below.
 
+### 1.5
+
+Shipped 2026-11-20 (build 295, the store's date as recorded by the 1.6 version cut, `6572c539`).
+The text as submitted, moved here when 1.6 replaced it in `listing/whats-new.txt`:
+
+```
+A weapon ring, and room to spread out on bigger screens.
+
+- Pick weapons from a ring: tap the middle of the status bar to open it, or press there, slide up and lift over the weapon you want. The fist and chainsaw share a slot, and so do the two shotguns; pick the slot again to swap. Prefer a grid? Settings > Weapon Selector.
+- On iPad and other wide windows, a game's page and Settings open beside your library instead of covering it.
+- iPhone Duo: Waddle fills the inner display, and with the phone standing half open the game sits on the upper half with the touch controls below the fold.
+- The on-screen buttons stay clear of the status bar when the picture does not fill the screen, as on an iPad held upright.
+```
+
 ### 1.4
 
 Shipped 2026-11-10 (build 282). The text as submitted, moved here when 1.5
