@@ -2,10 +2,9 @@ import Foundation
 
 /// Stand-ins for the two Freedoom IWADs, for unit tests that seed "bundled"
 /// rows (issue #504). `LibraryService.seedBundledContentIfNeeded()` reads
-/// `bundledContentDirectory`, which defaults to the host app's GameData/; a suite
-/// points it here instead, so its rows come from this fixture and not from
-/// `Bundle.main`, and the suite keeps working once the app stops bundling
-/// Freedoom (#505).
+/// `bundledContentDirectory`, which defaults to the host app's GameData/, a
+/// folder no build has carried since #505; a suite points it here to stand in
+/// for a build that still bundled Freedoom.
 ///
 /// Each file is a valid IWAD with one map marker of its family (E1M1 for
 /// Phase 1, MAP01 for Phase 2), built by `makeWAD`, plus a lump named for
@@ -33,14 +32,20 @@ enum FreedoomFixture {
         return dir
     }
 
-    /// The host app's own `GameData/`, which holds the real Freedoom 0.13.0
-    /// files while the app still bundles them. Only for the few tests whose
-    /// subject is those exact bytes: `LibraryService.shippedFreedoomSHA1` is
-    /// a table of their hashes, which no stand-in can match. #505, which
-    /// stops bundling Freedoom, has to give these tests the real files some
-    /// other way.
+    /// The real Freedoom 0.13.0 files, where `Scripts/fetch-freedoom.sh`
+    /// stages them in the checkout (`App/Resources/GameData/`). Only for the
+    /// few tests whose subject is those exact bytes:
+    /// `LibraryService.shippedFreedoomSHA1` is a table of their hashes, which
+    /// no stand-in can match. Read by path from the source tree, as
+    /// `ThemeContrastTests` reads its file: the simulator's test process can
+    /// see the host's files, and the files must not go in this test bundle,
+    /// which is embedded in the app (`BundleInfoTests`). The app itself has
+    /// carried none since #505.
     static var shippedRelease: URL {
-        Bundle.main.resourceURL!.appendingPathComponent("GameData", isDirectory: true)
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()   // App/Tests
+            .deletingLastPathComponent()   // App
+            .appendingPathComponent("Resources/GameData", isDirectory: true)
     }
 
     nonisolated(unsafe) private static var cached: URL?

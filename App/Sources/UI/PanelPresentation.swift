@@ -41,6 +41,9 @@ final class SettingsPresentation {
     var showLayoutEditor = false
     /// Files' "File in use" alert.
     var filesDeleteBlocked: [FilesView.BlockedFile] = []
+    /// Files' "Delete … and its saves?" confirmation: the batch waiting on
+    /// the player's answer, empty when nothing is.
+    var filesDeleteConfirming: [WADFile] = []
     /// Files' confirmation before deleting the SoundFont that plays the
     /// music (#610): the SoundFonts waiting on it.
     var filesSoundFontsPendingDelete: [String] = []
@@ -60,7 +63,8 @@ final class SettingsPresentation {
     /// Whether one of Settings' alerts or confirmation dialogs is up: what
     /// UIKit shows as a `UIAlertController`. Not the sheets.
     var hasDialogUp: Bool {
-        !filesDeleteBlocked.isEmpty || !filesSoundFontsPendingDelete.isEmpty || musicSaveError != nil
+        !filesDeleteBlocked.isEmpty || !filesDeleteConfirming.isEmpty
+            || !filesSoundFontsPendingDelete.isEmpty || musicSaveError != nil
             || exportError != nil || confirmBugReport
             || mailUnavailable || confirmUsageReset
     }

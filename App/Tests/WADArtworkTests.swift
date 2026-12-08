@@ -48,12 +48,10 @@ final class WADArtworkTests: XCTestCase {
         XCTAssertNil(img)
     }
 
-    // Optional real-WAD spot check (Task 3, Step 5): skips where the bundled
-    // Freedoom resource isn't present in the test host.
+    // Optional real-WAD spot check (Task 3, Step 5): skips where the real
+    // Freedoom is not staged in the checkout (`FreedoomFixture.shippedRelease`).
     func testDecodesRealFreedoomTitlepic() async throws {
-        let url = Bundle.main.resourceURL!
-            .appendingPathComponent("GameData", isDirectory: true)
-            .appendingPathComponent("freedoom1.wad")
+        let url = FreedoomFixture.shippedRelease.appendingPathComponent("freedoom1.wad")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: url.path))
 
         let key = "titleart-freedoom-\(UUID().uuidString)"

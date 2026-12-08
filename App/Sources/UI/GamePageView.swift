@@ -93,6 +93,8 @@ struct GamePageView: View {
     var presentation: GamePagePresentation?
 
     @State private var ownPresentation = GamePagePresentation()
+    /// `LibraryService.filesRevision` as last read; see `TitleArtView`.
+    @State private var filesRevision = 0
     private var shown: GamePagePresentation { presentation ?? ownPresentation }
     @Environment(\.panelHost) private var host
 
@@ -155,6 +157,22 @@ struct GamePageView: View {
             artContentWidth = size.width
             viewportHeight = size.height
         }
+        // That height is the art's, so nothing that scrolling does may move
+        // it. From iOS 27 the navigation bar can minimize as the page scrolls
+        // under it (a closed iPhone Duo's does), and by default the safe
+        // area follows the bar down: the form's height grew on every frame
+        // of a scroll, 562 pt at the top to 591 pt 30 pt down, the art grew
+        // with it and the rows under it jumped (issue #624). The bar still
+        // minimizes; the safe area stays where it is at rest.
+        .barMinimizationKeepsTheSafeArea()
+        #if DEBUG
+        // Test-only seam, same WADDLE_* family as the others: makes the bar
+        // minimize on any phone, as a closed iPhone Duo's does by itself, so
+        // a UI test on CI's iPhone drives the real bar
+        // (`GamePageTests.testTheArtKeepsItsSizeWhileTheBarMinimizes`).
+        // Never set in production.
+        .modifier(TestBarMinimizes(enabled: Self.testBarMinimizes))
+        #endif
         .onChange(of: measurements, initial: true) { _, measured in
             measurementsReport?(measured)
         }
@@ -172,6 +190,12 @@ struct GamePageView: View {
         // would be a second step for no gain (spec §3.2: "edits apply in place").
         .environment(\.editMode, .constant(.active))
         .onAppear(perform: reload)
+        // The page's art is read from the game's files; read it again when
+        // they change (a Get Freedoom download started from this page's
+        // Play, which lands while the page is up).
+        .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange)) { _ in
+            filesRevision = library.filesRevision
+        }
         // A session started from this page's own Play or Continue runs over
         // the page without taking it off screen, so `onAppear` does not run
         // when it ends, and the page went on showing the saves it had before
@@ -396,13 +420,32 @@ struct GamePageView: View {
     private func heroArt(height: CGFloat) -> some View {
         TitleArtView(game: game, library: library,
                      aspectRatio: Theme.heroAspectRatio,
-                     height: height)
+                     height: height, filesRevision: filesRevision)
             .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                     .strokeBorder(Color.appHairline, lineWidth: Theme.tileHairlineWidth)
             )
+            #if DEBUG
+            // With the seam above, the art's frame as an element a UI test
+            // can read, and the page's height as its value. The art is
+            // decorative, so only under the seam.
+            .overlay {
+                if Self.testBarMinimizes {
+                    // Its value is the height the art is sized from.
+                    Color.clear
+                        .accessibilityElement()
+                        .accessibilityLabel("Hero art")
+                        .accessibilityValue(Text(verbatim: String(format: "%.2f", viewportHeight)))
+                        .accessibilityIdentifier("heroArtProbe")
+                }
+            }
+            #endif
     }
+
+    #if DEBUG
+    static let testBarMinimizes = ProcessInfo.processInfo.environment["WADDLE_TEST_MINIMIZE_BAR"] == "1"
+    #endif
 
     /// Tap to rename (spec §3.2). A button rather than an inline field so the
     /// title reads as a title and VoiceOver announces one action.
@@ -919,3 +962,18 @@ extension View {
         modifier(DeleteGamePrompt(game: game, library: library, onDeleted: onDeleted))
     }
 }
+
+#if DEBUG
+/// `GamePageView`'s test seam: the bar minimizes on a scroll down.
+private struct TestBarMinimizes: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled, #available(iOS 27.0, *) {
+            content.toolbarMinimizationBehavior(.onScrollDown, for: .navigationBar)
+        } else {
+            content
+        }
+    }
+}
+#endif

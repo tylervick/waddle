@@ -8,6 +8,11 @@
 	- Target "Waddle" has a missing source directory ".../App/Resources/woof.pk3"
 ```
 
+(Since issue #505 the app target no longer references `GameData`, and the
+second error names the `WaddleUITests` target and the two WADs in it instead:
+`.../App/Resources/GameData/freedoom1.wad`. The cause and the fix are the
+same.)
+
 It reads like a bad `App/project.yml`, and it is not. Both paths are build
 *outputs* and both are ignored — `App/Resources/woof.pk3` by `.gitignore`,
 `App/Resources/GameData` by `.git/info/exclude`, which worktrees share with the

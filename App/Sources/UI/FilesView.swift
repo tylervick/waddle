@@ -94,6 +94,42 @@ struct FilesView: View {
         return blocked
     }
 
+    /// One game a delete would take with its saves.
+    struct SavesLost: Equatable {
+        let game: String
+        let saves: Int
+    }
+
+    /// The games, with saves, that deleting `wads` would delete: each base
+    /// game file's own game, when it has saves and nothing else would refuse
+    /// the delete first (`LibraryService.deleteWAD`). Deleting a base game
+    /// file deletes its game and that game's saves, and Files deletes on one
+    /// swipe, so this is what the swipe has to ask about before it does.
+    /// Since #505 that includes Freedoom, which used not to be deletable.
+    @MainActor
+    static func savesLost(deleting wads: [WADFile], from library: LibraryService) -> [SavesLost] {
+        wads.compactMap { wad in
+            guard !library.cameWithTheApp(wad),
+                  let own = try? library.game(id: wad.id), own.isBaseGame,
+                  let users = try? library.gamesUsing(fileID: wad.id),
+                  users.allSatisfy({ $0.id == wad.id }) else { return nil }
+            let saves = library.saveSlots(forKey: own.id).count
+            return saves > 0 ? SavesLost(game: own.name, saves: saves) : nil
+        }
+    }
+
+    /// The confirmation's title and body for what `savesLost` found.
+    static func confirmation(for lost: [SavesLost]) -> (title: String, message: String) {
+        func saves(_ n: Int) -> String { n == 1 ? "1 save" : "\(n) saves" }
+        if lost.count == 1, let only = lost.first {
+            return ("Delete \(only.game)?",
+                    "Its \(saves(only.saves)) will be deleted too. This can't be undone.")
+        }
+        let lines = lost.map { "\($0.game) — \(saves($0.saves))" }
+        return ("Delete \(lost.count) games?",
+                (lines + ["Their saves will be deleted too. This can't be undone."]).joined(separator: "\n"))
+    }
+
     /// The "File in use" alert's body: one line per blocked file, then a closing
     /// instruction that agrees in number with what is listed.
     static func blockedMessage(for files: [BlockedFile]) -> String {
@@ -191,6 +227,23 @@ struct FilesView: View {
             Button("OK") { shown.filesDeleteBlocked = [] }
         } message: {
             Text(Self.blockedMessage(for: deleteBlocked))
+        }
+        // `presenting:` hands the buttons the batch as it was when the alert
+        // went up: SwiftUI may clear the binding (and so the shared state)
+        // before it runs a button's action.
+        .alert(Self.confirmation(for: Self.savesLost(deleting: shown.filesDeleteConfirming, from: library)).title,
+               isPresented: host.presented(
+                { !shown.filesDeleteConfirming.isEmpty }, dismiss: { cancelDelete() }),
+               presenting: shown.filesDeleteConfirming
+        ) { wads in
+            Button("Delete", role: .destructive) {
+                shown.filesDeleteConfirming = []
+                deleteNow(wads)
+            }
+            .accessibilityIdentifier("confirmFileDelete")
+            Button("Cancel", role: .cancel) { cancelDelete() }
+        } message: { wads in
+            Text(Self.confirmation(for: Self.savesLost(deleting: wads, from: library)).message)
         }
         .alert(Self.deleteChosenTitle, isPresented: host.presented(
             { !shown.filesSoundFontsPendingDelete.isEmpty },
@@ -296,7 +349,23 @@ struct FilesView: View {
         }
     }
 
+    /// Deletes at once, unless a game's saves would go with a file: then it
+    /// asks first (`savesLost`).
     private func delete(_ wads: [WADFile]) {
+        if Self.savesLost(deleting: wads, from: library).isEmpty {
+            deleteNow(wads)
+        } else {
+            shown.filesDeleteConfirming = wads
+        }
+    }
+
+    /// Puts back the row a swipe took out of the list while it asked.
+    private func cancelDelete() {
+        shown.filesDeleteConfirming = []
+        refresh()
+    }
+
+    private func deleteNow(_ wads: [WADFile]) {
         shown.filesDeleteBlocked = Self.deleting(wads, from: library, blocked: shown.filesDeleteBlocked)
         // The shelf is presented underneath Settings as a sheet, so its own
         // `.onAppear` never re-fires when Settings dismisses; without this
