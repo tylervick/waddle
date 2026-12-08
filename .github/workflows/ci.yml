@@ -120,6 +120,8 @@ jobs:
           Scripts/test-check-simulator-available.sh
           Scripts/test-prepare-ui-test-simulator.sh
           Scripts/test-ui-test-launch-report.sh
+          Scripts/test-report-runtime-unmounts.sh
+          Scripts/test-delete-unused-simulator-runtimes.sh
           Scripts/test-ensure-ipad-simulator.sh
           Scripts/test-check-red-green.sh
           Scripts/test-release-args.sh
@@ -399,6 +401,25 @@ jobs:
           # request HEAD is the merge commit, whose first parent is the base.
           fetch-depth: 2
 
+      # Issue 641. The runner registers some simulator runtimes twice, and
+      # its disk-image daemon force-unmounts the duplicates about five and
+      # ten minutes into the job; SimLaunchHost crashes with them and can
+      # take the booted simulator down mid-test ("Test crashed with signal
+      # term."). None of them is a runtime this job uses, so they are
+      # deleted while nothing is booted, in the background while the build
+      # runs, and "Finish deleting the unused simulator runtimes" waits for
+      # it before the simulator is touched. Keeps iOS SIMULATOR_OS and
+      # SIMULATOR_OS_DUO.
+      - name: Start deleting the unused simulator runtimes
+        run: |
+          dir="$RUNNER_TEMP/runtime-delete"; mkdir -p "$dir"
+          keep_ios="com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS//./-}"
+          keep_duo="com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS_DUO//./-}"
+          ( status=0
+            Scripts/delete-unused-simulator-runtimes.sh "$keep_ios" "$keep_duo" || status=$?
+            echo "$status" > "$dir/status" ) > "$dir/log" 2>&1 < /dev/null &
+          echo "started in the background; log at $dir/log"
+
       # Scripts/check-bundled-notices.sh judges what ships against the
       # manifest, so a change to the manifest, the notices or the check is a
       # change to its verdict -- and none of them is in either cache key, so
@@ -522,6 +543,20 @@ jobs:
             echo "LEG_OS=$os"
           } >> "$GITHUB_ENV"
 
+      # Waits for "Start deleting the unused simulator runtimes" (issue 641)
+      # and prints what it did. It never fails the job: a runtime it could
+      # not delete is a warning, and the report after the tests names any
+      # unmount that still happened.
+      - name: Finish deleting the unused simulator runtimes
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          dir="$RUNNER_TEMP/runtime-delete"
+          until [ -f "$dir/status" ]; do sleep 5; done
+          cat "$dir/log"
+          status="$(cat "$dir/status")"
+          [ "$status" = 0 ] || echo "::warning::deleting the unused simulator runtimes exited $status (issue 641); the tests run with them installed"
+
       # CI run 31427755601 failed with an empty simulator enumeration on an
       # otherwise-clean commit and runner image; a bare re-run passed. This
       # confirms the destination actually exists before the build spends the
@@ -581,11 +616,25 @@ jobs:
         env:
           DESTINATION: platform=iOS Simulator,name=${{ env.LEG_DEVICE }},OS=${{ env.LEG_OS }}
         run: |
+          # The start of the window the next step reads.
+          echo "TEST_STEP_START=$(date -u +%s)" >> "$GITHUB_ENV"
           xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
             -destination "$DESTINATION" \
             -only-testing:WaddleTests \
             -resultBundlePath TestResults.xcresult \
             test
+
+      # Issue 641: the runner's simulator disk-image daemon force-unmounts
+      # runtimes it registered twice, about ten minutes after the runner
+      # logs in, and SimLaunchHost crashes with them, killing whatever test
+      # is running ("Test crashed with signal term."). This prints any such
+      # unmount and crash inside the test step, so the job log names it
+      # without the result bundle. Every run, so passing runs are counted
+      # too. A measurement: it never decides the job's result.
+      - name: Report runtime unmounts during the tests
+        if: always() && env.TEST_STEP_START != ''
+        continue-on-error: true
+        run: Scripts/report-runtime-unmounts.sh "$TEST_STEP_START"
 
       # The app the step above just built, against its own privacy manifest:
       # every required-reason API category its machine code references must
