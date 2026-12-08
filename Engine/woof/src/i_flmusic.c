@@ -136,12 +136,37 @@ static void ScanDir(const char *dir, boolean makedir)
     I_EndGlob(glob);
 }
 
+#ifdef WOOF_IOS
+// Waddle patch (#608): the only folder FluidSynth's device list is built
+// from, handed over by the app before each session (WoofIOS_SetSoundFontDirectory).
+// NULL lists no SoundFont at all. Upstream's search below reaches folders an
+// iOS app has no business reading (/usr/share/..., $HOME/.local/share/...,
+// which on the simulator are the Mac's own) and creates
+// D_DoomPrefDir()/soundfonts on every run; soundfont_dirs from woof.cfg is
+// ignored for the same reason.
+static char *waddle_soundfont_dir;
+
+void I_FL_SetSoundFontDirectory(const char *dir)
+{
+    free(waddle_soundfont_dir);
+    waddle_soundfont_dir = (dir && *dir) ? M_StringDuplicate(dir) : NULL;
+}
+#endif
+
 static void GetSoundFonts(void)
 {
     if (array_size(soundfonts))
     {
         return;
     }
+
+#ifdef WOOF_IOS
+    if (waddle_soundfont_dir)
+    {
+        ScanDir(waddle_soundfont_dir, false);
+    }
+    return;
+#endif
 
 #if defined(_WIN32)
     const char *sys = M_getenv("SystemRoot");
@@ -281,6 +306,13 @@ static boolean I_FL_InitStream(int device)
     fluid_settings_setint(settings, "synth.reverb.active", fl_reverb);
     fluid_settings_setint(settings, "synth.chorus.active", fl_chorus);
     fluid_settings_setint(settings, "synth.note-cut", fl_note_cut);
+#ifdef WOOF_IOS
+    // Waddle patch (#608): load a SoundFont's samples only as presets use
+    // them. Players bring their own SoundFonts, some over 100 MB; measured on
+    // the simulator for #596, FluidR3_GM (148 MB) cost 159 MB over EAS loaded
+    // whole and 54 MB this way, and loaded in about half the time.
+    fluid_settings_setint(settings, "synth.dynamic-sample-loading", 1);
+#endif
 
     if (fl_reverb)
     {
@@ -342,8 +374,17 @@ static boolean I_FL_InitStream(int device)
 
     if (sf_id == FLUID_FAILED)
     {
+#ifdef WOOF_IOS
+        // Waddle patch (#608): a log line, not a modal box. On iOS the box
+        // holds the session before it starts; the music falls back to EAS
+        // (I_SetMidiPlayer) and the app tells the player after the session
+        // (WoofIOS_MusicFallback).
+        I_Printf(VB_ERROR, "Error loading FluidSynth soundfont: %s",
+                 lumpnum >= 0 ? "SNDFONT lump" : soundfonts[device]);
+#else
         I_MessageBox("Error loading FluidSynth soundfont: %s",
                      lumpnum >= 0 ? "SNDFONT lump" : soundfonts[device]);
+#endif
         FreeSynthAndSettings();
         return false;
     }
@@ -471,10 +512,38 @@ static void I_FL_ShutdownStream(void)
 
 #define NAME_MAX_LENGTH 25
 
+static const char **devices = NULL;
+
+#ifdef WOOF_IOS
+// Waddle patch (#608): upstream builds both lists once per process. Here a
+// process runs many sessions, and between them the player imports and deletes
+// SoundFonts and plays WADs with and without a SNDFONT lump, so the lists are
+// rebuilt at each session's I_InitMusic (I_ResetMusicDeviceLists). Every
+// entry is freed except the SNDFONT one, which is this array.
+static const char SNDFONT_DEVICE[] = "FluidSynth: SNDFONT";
+
+void I_FL_ResetDeviceList(void)
+{
+    for (int i = 0; i < array_size(devices); ++i)
+    {
+        if (devices[i] != SNDFONT_DEVICE)
+        {
+            free((char *)devices[i]);
+        }
+    }
+    array_free(devices);
+    for (int i = 0; i < array_size(soundfonts); ++i)
+    {
+        free((char *)soundfonts[i]);
+    }
+    array_free(soundfonts);
+}
+#else
+static const char SNDFONT_DEVICE[] = "FluidSynth: SNDFONT";
+#endif
+
 static const char **I_FL_DeviceList(void)
 {
-    static const char **devices = NULL;
-
     if (array_size(devices))
     {
         return devices;
@@ -482,7 +551,7 @@ static const char **I_FL_DeviceList(void)
 
     if (W_CheckNumForName("SNDFONT") >= 0)
     {
-        array_push(devices, "FluidSynth: SNDFONT");
+        array_push(devices, SNDFONT_DEVICE);
         return devices;
     }
 
@@ -491,10 +560,16 @@ static const char **I_FL_DeviceList(void)
     for (int i = 0; i < array_size(soundfonts); ++i)
     {
         char *name = M_StringDuplicate(M_BaseName(soundfonts[i]));
+#ifndef WOOF_IOS
+        // Waddle patch (#608, review of PR #620): not on iOS. The device name
+        // is what woof.cfg saves and the app is told, so it must name one
+        // file; two SoundFonts sharing their first 25 characters restored to
+        // the wrong one. The menu shows a shortened copy (I_DeviceDisplayList).
         if (strlen(name) > NAME_MAX_LENGTH)
         {
             name[NAME_MAX_LENGTH] = '\0';
         }
+#endif
         array_push(devices, M_StringJoin("FluidSynth: ", name));
         free(name);
     }

@@ -107,6 +107,18 @@ struct ContentView: View {
             if let code = lastExitCode {
                 VStack(spacing: Theme.Spacing.sm) {
                     sessionStartDebugStack
+                    // Issue #608's tests: which MIDI device the session
+                    // played, and what fell back. Its own switch, so the
+                    // session-start stack keeps its height (see
+                    // docs/learnings/post-session-debug-stack-covers-the-tiles.md).
+                    if ProcessInfo.processInfo.environment["WADDLE_DEBUG_MUSIC"] != nil {
+                        Text(verbatim: String(cString: WoofIOS_DebugMusicState()))
+                            .font(.footnote.monospaced())
+                            .padding(8)
+                            .background(.black, in: RoundedRectangle(cornerRadius: 8))
+                            .allowsHitTesting(false)
+                            .accessibilityIdentifier("musicStateLabel")
+                    }
                     Text("Engine exited: \(code)")
                         .font(Theme.Typography.mono)
                         .padding(.horizontal, Theme.Spacing.md)

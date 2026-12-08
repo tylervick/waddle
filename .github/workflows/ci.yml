@@ -140,6 +140,9 @@ jobs:
           Scripts/test-check-proof-harness-flag.sh
           Scripts/test-globals-diff.sh
           Scripts/test-check-eas-bank.sh
+          # Case 1 runs against the real i_oalmusic.c, so this also enforces
+          # the MIDI device order (EAS first, FluidSynth last) on every PR.
+          Scripts/test-check-midi-module-order.sh
           Scripts/test-check-eas-realtime.sh
           # Hermetic fixtures plus one live case: refuses a vendor-hosted tool
           # pin in mise.toml, which is how a dead CDN took CI down for weeks
