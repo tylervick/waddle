@@ -16,7 +16,23 @@ enum LaunchMode {
 }
 
 enum GameLaunchError: Error, Equatable {
+    /// A file the game loads has no row, or its row has no file on disk.
     case missingWAD(UUID)
+}
+
+/// Why a game cannot start a session, known before the engine is asked
+/// (`LibraryService.launchBlocker(for:)`). A game with a file that is not on
+/// disk must never reach the engine: its own alert for that is a path
+/// ("IWAD file '…/freedoom2.wad' not found!"), and the game would be stamped
+/// as played for a session that never ran (#505's review).
+enum LaunchBlocker: Equatable {
+    /// Every file that is missing is Freedoom 0.13.0, which the Get Freedoom
+    /// download brings back under the same rows: the games of a player who
+    /// updated straight from a build that bundled Freedoom (#503), or whose
+    /// copy was removed in the Files app. The launch offers that download.
+    case needsFreedoom
+    /// Some other file is missing; only the player can bring it back.
+    case missingFile
 }
 
 /// The sentence the shelf shows when a launch cannot even build its argv.
@@ -40,7 +56,11 @@ enum GameLauncher {
         let scheme = TouchControlScheme.effective(override: game.schemeOverrideRaw)
         let loadGameSlot = mode == .continueNewest ? continuableSlot(for: game, library: library) : nil
         let args = try LaunchArguments.build(game: game, resolve: { id in
-            guard let wad = try library.wad(id: id), let kind = wad.kind else {
+            guard let wad = try library.wad(id: id), let kind = wad.kind,
+                  // A row whose file is gone is as missing as no row: the
+                  // engine must not be the one to find out, and nothing is
+                  // stamped as played (the throw comes before `markPlayed`).
+                  library.fileStatus(for: wad) != .missing else {
                 throw GameLaunchError.missingWAD(id)
             }
             return ResolvedFile(url: library.fileURL(for: wad), kind: kind)

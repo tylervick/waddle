@@ -66,6 +66,12 @@ case "$1 $2 ${3:-}" in
     [ -z "${STUB_DEVICECTL_FAIL:-}" ] || { echo "devicectl: CoreDevice is unavailable" >&2; exit 1; }
     cp "$STUB_DEVICES" "$5"; exit 0 ;;
   "devicectl device install"|"simctl bootstatus "*|"simctl install "*) exit 0 ;;
+  "devicectl device copy")
+    [ -z "${STUB_COPY_FAIL:-}" ] || { echo "devicectl: the device is locked" >&2; exit 1; }
+    exit 0 ;;
+  "simctl get_app_container "*)
+    [ -z "${STUB_COPY_FAIL:-}" ] || { echo "simctl: no such app" >&2; exit 1; }
+    mkdir -p "$STUB_CONTAINER"; echo "$STUB_CONTAINER"; exit 0 ;;
   "xctrace list templates") printf '== Standard Templates ==\nProcessor Trace\nTime Profiler\n'; exit 0 ;;
   "xctrace record "*)
     while [ $# -gt 0 ]; do
@@ -101,6 +107,7 @@ run() {
   env PATH="$TMP/bin:/usr/bin:/bin" CALLS="$CALLS" STUB_REPO="$REPO" \
       STUB_DEVICES="${DEVICES:-$TMP/both.json}" STUB_DEVICECTL_FAIL="${DEVICECTL_FAIL:-}" \
       STUB_NO_TRACE="${NO_TRACE:-}" STUB_EXPORT_FAIL="${EXPORT_FAIL:-}" \
+      STUB_COPY_FAIL="${COPY_FAIL:-}" STUB_CONTAINER="$TMP/container" \
       "$REPO/Scripts/profile-session.sh" --output-dir "$TMP/o" "$@" > "$TMP/out" 2>&1 || RC=$?
 }
 refused() {  # label, expected message; nothing may have been built or recorded
@@ -245,7 +252,21 @@ grep -q "NOT A MEASUREMENT" "$TMP/out" || fail "plumbing run did not say so on s
 grep -q "simctl install $SIM .*Release-iphonesimulator/Waddle.app" "$CALLS" || fail "no simulator install"
 grep -q "xctrace record --template Time Profiler --device $SIM" "$CALLS" || fail "plumbing did not default to Time Profiler"
 if grep -q "allowProvisioningUpdates" "$CALLS"; then fail "plumbing build asked for provisioning"; fi
+cmp -s "$REPO/App/Resources/GameData/freedoom2.wad" "$TMP/container/Documents/freedoom2.wad" \
+  || fail "plumbing did not put the IWAD in the simulator app's Documents"
 pass "the plumbing check runs the pipeline on a simulator and says it is not a measurement"
+
+# 13b. The app bundles no game (#505): a run that could not hand the app
+#      its IWAD records nothing.
+COPY_FAIL=1 run
+grep -q "devicectl device copy to --device $PHONE --domain-type appDataContainer --domain-identifier cat.milo.waddle --source $REPO/App/Resources/GameData/freedoom2.wad --destination Documents/freedoom2.wad" "$CALLS" \
+  || fail "the phone was not handed the IWAD in the app's Documents"
+[ "$RC" -ne 0 ] || fail "a failed IWAD copy to the phone was not refused"
+if grep -q "xctrace record" "$CALLS"; then fail "recorded although the phone has no IWAD"; fi
+COPY_FAIL=1 run --simulator-plumbing-check --device "$SIM"
+[ "$RC" -ne 0 ] || fail "a failed IWAD copy to the simulator was not refused"
+if grep -q "xctrace record" "$CALLS"; then fail "recorded although the simulator has no IWAD"; fi
+pass "no recording without the IWAD in the app"
 
 # 14. LIVE, against this checkout: the seam is compiled in by exactly one
 #     symbol, and only profile-session.sh may set it. If an archive, CI or

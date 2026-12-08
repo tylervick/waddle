@@ -50,7 +50,10 @@ on some later Xcode. Read its source before running it: one bash script and a
 207-line Objective-C file, no network.
 
 A session can be started with no tap through the profiling seam, which is what
-makes a fold experiment scriptable end to end:
+makes a fold experiment scriptable end to end. The game it names has to be in
+the library: the app bundles none since issue #505, so launch once with
+`SIMCTL_CHILD_WADDLE_TEST_FREEDOOM_DIR=<checkout>/App/Resources/GameData`
+first (a Debug build imports Freedoom from there), or tap Get Freedoom.
 
 ```
 SIMCTL_CHILD_WADDLE_PROFILE_GAME="Freedoom Phase 1" \

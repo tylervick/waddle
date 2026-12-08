@@ -5,7 +5,8 @@ Waddle does not collect any data of any kind.
 - The app connects to the network only to download a file, when you ask:
   a link you give it (Add → From a Link…, or a link you drop on the
   library), or Freedoom, when you tap Get on the Get Freedoom tile. That
-  tile is on the shelf only while your library has no Freedoom, shows the
+  tile is on the shelf only while your library lacks one of the two
+  Freedoom games, shows the
   download's size before you tap, and downloads one file from github.com:
   the Freedoom 0.13.0 release
   (`https://github.com/freedoom/freedoom/releases/download/v0.13.0/freedoom-0.13.0.zip`),
