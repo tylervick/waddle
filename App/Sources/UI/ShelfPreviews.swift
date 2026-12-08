@@ -3,22 +3,24 @@ import SwiftData
 import SwiftUI
 
 /// Xcode-canvas fixtures for the shelf: an in-memory library built the same
-/// way `LibraryServiceTests` builds one, seeded with the bundled Freedoom
-/// IWADs so tiles decode real TITLEPIC art in the canvas. Nothing here ships
-/// — the whole file is compiled out of Release, which is also what lets it
-/// call the DEBUG-only `seedContinueSaveForCapture()`.
+/// way `LibraryServiceTests` builds one, holding the two Freedoom games as a
+/// player has them after tapping Get Freedoom. Nothing here ships — the
+/// whole file is compiled out of Release, which is also what lets it call
+/// the DEBUG-only `seedContinueSaveForCapture()`.
 ///
-/// The store's directory is a throwaway under the preview host's temp dir; it
-/// only ever matters for *imported* files, and these fixtures import nothing.
-/// Bundled WADs resolve straight into the app bundle's GameData/, which the
-/// preview host loads like any other run of the target.
+/// The app bundles no game data (issue #505), so the fixture has no real
+/// Freedoom to read: each row carries the release's SHA-1, which is what makes
+/// it Freedoom to the library (its title, factory state), over a stand-in
+/// file of an empty IWAD in a throwaway store under the preview host's temp
+/// dir. The tiles therefore draw their no-art placeholder, not TITLEPIC.
 // Internal, not private: ScreenPreviews.swift builds the detail page, preset
 // editor and Control Feel from the same in-memory library, and a second copy
 // of this fixture would drift from it.
 @MainActor
 enum ShelfPreviewFixture {
-    /// A factory-state library: bundled base games registered, nothing played,
-    /// no saves — the shelf a first launch shows, welcome card and all.
+    /// A factory-state library: the Freedoom base games, nothing played,
+    /// no saves — the shelf a player sees after Get Freedoom, welcome card
+    /// and all.
     static func factory() -> (library: LibraryService, importer: ImportService) {
         do {
             let config = ModelConfiguration(isStoredInMemoryOnly: true)
@@ -29,7 +31,15 @@ enum ShelfPreviewFixture {
             try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
             let store = WADStore(directory: tmp)
             let library = LibraryService(context: ModelContext(container), store: store)
-            try library.seedBundledContentIfNeeded()
+            // "IWAD", no lumps, directory at 12: the smallest valid WAD.
+            let emptyIWAD = Data([0x49, 0x57, 0x41, 0x44, 0, 0, 0, 0, 0x0c, 0, 0, 0])
+            for entry in LibraryService.freedoomIWADs {
+                guard let sha1 = LibraryService.shippedFreedoomSHA1[entry.file] else { continue }
+                try emptyIWAD.write(to: store.url(forFilename: entry.file))
+                try library.registerImported(filename: entry.file, sha1: sha1,
+                                             kind: WADKind.iwad.rawValue,
+                                             family: entry.family.rawValue, hasMaps: true)
+            }
             return (library, ImportService(library: library, store: store))
         } catch {
             fatalError("Shelf preview fixture failed: \(error)")
@@ -70,7 +80,7 @@ private struct ShelfPreviewHost: View {
     }
 }
 
-/// First launch: welcome card over the bundled Freedoom tiles.
+/// After Get Freedoom: welcome card over the Freedoom tiles.
 #Preview("Factory state") {
     ShelfPreviewHost(fixture: ShelfPreviewFixture.factory())
 }

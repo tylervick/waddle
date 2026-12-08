@@ -26,7 +26,29 @@ struct TitleArtView: View {
     /// ratio.
     var height: CGFloat?
 
+    /// `LibraryService.filesRevision` as the parent last read it. The art is
+    /// read from the game's files, so it has to be read again when a file
+    /// arrives or goes: a game whose Freedoom had just been downloaded kept
+    /// the blank tile it had before (#505's second review), because the load
+    /// ran once per game id. An input, handed down by a parent that reloads
+    /// on `.libraryDidChange`, and not read from the library here: see
+    /// `docs/learnings/swiftui-does-not-see-the-file-system.md`.
+    var filesRevision = 0
+
     @State private var image: CGImage?
+    /// The game `image` was loaded for, so a reload for the same game (its
+    /// files changed) keeps the art up until the new answer is in.
+    @State private var imageGameID: UUID?
+
+    /// What the art is loaded for: this game, on this base (the art falls
+    /// back to the base's when the map set has none, and an import can move
+    /// a game to another base under a drawn tile, issue #575), with the
+    /// files on disk as they were at `filesRevision`.
+    private struct ArtSource: Hashable {
+        let game: UUID
+        let base: UUID?
+        let files: Int
+    }
 
     /// The image to draw, or nil to leave the flat tile bare. Reading it
     /// through `TileAppearance` rather than testing `image` directly is what
@@ -62,14 +84,20 @@ struct TitleArtView: View {
         // The base too: art falls back to the base's when the map set has
         // none, and an import can change a game's base under a drawn tile
         // (issue #575). Not read from a game the store has let go of, which
-        // traps (`Game.isGone`, issue #574).
-        .task(id: [game.id, game.isGone ? nil : game.baseID]) {
+        // traps (`Game.isGone`, issue #574). And the files: see `ArtSource`.
+        .task(id: ArtSource(game: game.id, base: game.isGone ? nil : game.baseID, files: filesRevision)) {
             // Recycled tiles reuse this view for a new item; drop the previous
             // item's art immediately so it never lingers (or stays forever when
             // the new item has no candidates) -- fall back to the flat tile
-            // until the new load resolves.
-            image = nil
-            guard let (urls, cacheKey) = WADArtwork.candidates(for: game, library: library) else { return }
+            // until the new load resolves. The same game again, after a file
+            // changed, keeps its art meanwhile: every tile would otherwise
+            // blink on every import.
+            if imageGameID != game.id { image = nil }
+            imageGameID = game.id
+            guard let (urls, cacheKey) = WADArtwork.candidates(for: game, library: library) else {
+                image = nil
+                return
+            }
             let loaded = await WADArtwork.titleImage(candidates: urls, cacheKey: cacheKey)
             // `.task(id:)` cancels the previous task when `game.id` changes,
             // but the detached decode inside `titleImage` isn't itself

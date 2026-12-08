@@ -26,7 +26,8 @@
     "",
     "Those updates are NEVER automerged, majors or not. Unlike the tools above,",
     "they are linked into the shipped binary (or, for Freedoom, are the game",
-    "data in the bundle), and a green CI run does not show what a new SDL does",
+    "data the tests run on and the app's download must match), and a green CI",
+    "run does not show what a new SDL does",
     "on a device. They open one pull request per library, labelled",
     "`ships-in-binary`, with a `build(shipped-deps):` subject, after the same",
     "three-day minimum release age, and wait for CI, the review and the",
@@ -211,7 +212,8 @@
       "matchManagers": ["custom.regex"],
       "matchDepNames": ["freedoom/freedoom"],
       "prBodyNotes": [
-        "A Freedoom release changes maps, so saves and demos recorded on the previous one may not load, and `App/UITests/Fixtures/` is derived from the old release (its README names the version). Whether players' existing Freedoom saves survive is the owner's call, not CI's."
+        "A Freedoom release changes maps, so saves and demos recorded on the previous one may not load, and `App/UITests/Fixtures/` is derived from the old release (its README names the version). Whether players' existing Freedoom saves survive is the owner's call, not CI's.",
+        "The app no longer bundles Freedoom (issue #505): this pin is what the tests run on. What players download is pinned separately, in `FreedoomRelease` (`App/Sources/Library/GetFreedoom.swift`: link, SHA-256, size, WAD hashes) and `IWADCatalog`; move those in this pull request too, or `GetFreedoomTests` fails. `LibraryService.shippedFreedoomSHA1` is historical and must not follow."
       ]
     },
     {

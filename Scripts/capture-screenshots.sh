@@ -369,9 +369,20 @@ seed_engine_config() {  # $1 = udid
 }
 
 warm_up() {  # $1 = udid — launch once so loose-file adoption imports the WADs
-    local docs
+    local docs freedoom
     docs="$(xcrun simctl get_app_container "$1" "$BUNDLE_ID" data)/Documents"
-    xcrun simctl launch "$1" "$BUNDLE_ID" >/dev/null
+    # The app bundles no Freedoom (issue #505), and a map set pairs with a
+    # base once, when it is imported. So this launch has to bring Freedoom
+    # too, before the scan runs: WADDLE_TEST_FREEDOOM_DIR installs it from the
+    # staged files during launch, as `provideFreedoom()` does in the tests
+    # that follow. Without it SCYTHE arrived with no base, and the game-page
+    # shot's "paired with Freedoom Phase 2" check failed (this change's
+    # first CI run).
+    freedoom="$(cd "$(dirname "$0")/.." && pwd)/App/Resources/GameData"
+    for f in freedoom1.wad freedoom2.wad; do
+        [ -s "$freedoom/$f" ] || { echo "error: $freedoom/$f is missing; run: mise run fetch-freedoom" >&2; exit 1; }
+    done
+    SIMCTL_CHILD_WADDLE_TEST_FREEDOOM_DIR="$freedoom" xcrun simctl launch "$1" "$BUNDLE_ID" >/dev/null
     local deadline=$((SECONDS + 240))
     while [ -e "$docs/SCYTHE.WAD" ] || [ -e "$docs/sunlust.wad" ] \
           || [ -e "$docs/Eviternity II.wad" ]; do

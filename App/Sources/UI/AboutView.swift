@@ -51,7 +51,7 @@ struct AboutView: View {
             }
             Section {
                 Link("Source code on GitHub", destination: sourceURL)
-                Text("Waddle is free software under the GNU GPL v3. It bundles Freedoom and plays your own WAD files; no game data is included from commercial releases.")
+                Text("Waddle is free software under the GNU GPL v3. It plays your own WAD files, and offers Freedoom as a free download; the app itself includes no game data.")
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Color.appSecondaryText)
             } header: {

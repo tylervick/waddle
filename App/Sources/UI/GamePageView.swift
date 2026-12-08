@@ -93,6 +93,8 @@ struct GamePageView: View {
     var presentation: GamePagePresentation?
 
     @State private var ownPresentation = GamePagePresentation()
+    /// `LibraryService.filesRevision` as last read; see `TitleArtView`.
+    @State private var filesRevision = 0
     private var shown: GamePagePresentation { presentation ?? ownPresentation }
     @Environment(\.panelHost) private var host
 
@@ -188,6 +190,12 @@ struct GamePageView: View {
         // would be a second step for no gain (spec §3.2: "edits apply in place").
         .environment(\.editMode, .constant(.active))
         .onAppear(perform: reload)
+        // The page's art is read from the game's files; read it again when
+        // they change (a Get Freedoom download started from this page's
+        // Play, which lands while the page is up).
+        .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange)) { _ in
+            filesRevision = library.filesRevision
+        }
         // A session started from this page's own Play or Continue runs over
         // the page without taking it off screen, so `onAppear` does not run
         // when it ends, and the page went on showing the saves it had before
@@ -412,7 +420,7 @@ struct GamePageView: View {
     private func heroArt(height: CGFloat) -> some View {
         TitleArtView(game: game, library: library,
                      aspectRatio: Theme.heroAspectRatio,
-                     height: height)
+                     height: height, filesRevision: filesRevision)
             .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)

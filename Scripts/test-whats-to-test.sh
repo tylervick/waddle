@@ -954,7 +954,7 @@ in_app() { # fixed text
     l="$(echo "$out" | grep -nF -- "$1" | cut -d: -f1)"
     [ -n "$l" ] && [ "$l" -gt "$app_h" ] && [ "$l" -lt "$oth_h" ]
 }
-in_app "- Updated the bundled Freedoom games from 0.13.0 to 0.14.0. Please try: play a level of each; saves made on the previous version may not load" \
+in_app "- Updated the Freedoom games Waddle offers from 0.13.0 to 0.14.0. Please try: play a level of each; saves made on the previous version may not load" \
     || fail "the Freedoom bullet is missing or misplaced; got: $out"
 in_app "- Updated a music decoding library (opus) from 1.6.1 to 1.7. Please try: play a mod with OGG, FLAC or Opus music" \
     || fail "the opus bullet is missing or misplaced; got: $out"

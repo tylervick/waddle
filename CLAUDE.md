@@ -20,8 +20,8 @@ An iOS port of the Woof! Doom engine. See `README.md` for build instructions and
   tag, so SDL2-era tags such as `woof_15.3.0` must never be used. Moving the
   pin follows `Engine/WOOF_UPSTREAM.md`, never a bare `Scripts/vendor-woof.sh`.
 - The engine save flag is `-save`, not `-savedir`.
-- `woof.pk3` lives at the app bundle root; IWADs live in `GameData/`, whose
-  folder reference must never be renamed to "Resources".
+- `woof.pk3` lives at the app bundle root; the app bundles no game data
+  (`docs/learnings/engine-resource-layout.md`).
 
 ## How work flows
 
