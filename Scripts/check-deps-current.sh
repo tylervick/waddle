@@ -18,7 +18,8 @@
 #                                                    patch numbers only: odd ones are
 #                                                    version-bump commits, not releases)
 #   OPENAL_TAG, SONIVOX_TAG, LIBOGG_TAG, LIBVORBIS_TAG, LIBFLAC_TAG, LIBOPUS_TAG,
-#   LIBSNDFILE_TAG       Scripts/build-deps.sh       vs each upstream's release tags
+#   LIBSNDFILE_TAG,
+#   FLUIDSYNTH_TAG       Scripts/build-deps.sh       vs each upstream's release tags
 #   FREEDOOM_VERSION     Scripts/fetch-freedoom.sh   vs freedoom/freedoom release tags
 #                                                    (prereleases such as -alpha excluded)
 #   third-party/{miniz,spng,yyjson,libebur128}      the libraries vendored inside
@@ -161,6 +162,9 @@ check_tag_pin LIBFLAC_TAG "$(read_pin LIBFLAC_TAG Scripts/build-deps.sh)" xiph/f
 # patch), so the patch component is optional here.
 check_tag_pin LIBOPUS_TAG "$(read_pin LIBOPUS_TAG Scripts/build-deps.sh)" xiph/opus '^v[0-9]+\.[0-9]+(\.[0-9]+)?$'
 check_tag_pin LIBSNDFILE_TAG "$(read_pin LIBSNDFILE_TAG Scripts/build-deps.sh)" libsndfile/libsndfile "$ANY_NUMERIC"
+# FluidSynth's history also carries CVS-era tags (V1_0_8) and release
+# candidates; neither matches, so only vX.Y.Z releases count.
+check_tag_pin FLUIDSYNTH_TAG "$(read_pin FLUIDSYNTH_TAG Scripts/build-deps.sh)" FluidSynth/fluidsynth "$V_NUMERIC"
 # fetch-freedoom.sh downloads from releases/download/v${FREEDOOM_VERSION}, so
 # the tag is the pin with a v in front.
 check_tag_pin FREEDOOM_VERSION "v$(read_pin FREEDOOM_VERSION Scripts/fetch-freedoom.sh)" freedoom/freedoom "$V_NUMERIC"

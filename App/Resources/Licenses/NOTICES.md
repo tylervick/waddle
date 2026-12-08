@@ -35,6 +35,15 @@ Complete corresponding source: https://github.com/tylervick/waddle
   Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry and others.
   Required because libsndfile gates Ogg, Vorbis, FLAC and Opus behind a single
   build flag; it is linked whether or not any WAD uses Opus.
+- FluidSynth (optional MIDI synth for SoundFonts the player imports) —
+  LGPL-2.1-or-later (FLUIDSYNTH-LGPL.txt), © 2003 Peter Hanappe and others.
+  Statically linked and conveyed as part of this GPL-3.0 application per LGPL
+  §3, which permits conversion to GPL version 2 "or any later version", with
+  complete source available at the repository above. No SoundFont is shipped
+  with the app.
+- GCE-Math (gcem), used by FluidSynth's build to compute its synthesis tables —
+  Apache-2.0 (GCEM-APACHE2.txt), © 2016-2024 Keith O'Hara. Its NOTICE file is
+  reproduced verbatim in GCEM-NOTICE.txt, to satisfy Apache-2.0 §4(d).
 - ZIPFoundation — MIT (ZIPFOUNDATION-MIT.txt).
 
 Code and assets inside those projects — the projects above vendor

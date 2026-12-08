@@ -54,10 +54,11 @@ for platform in iphoneos iphonesimulator; do
         -DCMAKE_OSX_ARCHITECTURES=arm64 \
         -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
         -DCMAKE_BUILD_TYPE=Release \
+        -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
         -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -g" \
         -DCMAKE_PREFIX_PATH="$OUT/$platform" \
         -DCMAKE_FIND_ROOT_PATH="$OUT/$platform" \
-        -DWITH_SNDFILE=ON -DWITH_FLUIDSYNTH=OFF -DWITH_XMP=OFF \
+        -DWITH_SNDFILE=ON -DWITH_FLUIDSYNTH=ON -DWITH_XMP=OFF \
         -DWITH_SONIVOX=ON \
         -DWITH_DISCORD_RPC=OFF
     cmake --build "$bdir" --target woof
@@ -114,12 +115,14 @@ for platform in iphoneos iphonesimulator; do
     # undefined symbol at the app's final link. i_easmusic.c references
     # EAS_Init/EAS_Render/EAS_OpenFile/EAS_SetRepeat, and without this line
     # they stay `U` in libWoofEngine.a -- the engine builds green and the app
-    # fails to link, a long way from the cause.
+    # fails to link, a long way from the cause. libfluidsynth.a (#607) is
+    # merged for the same reason: i_flmusic.c is compiled in.
     libtool -static -o "$STAGE/$platform/libWoofEngine.a" \
         $(find "$ROOT/Vendor/build/woof-$platform" -name '*.a') \
         "$OUT/$platform/lib/libSDL3.a" \
         "$OUT/$platform/lib/libopenal.a" \
         "$OUT/$platform/lib/libsonivox.a" \
+        "$OUT/$platform/lib/libfluidsynth.a" \
         "$OUT/$platform/lib/libsndfile.a" \
         "$OUT/$platform/lib/libFLAC.a" \
         "$OUT/$platform/lib/libopus.a" \

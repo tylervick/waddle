@@ -89,6 +89,8 @@ are drawn from; BSD-style), [SDL3](https://libsdl.org) (zlib),
 SONiVOX EAS (Apache-2.0),
 [libsndfile](https://libsndfile.github.io/libsndfile/) (LGPL-2.1, conveyed
 under the GPL) with libogg, libvorbis, libFLAC and libopus (all BSD-3-Clause),
+[FluidSynth](https://www.fluidsynth.org) (LGPL-2.1, conveyed under the GPL)
+with GCE-Math (Apache-2.0),
 and [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) (MIT). Full
 license texts ship in the app (About screen) and live in
 [`App/Resources/Licenses/`](App/Resources/Licenses/), with attribution
@@ -128,7 +130,7 @@ mise run bootstrap   # build deps + engine, fetch Freedoom, generate Xcode proje
 Or run the steps individually:
 
 ```sh
-Scripts/build-deps.sh          # SDL3 + OpenAL Soft static libs (device + simulator)
+Scripts/build-deps.sh          # SDL3, OpenAL Soft, SONiVOX, libsndfile stack, FluidSynth (device + simulator)
 Scripts/build-engine.sh        # Woof! static lib + WoofEngine.xcframework; stages woof.pk3
 Scripts/fetch-freedoom.sh      # Freedoom WADs into App/Resources/GameData (tests and scripts only)
 Scripts/generate-build-info.sh # seeds App/Sources/Generated/ (gitignored) so xcodegen's

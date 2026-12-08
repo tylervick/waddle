@@ -12,7 +12,7 @@
     "pins in shell scripts, which no built-in manager can read:",
     "  Scripts/build-deps.sh     -- SDL_TAG, OPENAL_TAG, SONIVOX_TAG, LIBOGG_TAG,",
     "                               LIBVORBIS_TAG, LIBSNDFILE_TAG, LIBFLAC_TAG,",
-    "                               LIBOPUS_TAG",
+    "                               LIBOPUS_TAG, FLUIDSYNTH_TAG",
     "  Scripts/fetch-freedoom.sh -- FREEDOOM_VERSION",
     "Each pin carries a `# renovate: datasource=... depName=... versioning=...`",
     "comment on the line directly above it, and the one regex reads both lines.",

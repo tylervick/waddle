@@ -10,7 +10,10 @@
 #     The licence families a cover provides, comma-separated, from: gpl lgpl
 #     mit bsd zlib apache libpng notice pd cc0 cc-by cc-by-sa stackoverflow
 #     (a link to a Stack Overflow or Stack Exchange post: its row says
-#     whether code was taken from it). Every
+#     whether code was taken from it; none:stackoverflow is for a link that
+#     is only a reference, or for code its author also released under a
+#     licence that needs no notice, which the row's covers and note then
+#     name). Every
 #     section: and file: cover a path row uses must be declared here.
 #
 #   path    <path>            <covers>    <note>
@@ -50,6 +53,9 @@ cover	file:OPENALSOFT-LGPL	lgpl
 cover	file:SONIVOX-APACHE2	apache
 cover	file:SONIVOX-NOTICE	apache
 cover	file:LIBSNDFILE-LGPL	lgpl
+cover	file:FLUIDSYNTH-LGPL	lgpl
+cover	file:GCEM-APACHE2	apache
+cover	file:GCEM-NOTICE	apache
 cover	file:LIBOGG-BSD	bsd
 cover	file:LIBVORBIS-BSD	bsd
 cover	file:LIBFLAC-BSD	bsd
@@ -265,6 +271,24 @@ holder	Vendor/src/sonivox/	Sonic Network Inc.
 holder	Vendor/src/sonivox/	The Android Open Source Project
 holder	Vendor/src/sonivox/	'icop' 'Copyright (C) 1996 Sonic Foundry'
 holder	Vendor/out/iphoneos/include/sonivox/	Sonic Network Inc.
+
+# --- FluidSynth (LGPL-2.1, conveyed under the GPL; #607) ----------------------
+path	Vendor/src/fluidsynth/	file:FLUIDSYNTH-LGPL
+path	Vendor/out/iphoneos/include/fluidsynth.h	file:FLUIDSYNTH-LGPL
+path	Vendor/out/iphoneos/include/fluidsynth/	file:FLUIDSYNTH-LGPL
+# gcem: header-only constexpr maths FluidSynth builds its tables with.
+path	Vendor/src/fluidsynth/gcem/	file:GCEM-APACHE2,file:GCEM-NOTICE
+path	Vendor/src/fluidsynth/src/rvoice/fluid_rev_freeverb.cpp	file:FLUIDSYNTH-LGPL,none:pd	Jezar's Freeverb: "This code is public domain"; Peter Hanappe's C translation is FluidSynth's LGPL
+path	Vendor/src/fluidsynth/src/sfloader/fluid_dls.cpp	file:FLUIDSYNTH-LGPL,none:cc0,none:stackoverflow	FluidSynth's LGPL; string_format is taken from Stack Overflow answer 26221725, whose author released it under CC0 1.0 (the file's comment records this), so it owes no notice; the DLS-2.2 GUID values are copied from the header in Microsoft's DLS Level 2 specification, which Microsoft marked "Released for public use"
+
+holder	Vendor/src/fluidsynth/	Peter Hanappe
+holder	Vendor/src/fluidsynth/	Tom Moebert
+holder	Vendor/src/fluidsynth/src/sfloader/	Josh Green
+holder	Vendor/src/fluidsynth/src/utils/fluid_hash.	Peter Mattis, Spencer Kimball and Josh MacDonald
+holder	Vendor/src/fluidsynth/src/utils/fluid_list.	Peter Mattis, Spencer Kimball and Josh MacDonald
+holder	Vendor/src/fluidsynth/src/sfloader/fluid_dls.cpp	Written by Microsoft 1998. Released for public use.
+holder	Vendor/out/iphoneos/include/fluidsynth	Peter Hanappe
+holder	Vendor/src/fluidsynth/gcem/	Keith O'Hara
 
 # --- libsndfile (LGPL-2.1, conveyed under the GPL) ----------------------------
 path	Vendor/src/libsndfile/	file:LIBSNDFILE-LGPL
