@@ -74,8 +74,14 @@ struct WaddleApp: App {
                 // #587), so a reset launch settles it as a new install does.
                 UserDefaults.standard.removeObject(forKey: LibraryService.didSwitchExistingMapSetsKey)
                 UserDefaults.standard.removeObject(forKey: LibraryService.unannouncedSwitchesKey)
+                // And the player's SoundFonts (#609).
+                try? FileManager.default.removeItem(at: SoundFontFolder.url)
             }
             #endif
+
+            // The SoundFont folder's backup exclusion, re-applied at every
+            // launch: a restore or a move to a new device can drop it (#609).
+            try? SoundFontStore().prepare()
 
             let library = LibraryService(context: context, store: store)
             // After the reset above, which removes the folder it watches.

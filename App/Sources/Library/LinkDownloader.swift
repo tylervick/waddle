@@ -51,9 +51,9 @@ enum LinkDownloadError: Error, Equatable, Sendable {
         case .webPage:
             return "That link opens a web page, not a file. Find the download link on the page and use that instead."
         case .refusedType(let ext):
-            return "That link leads to a .\(ext) file, which Waddle does not take. Waddle takes .wad, .deh, .bex and .zip files."
+            return "That link leads to a .\(ext) file, which Waddle does not take. Waddle takes .wad, .deh, .bex, .zip, .sf2 and .sf3 files."
         case .notAGameFile:
-            return "That link did not lead to a game file. Waddle takes .wad, .deh, .bex and .zip files; check that the link is to the file itself."
+            return "That link did not lead to a game file. Waddle takes .wad, .deh, .bex, .zip, .sf2 and .sf3 files; check that the link is to the file itself."
         case .checksumMismatch:
             return "The file at that link is not the exact file Waddle expects, so it was not added. The file may have changed since this version of Waddle was made; trying again will not help until Waddle is updated."
         case .failed(let description):
