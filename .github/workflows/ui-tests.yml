@@ -333,6 +333,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      # Issue 641, as in ci.yml's unit-test legs: delete the simulator
+      # runtimes this job does not use, in the background while the build
+      # or download runs, so the disk-image daemon has no duplicate to
+      # force-unmount (and crash SimLaunchHost with) while the simulator is
+      # up. "Finish deleting the unused simulator runtimes" waits for it.
+      - name: Start deleting the unused simulator runtimes
+        run: |
+          Scripts/delete-unused-simulator-runtimes.sh --start "$RUNNER_TEMP/runtime-delete" \
+            "com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS//./-}"
+
       # A smoke or filtered job builds here, as before.
       - uses: ./.github/actions/setup-waddle-build
         if: matrix.kind != 'full'
@@ -391,6 +401,16 @@ jobs:
             echo "ARTIFACT_SUFFIX=$suffix${SHARD:+-shard$SHARD}"
           } >> "$GITHUB_ENV"
 
+      # Waits for "Start deleting the unused simulator runtimes" (issue 641).
+      # It never fails the job: a runtime it could not delete is a warning.
+      - name: Finish deleting the unused simulator runtimes
+        # --finish waits up to 9 minutes, then stops the deleter (and any
+        # simctl delete it left under sudo) so nothing deletes while the
+        # simulator is up. The step limit is only a backstop above that.
+        timeout-minutes: 12
+        continue-on-error: true
+        run: Scripts/delete-unused-simulator-runtimes.sh --finish "$RUNNER_TEMP/runtime-delete" 540
+
       # Same rationale as ci.yml's identical step: confirm the destination
       # actually exists before spending the run on it, using the same
       # device/OS values DESTINATION uses below. See
@@ -422,7 +442,10 @@ jobs:
       # flakes-and-the-wallpaper-gallery.md say why that is the price.
       - name: Boot the simulator and wait for it to settle
         id: simulator
-        run: Scripts/prepare-ui-test-simulator.sh "$SIM_DEVICE" "$SIMULATOR_OS"
+        run: |
+          # The start of the window "Report runtime unmounts" reads.
+          echo "SIMULATOR_WINDOW_START=$(date -u +%s)" >> "$GITHUB_ENV"
+          Scripts/prepare-ui-test-simulator.sh "$SIM_DEVICE" "$SIMULATOR_OS"
 
       # A pull request that changed UI tests (issue #617): build for testing
       # into build/, list the tests the build contains, and choose the classes
@@ -755,6 +778,19 @@ jobs:
         env:
           IPAD_UDID: ${{ steps.ipad.outputs.udid }}
         run: Scripts/ui-test-launch-report.sh "$IPAD_UDID" UITestResults-ipad.xcresult simulator-log-ipad
+
+      # Issue 641: the runner's simulator disk-image daemon force-unmounts
+      # runtimes it registered twice, and SimLaunchHost crashes with them,
+      # taking a booted simulator's processes down. This prints any such
+      # unmount and crash from the phone's boot to here, so the phone's
+      # tests and the phone-skipped tests rerun on the iPad above are both
+      # covered, and a launch that failed or a test that crashed with
+      # "signal term" is named in the job log. A measurement: it never
+      # decides the job's result.
+      - name: Report runtime unmounts while a simulator was up
+        if: always() && env.SIMULATOR_WINDOW_START != ''
+        continue-on-error: true
+        run: Scripts/report-runtime-unmounts.sh "$SIMULATOR_WINDOW_START"
 
       - name: Upload the iPad's simulator log
         if: ${{ always() && steps.ipad.outputs.udid != '' }}
