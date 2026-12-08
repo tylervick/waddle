@@ -211,6 +211,11 @@ struct ShelfView: View {
             heroContentWidth = size.width
             viewportHeight = size.height
         }
+        // The hero's budget is spent against that height, so scrolling must
+        // not move it: on a closed iPhone Duo the bar minimizes as the shelf
+        // scrolls under it, and by default the safe area followed it, 562 pt
+        // at rest and growing with every frame of a scroll (issue #624).
+        .barMinimizationKeepsTheSafeArea()
         .background(Color.appBackground)
         // The title stays set — it is the back button's label on the game
         // page and what `navigationBars["Waddle"]` matches — but what the bar
