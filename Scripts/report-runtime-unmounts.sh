@@ -44,8 +44,11 @@ case "$START$END" in *[!0-9]*) echo "usage: the window is two epoch seconds" >&2
 
 REPORT_DIRS="${RUNTIME_UNMOUNT_REPORT_DIRS:-$HOME/Library/Logs/DiagnosticReports:/Library/Logs/DiagnosticReports}"
 
-# `log show --timezone UTC` and the crash reports both print UTC wall-clock
-# strings that sort as text: "2026-12-08 14:45:56.649", "2026-12-08 14:46:09.1792 +0000".
+# `log show --timezone UTC` prints UTC wall-clock strings that sort as text
+# ("2026-12-08 14:45:56.649"). A crash report's captureTime is the host's
+# local time with its offset ("2026-12-08 06:46:09.1792 -0800"); it is turned
+# into epoch seconds with that offset, so a hand run on a Mac that is not on
+# UTC places crashes where they happened.
 utc() { date -u -r "$1" '+%Y-%m-%d %H:%M:%S'; }
 FROM="$(utc "$START")"
 TO="$(utc "$END")"
@@ -86,14 +89,15 @@ for dir in "${dirs[@]}"; do
             echo "(could not read $report)"
             continue
         fi
-        captured="$(sed -nE 's/.*"captureTime"[[:space:]]*:[[:space:]]*"([0-9-]+ [0-9:]+)[^"]*".*/\1/p' "$report" | head -1)"
-        if [ -z "$captured" ]; then
+        stamp="$(sed -nE 's/.*"captureTime"[[:space:]]*:[[:space:]]*"([0-9-]+ [0-9:]+)[.0-9]* ([+-][0-9]{4})".*/\1 \2/p' "$report" | head -1)"
+        if [ -z "$stamp" ] || ! at="$(date -j -u -f '%Y-%m-%d %H:%M:%S %z' "$stamp" +%s 2>/dev/null)"; then
             echo "(no capture time in $report)"
             continue
         fi
-        if [[ "$captured" < "$FROM" ]] || [[ "$captured" > "$TO" ]]; then
+        if [ "$at" -lt "$START" ] || [ "$at" -gt "$END" ]; then
             continue
         fi
+        captured="$(utc "$at") UTC"
         signal="$(sed -nE 's/.*"signal"[[:space:]]*:[[:space:]]*"([A-Z]+)".*/\1/p' "$report" | head -1)"
         reason="$(sed -nE 's/.*"ktriageinfo"[[:space:]]*:[[:space:]]*"([^"\\]*).*/\1/p' "$report" | head -1)"
         echo "$captured  ${signal:-no signal}  ${reason:-no kernel reason}  $(basename "$report")"

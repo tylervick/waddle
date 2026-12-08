@@ -127,4 +127,26 @@ run "$REPORTS" "yesterday"
 [ "$status" -eq 2 ] || fail "7: a non-numeric window gave exit $status"
 pass "7: bad arguments exit 2"
 
+# 8. A crash report's time is the host's local time with its offset. On a
+#    Mac at -0800, 06:46:09 is 14:46:09 UTC, inside the window; 14:46:09 is
+#    22:46:09 UTC, outside it. Reading the clock time and dropping the offset
+#    gets both wrong.
+rm -f "$REPORTS"/*.ips
+crash_report "$REPORTS/SimLaunchHost.arm64-local-in.ips" "2026-12-08 06:46:09.1792 -0800"
+crash_report "$REPORTS/SimLaunchHost.arm64-local-out.ips" "2026-12-08 14:46:09.5000 -0800"
+run "$REPORTS" "$START" "$END"
+grep -q '^2026-12-08 14:46:09 UTC  SIGBUS .*SimLaunchHost.arm64-local-in.ips$' "$TMP/out" || { cat "$TMP/out"; fail "8: the -0800 crash inside the window was not placed in UTC"; }
+! grep -q 'local-out' "$TMP/out" || fail "8: the -0800 crash outside the window was counted"
+grep -q 'simlaunchhost_crashes=1$' "$TMP/out" || fail "8: wrong crash count"
+pass "8: a crash time's offset is honoured"
+
+# 9. A crash after the window's end is not counted either: the window has
+#    two edges.
+rm -f "$REPORTS"/*.ips
+crash_report "$REPORTS/SimLaunchHost.arm64-after.ips" "2026-12-08 15:20:00.0000 +0000"
+run "$REPORTS" "$START" "$END"
+! grep -q 'after.ips' "$TMP/out" || fail "9: a crash after the window was counted"
+! grep -q 'WADDLE_RUNTIME_UNMOUNT_IN_WINDOW' "$TMP/out" || fail "9: marker for a crash after the window"
+pass "9: a crash after the window is not counted"
+
 echo "All report-runtime-unmounts tests passed."
