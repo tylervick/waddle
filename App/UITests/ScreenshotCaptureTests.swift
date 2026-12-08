@@ -27,11 +27,10 @@ import XCTest
 /// which only the inner-display leg takes, runs before both; its own comment
 /// says why.
 ///
-/// It does NOT call `provideFreedoom()` (issue #504's seam), unlike the other
-/// suites that play Freedoom: the shots go to the App Store, so they must show
-/// the shipping build's own Freedoom, which is bundled ("Bundled" in Files).
-/// The seam would photograph it as an imported file. #505, which stops
-/// bundling it, decides what the capture shows instead.
+/// Every launch calls `provideFreedoom()` (issue #504's seam): the app
+/// bundles no Freedoom (#505), so the shots show what a player has after
+/// tapping Get Freedoom, an imported file ("Imported" in Files), which is
+/// what the seam installs.
 final class ScreenshotCaptureTests: XCTestCase {
 
     /// The modded game in the marketing shots. SCYTHE is a Doom-2-format map
@@ -269,6 +268,7 @@ final class ScreenshotCaptureTests: XCTestCase {
     @MainActor
     func testA_InGameScreens() throws {
         let app = XCUIApplication()
+        app.provideFreedoom(keepingStore: true)
         // Menu-free path in-game + overlay visible under XCUITest's phantom
         // controller; neither adds any on-screen debug chrome.
         app.launchEnvironment["WADDLE_TEST_WARP"] = "1"
@@ -323,6 +323,7 @@ final class ScreenshotCaptureTests: XCTestCase {
             throw XCTSkip("no WADDLE_SCREENSHOT_POSE_REQUEST: only the script's inner-display leg takes this shot")
         }
         let app = XCUIApplication()
+        app.provideFreedoom(keepingStore: true)
         app.launchEnvironment["WADDLE_TEST_WARP"] = "1"
         app.launchEnvironment["WADDLE_FORCE_TOUCH_OVERLAY"] = "1"
         app.launch()
@@ -353,7 +354,8 @@ final class ScreenshotCaptureTests: XCTestCase {
     @MainActor
     func testB_MenuScreens() throws {
         let app = XCUIApplication()
-        // The one seam this test needs. Woof autosaves only from
+        app.provideFreedoom(keepingStore: true)
+        // Beside the Freedoom seam, the one seam this test needs. Woof autosaves only from
         // `G_DoWorldDone` (level completion); testA warps in via `G_InitNew`
         // and never finishes the level, so it leaves no save and the shelf
         // draws no Continue hero — the shelf's headline affordance, missing

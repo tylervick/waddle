@@ -59,8 +59,9 @@ build:
                     # trust and cannot prompt on an unattended runner.
                     - ~/.local/bin/mise trust --yes
                     - ~/.local/bin/mise install
-                    # bootstrap, not `mise run generate`: GameData/ and
-                    # woof.pk3 are gitignored build outputs, and XcodeGen
+                    # bootstrap, not `mise run generate`: GameData/ (the
+                    # UI-test runner's Freedoom) and woof.pk3 are gitignored
+                    # build outputs, and XcodeGen
                     # validates its source list before writing anything, so
                     # generate alone fails spec validation on a fresh
                     # checkout. See
@@ -162,12 +163,12 @@ pr_review:
         # the parity behaviours README.md calls the baseline this app answers
         # to, not a restatement of whatever the pull request touched.
         always_verify:
-            # Zero-setup launch is a parity requirement, not a nicety: Freedoom
-            # is bundled, so a fresh install must be playable with no import
-            # step. An empty shelf means the GameData/ folder reference did not
-            # make it into the bundle -- a packaging failure the unit suite
-            # cannot see.
-            - "From a fresh install the shelf lists the bundled Freedoom games without any import step, and no error alert is shown on launch."
+            # A fresh install must be playable with no import step. The app
+            # bundles no game data (issue #505), so that is one download: the
+            # shelf's Get Freedoom tile, which shows its size before the tap.
+            # A fresh shelf with no such tile, or a Get that adds no games,
+            # is a failure the unit suite cannot see (it never downloads).
+            - "From a fresh install the shelf shows a Freedoom tile with a Get button and the download's size (24.1 MB), and no error alert is shown on launch. Tapping Get downloads Freedoom and the tiles Freedoom Phase 1 and Freedoom Phase 2 take its place, without any import step."
             # The engine is the point of the app, and it is the part unit tests
             # do not reach. Starting play is what proves the engine linked,
             # found woof.pk3 and its WADs, and rendered.
@@ -186,11 +187,15 @@ pr_review:
         system_prompt: |
             Waddle is an iOS port of the Woof! Doom engine. The SwiftUI shell is
             a WAD library: a shelf of playable games and presets, plus Manage,
-            Settings, Control Feel and About screens. Freedoom Phase 1 and
-            Phase 2 ship inside the app, so there is always something playable
-            on a fresh install and no import is required. Do not try to import
-            a WAD -- a test device has no files to import, and failing to find
-            one is not a defect.
+            Settings, Control Feel and About screens. The app ships with no
+            game inside it. On a fresh install the shelf shows one tile,
+            Freedoom, with a Get button and its size: tap Get first, wait for
+            the download (about 24 MB, a few seconds), and Freedoom Phase 1
+            and Phase 2 appear, so there is always something playable and no
+            import is required. If the tiles are already there, the download
+            was done on an earlier run. Do not try to import a WAD -- a test
+            device has no files to import, and failing to find one is not a
+            defect.
 
             On a fresh install there are no saved games, so the shelf's primary
             action is New Game or Play rather than Continue. "No saves yet" is

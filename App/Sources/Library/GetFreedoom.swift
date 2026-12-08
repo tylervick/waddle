@@ -107,12 +107,15 @@ final class GetFreedoom {
     /// Freedoom that arrives is put on the shelf, even games the player once
     /// hid (`LibraryService.showFreedoomOnShelf`): tapping Get asks for it,
     /// and games restored hidden would take the tile away and add nothing.
-    /// When only one file was missing (#562), only its game comes back.
+    /// Only games whose files arrived: one that was there all along keeps
+    /// its hidden state (#562). That holds for a download that brought one
+    /// file and failed on the other, too: the one that came is shown, and
+    /// the tile stays, with its reason, for the one that did not.
     @discardableResult
     func get(onFinish: @escaping @MainActor () -> Void = {}) -> Bool {
-        // Taken now, before the download repairs them: which games the
-        // download brings back (`LibraryService.showFreedoomOnShelf`).
-        let restoring = (try? library.missingFreedoomIDs()) ?? []
+        // Taken now, before the download: what was already here, so that
+        // what arrives can be told from it.
+        let presentBefore = (try? library.presentFreedoomIDs()) ?? []
         let started = link.start(url, expectedSHA256: sha256,
                                  failureMessage: Self.bannerMessage(for:)) { [weak self] result in
             guard let self else { return }
@@ -127,17 +130,21 @@ final class GetFreedoom {
                 // has the import's own reason.
                 self.failure = "Couldn't add it"
                 self.announce("Freedoom could not be added.")
-            case .imported where !restoring.isDisjoint(with: (try? self.library.missingFreedoomIDs()) ?? []):
-                // The zip arrived, but a file the tap was for is still
-                // missing (#562: storing it failed, say for want of space).
-                // The other file, already there, counts as a duplicate, so
-                // this is no success: the banner has the import's reason.
-                self.failure = "Couldn't add it"
-                self.announce("Freedoom could not be added.")
             case .imported:
-                self.failure = nil
-                try? self.library.showFreedoomOnShelf(restoring: restoring)
-                self.announce(self.arrivalAnnouncement(restoring: restoring))
+                let arrived = (try? self.library.showFreedoomOnShelf(arrivedSince: presentBefore)) ?? []
+                if !((try? self.library.missingFreedoomIDs()) ?? []).isEmpty {
+                    // The zip arrived, but a Freedoom game is still without
+                    // its file (#562: storing it failed, say for want of
+                    // space). A file already there counts as a duplicate,
+                    // and one that did arrive is on the shelf, yet this is
+                    // no success: the tile stays, and the banner has the
+                    // import's reason.
+                    self.failure = "Couldn't add it"
+                    self.announce("Freedoom could not be added.")
+                } else {
+                    self.failure = nil
+                    self.announce(Self.arrivalAnnouncement(arrived))
+                }
             case .cancelled:
                 // A cancel goes back to Get, keeping any earlier reason
                 // until a download arrives.
@@ -151,18 +158,10 @@ final class GetFreedoom {
         return true
     }
 
-    /// "Freedoom added: Freedoom Phase 1 and Freedoom Phase 2." When the tap
-    /// was to restore some games (`restoring`), only those are named.
-    private func arrivalAnnouncement(restoring: Set<UUID>) -> String {
-        let names = ((try? library.shelfGames()) ?? [])
-            .filter { game in
-                (restoring.isEmpty || restoring.contains(game.id))
-                    && game.isBaseGame
-                    && ((try? library.wad(id: game.id)).flatMap { $0 }
-                        .map { FreedoomRelease.wadSHA1s.contains($0.sha1.lowercased()) } ?? false)
-            }
-            .map(\.name)
-            .sorted()
+    /// "Freedoom added: Freedoom Phase 1 and Freedoom Phase 2.", naming the
+    /// games whose files this download brought.
+    private static func arrivalAnnouncement(_ arrived: [Game]) -> String {
+        let names = arrived.map(\.name).sorted()
         guard !names.isEmpty else { return "Freedoom added." }
         return "Freedoom added: \(ListFormatter.localizedString(byJoining: names))."
     }

@@ -56,5 +56,16 @@ enum ProfileHarness {
 
     /// True once this launch has started its one profiled session.
     @MainActor static var started = false
+
+    /// True once this launch's scan of `Documents/` for loose files has
+    /// finished (`WaddleApp.runAdoption`). The profiled session starts after
+    /// it, never beside it: the app bundles no game (#505), so
+    /// `Scripts/profile-session.sh` puts its Freedoom IWAD in `Documents/`,
+    /// and the scan is what turns that file into the game to start. A scan
+    /// still hashing 28 MB under the first frames would also be in the trace.
+    @MainActor static var adoptionFinished = false
+
+    /// Posted when `adoptionFinished` becomes true.
+    static let adoptionDidFinish = Notification.Name("profileHarnessAdoptionDidFinish")
 }
 #endif
