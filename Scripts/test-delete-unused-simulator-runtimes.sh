@@ -22,17 +22,22 @@ mkdir -p "$TMP/bin"
 # delete <id>` removes the line, unless the id is listed in $STUB_DIR/busy
 # (refused once, then removed from busy) or $STUB_DIR/stuck (always refused).
 # An id in $STUB_DIR/reappear comes back once after its delete, as the
-# daemon's next scan re-registers a duplicate.
+# daemon's next scan re-registers a duplicate. An id in $STUB_DIR/hang never
+# returns (a hung simctl): the stub writes its pid to $STUB_DIR/hang-pid and
+# becomes a long sleep, so a test can see whether it was stopped.
+# STUB_LIST_HANG makes the list hang the same way.
 cat > "$TMP/bin/xcrun" <<'STUB'
 #!/bin/bash
 S="$STUB_DIR"
 if [ "$*" = "simctl runtime list -j" ]; then
     [ -z "${STUB_LIST_FAIL:-}" ] || { echo "simctl: CoreSimulator is not available" >&2; exit 1; }
+    if [ -n "${STUB_LIST_HANG:-}" ]; then echo $$ > "$S/hang-pid"; exec sleep 60; fi
     awk 'BEGIN { printf "{" } { printf "%s\"%s\": {\"runtimeIdentifier\": \"%s\", \"build\": \"%s\", \"state\": \"%s\"}", (NR > 1 ? ", " : ""), $1, $2, $3, $4 } END { print "}" }' "$S/state"
     exit 0
 fi
 if [ "${1:-} ${2:-} ${3:-}" = "simctl runtime delete" ] && [ $# -eq 4 ]; then
     id="$4"; echo "$id" >> "$S/deleted"
+    if grep -qx "$id" "$S/hang" 2>/dev/null; then echo $$ > "$S/hang-pid"; exec sleep 60; fi
     if grep -qx "$id" "$S/stuck" 2>/dev/null; then echo "Attempting to delete image: $id (Please retry in 179s, if the image is not removed)"; exit 24; fi
     if grep -qx "$id" "$S/busy" 2>/dev/null; then
         grep -vx "$id" "$S/busy" > "$S/busy.new" || true; mv "$S/busy.new" "$S/busy"
@@ -54,13 +59,22 @@ cat > "$TMP/bin/sudo" <<'STUB'
 echo "$*" >> "$STUB_DIR/sudo-calls"
 exec "$@"
 STUB
-chmod +x "$TMP/bin/xcrun" "$TMP/bin/sudo"
+# pkill only records what it was asked: the real one would look at this
+# machine's processes.
+cat > "$TMP/bin/pkill" <<'STUB'
+#!/bin/bash
+echo "$*" >> "$STUB_DIR/pkill-calls"
+exit 1
+STUB
+chmod +x "$TMP/bin/xcrun" "$TMP/bin/sudo" "$TMP/bin/pkill"
 
 # The runner's list in probe run 48121134549, trimmed to its shapes: the two
 # kept iOS runtimes, the iPhone19-4 iOS 27.2 build whose identifier starts
 # like a kept one, and the tvOS duplicate pair.
 reset() {
-    rm -f "$TMP"/state "$TMP"/busy "$TMP"/stuck "$TMP"/reappear "$TMP"/deleted "$TMP"/sudo-calls
+    rm -f "$TMP"/state "$TMP"/busy "$TMP"/stuck "$TMP"/reappear "$TMP"/deleted "$TMP"/sudo-calls \
+        "$TMP"/hang "$TMP"/hang-pid "$TMP"/pkill-calls
+    rm -rf "$TMP/bg"
     cat > "$TMP/state" <<STATE
 19A53068 $IOS0 24A434 Ready
 A4188E85 $IOS1 24A94425 Ready
@@ -73,6 +87,8 @@ STATE
 run() { # [args...]; output in $TMP/out, status in $status
     status=0
     env PATH="$TMP/bin:/usr/bin:/bin" STUB_DIR="$TMP" STUB_LIST_FAIL="${STUB_LIST_FAIL:-}" \
+        STUB_LIST_HANG="${STUB_LIST_HANG:-}" RUNTIME_DELETE_CALL_LIMIT="${CALL_LIMIT:-60}" \
+        RUNTIME_DELETE_POLL=1 RUNTIME_DELETE_GRACE=2 \
         RUNTIME_DELETE_DELAY=0 RUNTIME_DELETE_DEADLINE="${DEADLINE:-60}" \
         "$SCRIPT" "$@" > "$TMP/out" 2>&1 || status=$?
 }
@@ -148,5 +164,80 @@ run
 [ "$status" -eq 2 ] || fail "7: exit $status"
 [ ! -e "$TMP/deleted" ] || fail "7: something was deleted"
 pass "7: no arguments deletes nothing"
+
+# gone <pid>: true once the process has ended (within two seconds).
+gone() { local i; for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$1" 2>/dev/null || return 0; sleep 0.2; done; return 1; }
+
+# 8. A delete that never returns (a hung simctl or simdiskimaged) is stopped
+#    at the call limit, and the script goes on to the others and ends, instead
+#    of deleting on into the tests. The hung call is really gone afterwards.
+reset
+echo 4D9D7F5E > "$TMP/hang"
+t0=$(date +%s)
+CALL_LIMIT=1 DEADLINE=0 run "$IOS0" "$IOS1"
+took=$(( $(date +%s) - t0 ))
+[ "$status" -eq 0 ] || { cat "$TMP/out"; fail "8: exit $status"; }
+[ "$took" -lt 10 ] || fail "8: took ${took} s; the hung call was not stopped at its limit"
+grep -q '(stopped after 1 s: sudo xcrun simctl runtime delete 4D9D7F5E)' "$TMP/out" || { cat "$TMP/out"; fail "8: the stop was not reported"; }
+grep -q '^::warning::1 unused' "$TMP/out" || fail "8: the hung runtime was not named at the end"
+! grep -q '^20E62361 \|^43D8391E ' "$TMP/state" || fail "8: the others were not deleted"
+gone "$(cat "$TMP/hang-pid")" || fail "8: the hung simctl is still running"
+pass "8: a hung delete is stopped at its limit and the rest still run"
+
+# 9. A list that never returns fails closed at its limit: no verdict, and
+#    nothing deleted.
+reset
+t0=$(date +%s)
+CALL_LIMIT=1 STUB_LIST_HANG=1 run "$IOS0" "$IOS1"
+took=$(( $(date +%s) - t0 ))
+[ "$status" -eq 1 ] || fail "9: exit $status"
+[ "$took" -lt 10 ] || fail "9: took ${took} s"
+[ ! -e "$TMP/deleted" ] || fail "9: something was deleted"
+gone "$(cat "$TMP/hang-pid")" || fail "9: the hung list is still running"
+pass "9: a hung list fails closed at its limit"
+
+# 10. --start then --finish, the way the workflows call it: the deleter runs
+#     in the background, --finish waits for it, prints its log, and says
+#     nothing more when it ended with 0.
+reset
+run --start "$TMP/bg" "$IOS0" "$IOS1"
+[ "$status" -eq 0 ] || { cat "$TMP/out"; fail "10: --start exit $status"; }
+[ -s "$TMP/bg/pid" ] || fail "10: no pid kept"
+run --finish "$TMP/bg" 30
+[ "$status" -eq 0 ] || fail "10: --finish exit $status"
+grep -q '^only the kept runtimes are left' "$TMP/out" || { cat "$TMP/out"; fail "10: the log was not printed"; }
+! grep -q '::warning::' "$TMP/out" || fail "10: a warning for a clean run"
+[ "$(cat "$TMP/bg/status")" = 0 ] || fail "10: status not 0"
+pass "10: --start and --finish hand over a finished run"
+
+# 11. The hazard the review named: --finish runs out of time while the
+#     deleter is stuck in a delete. It must stop the deleter and the simctl
+#     call it was waiting on, and ask sudo to stop any delete left, so
+#     nothing goes on deleting while the simulator boots; and the job goes on
+#     (exit 0, a warning).
+reset
+echo 4D9D7F5E > "$TMP/hang"
+run --start "$TMP/bg" "$IOS0" "$IOS1"
+deleter="$(cat "$TMP/bg/pid")"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$TMP/hang-pid" ] && break; sleep 0.2; done
+[ -s "$TMP/hang-pid" ] || fail "11: the deleter never reached the hanging delete"
+t0=$(date +%s)
+run --finish "$TMP/bg" 1
+took=$(( $(date +%s) - t0 ))
+[ "$status" -eq 0 ] || fail "11: --finish exit $status"
+[ "$took" -lt 10 ] || fail "11: --finish took ${took} s"
+grep -q '^::warning::deleting the unused simulator runtimes was still running after 1 s; stopping it' "$TMP/out" || { cat "$TMP/out"; fail "11: no warning that it was stopped"; }
+gone "$deleter" || fail "11: the deleter is still running"
+gone "$(cat "$TMP/hang-pid")" || fail "11: the simctl delete it was waiting on is still running"
+grep -qx -- "-f simctl runtime delete" "$TMP/pkill-calls" || fail "11: no sweep for a delete left under sudo"
+grep -q "stopped by a signal" "$TMP/out" || { cat "$TMP/out"; cat "$TMP/bg/status"; fail "11: the deleter log was not printed"; }
+pass "11: --finish stops a deleter that outlives its wait"
+
+# 12. Usage errors for the two modes.
+run --start "$TMP/bg"
+[ "$status" -eq 2 ] || fail "12: --start without a runtime gave exit $status"
+run --finish "$TMP/bg"
+[ "$status" -eq 2 ] || fail "12: --finish without seconds gave exit $status"
+pass "12: --start and --finish check their arguments"
 
 echo "All delete-unused-simulator-runtimes tests passed."

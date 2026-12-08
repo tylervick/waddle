@@ -412,13 +412,9 @@ jobs:
       # SIMULATOR_OS_DUO.
       - name: Start deleting the unused simulator runtimes
         run: |
-          dir="$RUNNER_TEMP/runtime-delete"; mkdir -p "$dir"
-          keep_ios="com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS//./-}"
-          keep_duo="com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS_DUO//./-}"
-          ( status=0
-            Scripts/delete-unused-simulator-runtimes.sh "$keep_ios" "$keep_duo" || status=$?
-            echo "$status" > "$dir/status" ) > "$dir/log" 2>&1 < /dev/null &
-          echo "started in the background; log at $dir/log"
+          Scripts/delete-unused-simulator-runtimes.sh --start "$RUNNER_TEMP/runtime-delete" \
+            "com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS//./-}" \
+            "com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS_DUO//./-}"
 
       # Scripts/check-bundled-notices.sh judges what ships against the
       # manifest, so a change to the manifest, the notices or the check is a
@@ -548,14 +544,12 @@ jobs:
       # not delete is a warning, and the report after the tests names any
       # unmount that still happened.
       - name: Finish deleting the unused simulator runtimes
-        timeout-minutes: 10
+        # --finish waits up to 9 minutes, then stops the deleter (and any
+        # simctl delete it left under sudo) so nothing deletes while the
+        # simulator is up. The step limit is only a backstop above that.
+        timeout-minutes: 12
         continue-on-error: true
-        run: |
-          dir="$RUNNER_TEMP/runtime-delete"
-          until [ -f "$dir/status" ]; do sleep 5; done
-          cat "$dir/log"
-          status="$(cat "$dir/status")"
-          [ "$status" = 0 ] || echo "::warning::deleting the unused simulator runtimes exited $status (issue 641); the tests run with them installed"
+        run: Scripts/delete-unused-simulator-runtimes.sh --finish "$RUNNER_TEMP/runtime-delete" 540
 
       # CI run 31427755601 failed with an empty simulator enumeration on an
       # otherwise-clean commit and runner image; a bare re-run passed. This

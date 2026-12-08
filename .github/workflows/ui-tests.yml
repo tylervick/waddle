@@ -340,11 +340,8 @@ jobs:
       # up. "Finish deleting the unused simulator runtimes" waits for it.
       - name: Start deleting the unused simulator runtimes
         run: |
-          dir="$RUNNER_TEMP/runtime-delete"; mkdir -p "$dir"
-          ( status=0
-            Scripts/delete-unused-simulator-runtimes.sh "com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS//./-}" || status=$?
-            echo "$status" > "$dir/status" ) > "$dir/log" 2>&1 < /dev/null &
-          echo "started in the background; log at $dir/log"
+          Scripts/delete-unused-simulator-runtimes.sh --start "$RUNNER_TEMP/runtime-delete" \
+            "com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS//./-}"
 
       # A smoke or filtered job builds here, as before.
       - uses: ./.github/actions/setup-waddle-build
@@ -407,14 +404,12 @@ jobs:
       # Waits for "Start deleting the unused simulator runtimes" (issue 641).
       # It never fails the job: a runtime it could not delete is a warning.
       - name: Finish deleting the unused simulator runtimes
-        timeout-minutes: 10
+        # --finish waits up to 9 minutes, then stops the deleter (and any
+        # simctl delete it left under sudo) so nothing deletes while the
+        # simulator is up. The step limit is only a backstop above that.
+        timeout-minutes: 12
         continue-on-error: true
-        run: |
-          dir="$RUNNER_TEMP/runtime-delete"
-          until [ -f "$dir/status" ]; do sleep 5; done
-          cat "$dir/log"
-          status="$(cat "$dir/status")"
-          [ "$status" = 0 ] || echo "::warning::deleting the unused simulator runtimes exited $status (issue 641); the tests run with them installed"
+        run: Scripts/delete-unused-simulator-runtimes.sh --finish "$RUNNER_TEMP/runtime-delete" 540
 
       # Same rationale as ci.yml's identical step: confirm the destination
       # actually exists before spending the run on it, using the same

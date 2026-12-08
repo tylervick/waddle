@@ -71,6 +71,12 @@ left, within a deadline (7 minutes). It refuses to delete anything if a
 kept runtime is missing, because a wrong pin would otherwise delete the
 runtime the tests need.
 
+A deleter that outlives its wait would be the hazard it exists to remove:
+deleting, and so unmounting, while the tests run. So each `simctl` call has
+its own time limit. The jobs also start it with `--start`, which keeps its
+PID, and wait with `--finish`. When the wait runs out, `--finish` stops the
+deleter, the call it is in, and any `simctl runtime delete` left under sudo.
+
 Not measured: unmounting the `Volumes/` mounts by hand. That probe arm never
 got a runner, and the control runs show the daemon mounting the fallback
 again on a later pass, so on its own it would not last. Not tried: stopping
