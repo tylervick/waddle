@@ -75,6 +75,31 @@ struct SoundFontStore: Sendable {
             .sorted()
     }
 
+    /// One SoundFont in the folder, for the Files screen (#610).
+    struct Entry: Equatable, Identifiable {
+        let filename: String
+        let size: Int64
+        var id: String { filename }
+    }
+
+    /// Every SoundFont in the folder with its size, sorted by name.
+    func entries() -> [Entry] {
+        filenames().map { name in
+            let path = directory.appendingPathComponent(name).path
+            let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?
+                .int64Value ?? 0
+            return Entry(filename: name, size: size)
+        }
+    }
+
+    /// Removes one SoundFont from the folder. A name is only ever a file in
+    /// it: path components are dropped.
+    func delete(filename: String) throws {
+        let name = (filename as NSString).lastPathComponent
+        guard !name.isEmpty, name != ".", name != ".." else { return }
+        try FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+    }
+
     enum Stored: Equatable {
         /// Copied in under this name.
         case imported(String)
