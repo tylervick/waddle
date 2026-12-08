@@ -82,7 +82,40 @@ struct DownloadedFile: Sendable {
 /// A download that fails for any reason, or is cancelled, leaves nothing
 /// behind: the partial file and its directory are removed before the error
 /// is thrown.
+#if DEBUG
+/// Test-only (#505's review): a network that is not there. Every request
+/// fails at once with the error a device with no connection gets, so a UI
+/// test, or a person with a simulator, sees what an offline player sees
+/// without touching the host's network. Installed by
+/// `LinkDownloader.forThisLaunch()` under `WADDLE_TEST_NETWORK=offline`;
+/// compiled out of Release.
+final class OfflineURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+    }
+    override func stopLoading() {}
+}
+#endif
+
 struct LinkDownloader: Sendable {
+    /// The downloader the app uses: the plain one, except under the DEBUG
+    /// `WADDLE_TEST_NETWORK=offline` seam (`OfflineURLProtocol`).
+    static func forThisLaunch() -> LinkDownloader {
+        var downloader = LinkDownloader()
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["WADDLE_TEST_NETWORK"] == "offline" {
+            downloader.makeConfiguration = {
+                let configuration = URLSessionConfiguration.ephemeral
+                configuration.protocolClasses = [OfflineURLProtocol.self]
+                return configuration
+            }
+        }
+        #endif
+        return downloader
+    }
+
     /// The same cap as a zip entry, so a download is never refused for a
     /// size an unzipped file would be allowed.
     static let maxBytes: Int64 = ZipExtractor.maxEntryBytes

@@ -10,7 +10,10 @@
 #     The licence families a cover provides, comma-separated, from: gpl lgpl
 #     mit bsd zlib apache libpng notice pd cc0 cc-by cc-by-sa stackoverflow
 #     (a link to a Stack Overflow or Stack Exchange post: its row says
-#     whether code was taken from it). Every
+#     whether code was taken from it; none:stackoverflow is for a link that
+#     is only a reference, or for code its author also released under a
+#     licence that needs no notice, which the row's covers and note then
+#     name). Every
 #     section: and file: cover a path row uses must be declared here.
 #
 #   path    <path>            <covers>    <note>
@@ -276,7 +279,7 @@ path	Vendor/out/iphoneos/include/fluidsynth/	file:FLUIDSYNTH-LGPL
 # gcem: header-only constexpr maths FluidSynth builds its tables with.
 path	Vendor/src/fluidsynth/gcem/	file:GCEM-APACHE2,file:GCEM-NOTICE
 path	Vendor/src/fluidsynth/src/rvoice/fluid_rev_freeverb.cpp	file:FLUIDSYNTH-LGPL,none:pd	Jezar's Freeverb: "This code is public domain"; Peter Hanappe's C translation is FluidSynth's LGPL
-path	Vendor/src/fluidsynth/src/sfloader/fluid_dls.cpp	file:FLUIDSYNTH-LGPL,none:cc0,none:stackoverflow,none:pd	FluidSynth's LGPL; string_format is from Stack Overflow answer 26221725, which its comment records as CC0 1.0; the DLS-2.2 GUIDs come from Microsoft's dls2.h, "Released for public use"
+path	Vendor/src/fluidsynth/src/sfloader/fluid_dls.cpp	file:FLUIDSYNTH-LGPL,none:cc0,none:stackoverflow	FluidSynth's LGPL; string_format is taken from Stack Overflow answer 26221725, whose author released it under CC0 1.0 (the file's comment records this), so it owes no notice; the DLS-2.2 GUID values are copied from the header in Microsoft's DLS Level 2 specification, which Microsoft marked "Released for public use"
 
 holder	Vendor/src/fluidsynth/	Peter Hanappe
 holder	Vendor/src/fluidsynth/	Tom Moebert

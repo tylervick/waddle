@@ -66,7 +66,7 @@ targets:
         # the *build* number on its own; this one is a deliberate edit, and it
         # has to land BEFORE the build that carries the new version is cut.
         # See docs/learnings/marketing-version-must-lead-the-store.md.
-        MARKETING_VERSION: "1.6"
+        MARKETING_VERSION: "1.7"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # The one accent of spec §5's visual system, named once in the
         # asset catalog (App/Assets.xcassets/AccentColor.colorset). Setting it
@@ -203,22 +203,23 @@ targets:
       # Basename must match ASSETCATALOG_COMPILER_APPICON_NAME (AppIcon) above.
       # Regenerate the artwork with `mise run icons`.
       - path: AppIcon.icon
-      # NOTE: deliberately Resources/GameData, not Resources. A folder
-      # reference whose bundle-root name is literally "Resources" makes
-      # Xcode emit macOS-style Contents/Resources codesign rules
-      # (`^Resources/` in _CodeSignature/CodeResources) even for an iOS
-      # target. That makes codesign classify the bundle as "bundle"
-      # instead of "app bundle" and CoreSimulator's installer then fails
-      # with "Missing bundle ID" on `simctl install`, despite a perfectly
-      # valid Info.plist. Pointing the folder reference at the GameData
-      # subdirectory keeps the on-disk App/Resources/GameData/ layout
-      # (Task 6/7) but lands the wads at the bundle root as GameData/*.
-      - path: Resources/GameData
-        type: folder
-        buildPhase: resources
-      # License texts surfaced by AboutView (GPL compliance). Same
-      # folder-reference pattern as GameData (must NOT be named
-      # "Resources"); lands in the bundle as Licenses/*.
+      # No game data (issue #505): the app bundle carries no WAD. Freedoom
+      # used to ship here as a Resources/GameData folder reference; it is now
+      # downloaded by the shelf's Get Freedoom tile. App/Resources/GameData/
+      # is still where Scripts/fetch-freedoom.sh stages the files, for the
+      # UI-test runner below and for scripts, and must not be referenced from
+      # this target: BundleInfoTests.testTheAppBundleCarriesNoGameData is the
+      # check.
+      # License texts surfaced by AboutView (GPL compliance). A folder
+      # reference to the Licenses subdirectory, deliberately not to
+      # Resources itself: a folder reference whose bundle-root name is
+      # literally "Resources" makes Xcode emit macOS-style
+      # Contents/Resources codesign rules (`^Resources/` in
+      # _CodeSignature/CodeResources) even for an iOS target. That makes
+      # codesign classify the bundle as "bundle" instead of "app bundle"
+      # and CoreSimulator's installer then fails with "Missing bundle ID"
+      # on `simctl install`, despite a perfectly valid Info.plist. Lands
+      # in the bundle as Licenses/*.
       - path: Resources/Licenses
         type: folder
         buildPhase: resources
@@ -266,8 +267,9 @@ targets:
       # The runner's own copies of the Freedoom IWADs (issue #504). A UI test
       # that plays Freedoom calls `provideFreedoom()`, which hands this
       # bundle's directory to the app as WADDLE_TEST_FREEDOOM_DIR; the app
-      # imports them from there instead of reading its own GameData/, so the
-      # UI suite keeps working once the app stops bundling Freedoom (#505).
+      # imports them from there, since its own bundle carries none (#505).
+      # This is the only target that may reference them: the unit-test
+      # bundle is embedded in Waddle.app, so a WAD there would be in the app.
       # Loose file references: they land at the .xctest bundle's root.
       - path: Resources/GameData/freedoom1.wad
         type: file

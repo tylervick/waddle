@@ -160,21 +160,22 @@ enum Shelf {
     }
 
     /// Whether the shelf offers Freedoom with its Get Freedoom tile (#552):
-    /// when the library has neither Freedoom 0.13.0 WAD as a file that is
-    /// there, bundled or stored, **or** has a Freedoom row whose file is
-    /// missing (#562).
+    /// when either Freedoom 0.13.0 WAD is not here as a file that is there,
+    /// **or** a Freedoom row's file is missing (#562).
     ///
     /// It asks the files, not the shelf. A Freedoom the player hid is
-    /// still there, so nothing is offered (Hidden Games brings it back). One
-    /// of the two deleted in Files was deliberate, and its row went with it,
-    /// so nothing is offered either. Both gone (deleted, or rows released
-    /// from a bundle that no longer ships them, #503) offers it again. So
-    /// does one row left without its file: half an install copied out of the
-    /// bundle before #505 removed it, or a copy deleted in the Files app.
-    /// Its tile cannot play, and the download is the in-app way back; once
-    /// the bundle no longer carries the file, the row can also be deleted, as
-    /// any import can. The download restores missing rows under their own
-    /// ids, saves and all, and the one present is reported as already there.
+    /// still there, so nothing is offered (Hidden Games brings it back).
+    /// Neither file here offers it: a new install, both deleted, or rows
+    /// released from a bundle that no longer ships them (#503). So does one
+    /// of the two deleted in Files (#505): since the bundle went, Freedoom is
+    /// deletable like any file, a swipe there takes the row with it, and the
+    /// tile is the way back the owner decided it has. A player who wants
+    /// only one phase hides the tile, as below. And so does a row left
+    /// without its file: half an install copied out of the bundle before
+    /// #505 removed it, or a copy deleted in the Files app. Its tile cannot
+    /// play, and the download is the in-app way back. The download restores
+    /// missing rows under their own ids, saves and all, adds a deleted phase
+    /// as a new game, and reports the one present as already there.
     ///
     /// `tileHidden` is the player's Hide from Shelf on the tile itself: then
     /// nothing is offered, whatever the files, until they restore the tile
@@ -184,11 +185,24 @@ enum Shelf {
         !tileHidden && freedoomIsMissing(files: files, isPresent: isPresent)
     }
 
-    /// Whether neither Freedoom 0.13.0 WAD is there as a file, or a
+    /// Whether either Freedoom 0.13.0 WAD is not there as a file, or a
     /// Freedoom row has lost its file: what the tile would offer to fix,
     /// hidden or not.
     static func freedoomIsMissing(files: [WADFile], isPresent: (WADFile) -> Bool) -> Bool {
         let freedoom = files.filter { FreedoomRelease.wadSHA1s.contains($0.sha1.lowercased()) }
-        return !freedoom.contains(where: isPresent) || freedoom.contains { !isPresent($0) }
+        let here = Set(freedoom.filter(isPresent).map { $0.sha1.lowercased() })
+        return !FreedoomRelease.wadSHA1s.isSubset(of: here) || freedoom.contains { !isPresent($0) }
+    }
+
+    /// The welcome card's one line (spec §4, amended for #505), by what is
+    /// under it. It points at the Get Freedoom tile while that is offered,
+    /// at the Freedoom games once they are on the shelf, and at neither when
+    /// the shelf has nothing to point at (the tile hidden, or the games).
+    /// No line is longer than the first, which is the one the card's layout
+    /// was sized around (`ShelfHeroLayout.welcomeCardShowsDescription`).
+    static func welcomeDescription(offersFreedoom: Bool, shelfHasGames: Bool) -> String {
+        if offersFreedoom { return "Bring your own WADs, or get Freedoom below. It's free." }
+        if shelfHasGames { return "Bring your own WADs, or start with the Freedoom games below." }
+        return "Bring your own WADs to start playing."
     }
 }

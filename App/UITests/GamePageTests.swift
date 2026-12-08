@@ -201,4 +201,74 @@ final class GamePageTests: XCTestCase {
             XCTAssertFalse(label.unicodeScalars.contains("\u{200B}"), "a text on the page reads an invisible character: '\(label)'")
         }
     }
+
+    /// The page's height, and the hero art sized from it, stay the same
+    /// while the navigation bar minimizes over a page scrolled under it
+    /// (issue #624). On a closed iPhone Duo the bar minimizes by itself, and
+    /// the safe area followed it: the page's height grew with every frame of
+    /// a scroll, and the art, capped by that height, grew with it.
+    ///
+    /// CI has no Duo for UI tests, so `WADDLE_TEST_MINIMIZE_BAR` makes the
+    /// bar minimize on this phone too: the real bar, under real drags. With
+    /// the fix taken out the page's height went 724, 724.33, 725 … 778 pt
+    /// on an iPhone 18 Pro (iOS 27.0), and 562 to 620 pt on a closed Duo
+    /// (iOS 27.1). The art is not capped by the height on the iPhone 18 Pro
+    /// at this text size, so the height itself is what is asserted; it is
+    /// read from the seam's probe on the art. A size at which the art is
+    /// capped could not be used: at the accessibility sizes that cap it,
+    /// these drags either did not scroll the page or did not minimize the bar.
+    ///
+    /// Where its premise does not hold it skips, and says so: before iOS 27
+    /// nothing minimizes the bar, and where the page opens as the column
+    /// beside the shelf (an iPad, an open Duo, a large phone held sideways)
+    /// it is not pushed under the stack's bar, and in an iPad's portrait
+    /// column it fits and does not scroll. `GamePageScrollTests` checks the
+    /// page's setting on every device the unit tests run on.
+    @MainActor
+    func testTheArtKeepsItsSizeWhileTheBarMinimizes() throws {
+        guard #available(iOS 27.0, *) else {
+            throw XCTSkip("no navigation bar minimizes before iOS 27, so the seam cannot make one")
+        }
+        let app = XCUIApplication()
+        app.provideFreedoom()
+        app.launchEnvironment["WADDLE_TEST_MINIMIZE_BAR"] = "1"
+        app.launch()
+        openGamePage(app, tile: "playFreedoom1")
+        if app.buttons["panelDoneButton"].waitForExistence(timeout: 2) {
+            throw XCTSkip("the page opened as the column beside the shelf, not pushed under a bar it scrolls beneath")
+        }
+
+        let page = app.collectionViews["gamePage"]
+        let art = app.descendants(matching: .any).matching(identifier: "heroArtProbe").firstMatch
+        let title = app.buttons["gameNameButton"]
+        // The bar's own title. Minimized, the bar drops it: on an iPhone with
+        // the back button, on a closed Duo while the back button stays in the
+        // status column.
+        let barTitle = app.navigationBars.staticTexts["Freedoom Phase 1"]
+        XCTAssertTrue(art.waitForExistence(timeout: 5), "the art's probe is missing")
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "the page's title is missing")
+        XCTAssertTrue(barTitle.waitForExistence(timeout: 5), "the bar shows no title at rest")
+        sleep(1)
+        let rest = art.frame
+        let restHeight = try XCTUnwrap(art.value as? String, "the probe carries no height")
+        let restGap = title.frame.minY - rest.maxY
+
+        var barMinimized = false
+        for step in 1...10 {
+            let start = page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            start.press(forDuration: 0.02, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -25)),
+                        withVelocity: 25, thenHoldForDuration: 0.5)
+            if !barTitle.exists || !barTitle.isHittable { barMinimized = true }
+            let now = art.frame
+            XCTAssertEqual(art.value as? String, restHeight,
+                           "drag \(step): the page's height moved with the bar, so the art's cap did")
+            XCTAssertEqual(now.height, rest.height, accuracy: 0.5,
+                           "drag \(step): the art is \(now.height) pt tall, \(rest.height) at rest")
+            XCTAssertEqual(now.width, rest.width, accuracy: 0.5, "drag \(step): the art's width changed")
+            XCTAssertEqual(title.frame.minY - now.maxY, restGap, accuracy: 0.5,
+                           "drag \(step): the title moved against the art")
+        }
+        XCTAssertLessThan(art.frame.minY, rest.minY - 40, "the page never scrolled, so nothing here was tested")
+        XCTAssertTrue(barMinimized, "the bar never minimized, so nothing here was tested")
+    }
 }

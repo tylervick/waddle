@@ -12,6 +12,10 @@ import UIKit
 /// and modded games in one grid with no kind labels (spec §2), so identity
 /// comes from the art and the recognized title alone.
 struct PlayableTileView: View {
+    /// What a game waiting on the Get Freedoom download wears: that it needs
+    /// one, and its size, before any tap (the same size the Get tile shows).
+    static var needsDownloadBadge: String { "Needs download · \(FreedoomRelease.sizeText)" }
+
     let game: Game
     var subtitle: String?
     let library: LibraryService
@@ -19,10 +23,20 @@ struct PlayableTileView: View {
     /// for a one-column tile, where the shelf passes a wider one
     /// (`PlayableTileLayout.tileAspectRatio(width:viewportHeight:contentPadding:)`).
     var aspectRatio: CGFloat = Theme.tileAspectRatio
+    /// Whether the game is waiting on the Get Freedoom download
+    /// (`LibraryService.needsFreedoomDownload`), as the caller last found it.
+    /// An input, with `filesRevision`, and not asked of the library in this
+    /// body: the answer is on disk, where SwiftUI sees no change, so a tile
+    /// that asked for itself kept "Needs download" after the download had
+    /// landed (#505's second review).
+    var needsDownload = false
+    /// `LibraryService.filesRevision` as the caller last read it; the art
+    /// is loaded again when it moves (`TitleArtView`).
+    var filesRevision = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        TitleArtView(game: game, library: library, aspectRatio: aspectRatio)
+        TitleArtView(game: game, library: library, aspectRatio: aspectRatio, filesRevision: filesRevision)
             .overlay(alignment: .bottom) { scrim }
             .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
             // The hairline that makes the tile an object (spec §5, amended
@@ -41,6 +55,13 @@ struct PlayableTileView: View {
                     StatusBadge("Needs a base game", tone: .warning)
                         .padding(Theme.Spacing.sm)
                         .accessibilityIdentifier("unpairedBadge")
+                } else if needsDownload {
+                    // Its Freedoom file is not on this device (#505): the
+                    // tile must not look playable, and a tap offers the Get
+                    // Freedoom download rather than starting a session.
+                    StatusBadge(Self.needsDownloadBadge, tone: .warning)
+                        .padding(Theme.Spacing.sm)
+                        .accessibilityIdentifier("needsDownloadBadge")
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
