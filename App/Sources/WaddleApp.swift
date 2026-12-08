@@ -42,8 +42,8 @@ struct WaddleApp: App {
             // and WADDLE_TOUCH_SCHEME): wipes persisted state so UITests that
             // create data (games, saves) start from a clean slate instead
             // of accumulating across runs/devices. Never set in production.
-            // Must run before seedBundledContentIfNeeded() below so the
-            // bundled base games get re-registered against the fresh store.
+            // Must run before the Freedoom seam below, which fills the fresh
+            // store.
             #if DEBUG
             if ProcessInfo.processInfo.environment["WADDLE_RESET_STORE"] != nil {
                 try? context.delete(model: WADFile.self)
@@ -97,23 +97,8 @@ struct WaddleApp: App {
             #endif
 
             let library = LibraryService(context: context, store: store)
-            // Test-only seam (issue #552): WADDLE_TEST_NO_BUNDLED_FREEDOOM=1
-            // points the seeder at an empty folder, so this launch is a build
-            // that no longer bundles Freedoom (#505): with
-            // WADDLE_RESET_STORE a new install, whose shelf offers the Get
-            // Freedoom tile; without it, an existing install whose bundled
-            // rows are released (#503) for good. The same injection
-            // `LibraryServiceTests` uses. Same WADDLE_* family as the reset
-            // above; never set in production.
-            #if DEBUG
-            if ProcessInfo.processInfo.environment["WADDLE_TEST_NO_BUNDLED_FREEDOOM"] == "1" {
-                let empty = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("NoBundledFreedoom", isDirectory: true)
-                try? FileManager.default.removeItem(at: empty)
-                try? FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-                library.bundledContentDirectory = empty
-            }
-            #endif
+            // After the reset above, which removes the folder it watches.
+            library.startWatchingStore()
             let importer = ImportService(library: library, store: store)
             // Before the migration and the seeder, which fill the library on
             // every launch: asked after them, a new install would look like
@@ -132,8 +117,13 @@ struct WaddleApp: App {
             // above: WADDLE_TEST_FREEDOOM_DIR is a directory holding
             // freedoom1.wad and freedoom2.wad (the UI-test runner's own
             // copies), installed as imported files with their base games *in
-            // place of* the bundled seeder, so a UI test plays Freedoom without
-            // the app bundle carrying it. After the reset, so its wipe of
+            // place of* the seeder, so a UI test plays Freedoom, which the app
+            // bundle no longer carries (#505), without downloading it: a
+            // launch with the seam is a player who tapped Get Freedoom. A
+            // launch without it runs the seeder, which registers nothing and
+            // only releases rows an older build left bundled (#503): with
+            // WADDLE_RESET_STORE that is a new install, whose shelf offers
+            // the Get Freedoom tile. After the reset, so its wipe of
             // Documents/WADs cannot undo it; before adoption, like the seeder,
             // so the bases exist to pair with. Never set in production, and
             // compiled out of Release.
@@ -143,6 +133,26 @@ struct WaddleApp: App {
                     try library.installFreedoomForTest(from: URL(fileURLWithPath: testFreedoom))
                 } catch {
                     fatalError("WADDLE_TEST_FREEDOOM_DIR=\(testFreedoom): \(error)")
+                }
+                // Test-only seam (#505's review), with the one above: the
+                // Freedoom just installed loses its files and keeps its
+                // rows, games and saves, which is what a player who updated
+                // straight from a build that bundled Freedoom has. For one
+                // launch; a later launch with the seam above restores them.
+                if ProcessInfo.processInfo.environment["WADDLE_TEST_FREEDOOM_FILES_MISSING"] == "1" {
+                    try? library.removeFreedoomFilesForTest()
+                    // ...and gets them back this many seconds later, while
+                    // the shelf is up, as a download that lands does.
+                    if let seconds = ProcessInfo.processInfo
+                        .environment["WADDLE_TEST_FREEDOOM_FILES_RETURN_AFTER"].flatMap(TimeInterval.init) {
+                        library.returnFreedoomFilesForTest(from: URL(fileURLWithPath: testFreedoom),
+                                                           after: seconds)
+                    }
+                }
+                // Test-only seam: a game that loads a file the library does
+                // not have, to reach the "a file is missing" alert.
+                if ProcessInfo.processInfo.environment["WADDLE_TEST_BROKEN_GAME"] == "1" {
+                    try? library.addBrokenGameForTest()
                 }
             } else {
                 try library.seedBundledContentIfNeeded()
@@ -237,11 +247,18 @@ struct WaddleApp: App {
             // scene — same environment, one window either way.
             if let container, let library, let importer {
                 ContentView(library: library, importer: importer)
-                    .task { await runLaunchPass() }
-                    // Issue #562: copies the bundled Freedoom into the
-                    // library, off the main thread, so a later build without
-                    // it (#505) leaves the player's games and saves as they
-                    // are. A second window's call returns at once.
+                    .task {
+                        await runLaunchPass()
+                        #if DEBUG || WADDLE_PROFILE_HARNESS
+                        ProfileHarness.adoptionFinished = true
+                        NotificationCenter.default.post(name: ProfileHarness.adoptionDidFinish, object: nil)
+                        #endif
+                    }
+                    // Issue #562 copied the bundled Freedoom into the
+                    // library here. No build bundles it since #505, so this
+                    // now only removes a partial file left by a copy that
+                    // was killed on the last launch of a build that did. A
+                    // second window's call returns at once.
                     .task { await library.copyBundledFreedoomIntoLibrary() }
                     .onChange(of: scenePhase) { oldPhase, newPhase in
                         BreadcrumbLog.shared.record(
@@ -259,6 +276,9 @@ struct WaddleApp: App {
                             ImportNotices.shared.withdrawHeld()
                         }
                         guard oldPhase == .background, newPhase == .active else { return }
+                        // And files removed or put back in the store there,
+                        // which no event reported while the app was suspended.
+                        library.storeMayHaveChangedOnDisk()
                         Task { await runAdoption() }
                     }
                     // The same when a game starts over the shelf, and ends.

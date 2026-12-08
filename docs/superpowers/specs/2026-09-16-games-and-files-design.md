@@ -190,16 +190,30 @@ A new map set pairs with an installed IWAD of its family
 imported IWAD over bundled Freedoom, and among several imported ones the
 most recently played. No match → unpaired.
 
+An unpaired map set is paired when a base of its family arrives (issue #505,
+2026-11-29). With no game bundled, a new player can import a megawad before
+there is any base; it lands "Needs a base game" and takes the base import
+would choose for it once one is there, by Get Freedoom or by import. This is
+a first pairing, made late: it asks the shareware test below exactly as
+import does, so it never pairs with the shareware episode, and the choice
+is recorded as the app's, so the switch below applies to it afterwards like
+any other. Nothing else about a game with no base needs care: it cannot
+have been started, so it has no saves and is not being played, and the
+page's picker cannot clear a base, so "no base" is never the player's choice.
+
 The shareware episode is never the match (issue #581): the engine ends a
 session that loads another file with it, so a map set beside it pairs with
-Freedoom Phase 1, and with no other Doom base is unpaired. It is told as the
+Freedoom Phase 1, and with no other Doom base is unpaired (which, since
+Freedoom is no longer bundled, is where it stays until Freedoom or a
+registered Doom arrives). It is told as the
 engine tells it, in the engine's order: by the stored file's name where the
 engine's table settles it (`doom1.wad` is shareware, `doomu.wad` and
 `freedoom1.wad` are not), otherwise by content, a Doom IWAD with neither
 `E3M1` nor `E4M1`. A row whose file is missing is told by its name, or by
 its hash where `IWADCatalog` lists it as the shareware release. This one
-test (`LibraryService.isSharewareEpisode`) is the one the first pairing, the
-switch below and the one-time pass all ask. Where it cannot tell (the file
+test (`LibraryService.isSharewareEpisode`) is the one the first pairing
+(at import, or late for a map set that was waiting), the switch below and
+the one-time pass all ask. Where it cannot tell (the file
 cannot be read and neither name nor hash says), the first pairing does not
 count the IWAD as shareware, so a family's only base still pairs while its
 file is missing; the switch and the pass do count it, and move nothing onto
@@ -267,6 +281,16 @@ the same switch, by the same code and under every rule above. Then it is
 done for good: a game it left where it was (it had saves, say) is not looked
 at again at a later launch, only by a later import. A new install is marked
 done at its first launch and never passed over.
+
+"The app's Freedoom" is, since issue #505, not a bundled row: no build
+bundles one. It is a row holding the bytes of the release the app offers
+(`LibraryService.isFreedoom`), which is what the player who got #562's copy
+has and what the player who tapped Get has, and also what the player who
+skipped #562's release has, as rows whose files are gone. The pass treats
+all three alike. For the last, a game it moves to the player's IWAD stops
+waiting on the download. Any other Freedoom (another release, known by its
+`FREEDOOM` lump) is the player's own file and is never the base a game is
+moved to.
 
 No game from an earlier build has a record of who chose its base. The pass
 moves such a game only if both of these hold:

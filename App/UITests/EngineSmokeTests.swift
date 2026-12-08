@@ -58,22 +58,22 @@ final class EngineSmokeTests: XCTestCase {
     /// and at the largest, where the card is tallest and the first row is a
     /// single full-width tile that reaches past the fold.
     ///
-    /// Every other suite that plays Freedoom does it through
-    /// `provideFreedoom()`, which imports it, and an imported file ends
-    /// factory state (`LibraryService.isFactoryState()`), so none of them
-    /// sees the welcome card any more (issue #504's review). Before the seam,
-    /// those reset tests tapped `playFreedoom1` under the card on every run,
-    /// and that is how this suite caught the card pushing the row out of
-    /// reach (a30d17d8, `ShelfHeroLayout.welcomeCardShowsDescription`). This
-    /// test keeps that check on purpose, so it runs on the bundle: no
-    /// `provideFreedoom()`. #505, which stops bundling Freedoom, decides what a
-    /// factory-state shelf holds and moves this test onto it.
+    /// This is the shelf of a player who has tapped Get Freedoom and done
+    /// nothing else, or who never touched the Freedoom an older build
+    /// bundled: Freedoom alone, unplayed, is still factory state
+    /// (`LibraryService.isFactoryState()`, #505), so the card is up over
+    /// its tiles. Reset tests tapping `playFreedoom1` under the card is how
+    /// this suite caught the card pushing the row out of reach (a30d17d8,
+    /// `ShelfHeroLayout.welcomeCardShowsDescription`); this test keeps that
+    /// check on purpose, and fails rather than passes if the card is not
+    /// there.
     @MainActor
     func testFirstRowTileStartsASessionUnderTheWelcomeCard() throws {
         addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
         XCUIDevice.shared.orientation = .portrait
         for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityXXXL"] {
             let app = XCUIApplication()
+            app.provideFreedoom()
             app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
             app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "3"
             app.launchArguments = ["-UIPreferredContentSizeCategoryName", size]

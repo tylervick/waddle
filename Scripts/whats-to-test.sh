@@ -360,8 +360,9 @@ changelog() { # range (may be empty, meaning "recent history")
     fi
 }
 
-# The bullet for a dependency that is built into the app or shipped inside it
-# (scope `shipped-deps`: SDL, the audio libraries, Freedoom -- the pins
+# The bullet for a dependency that is built into the app, or that the app
+# downloads for the player (scope `shipped-deps`: SDL, the audio libraries,
+# Freedoom, which left the bundle in issue #505 -- the pins
 # Renovate's custom manager watches, see renovate.json). Its subject is
 # "update dependency libsdl-org/SDL from release-3.4.18 to release-3.4.20",
 # which names a repository and two tags and tells a tester nothing about
@@ -377,7 +378,7 @@ shipped_dep_line() { # subject with its prefix already stripped
     local music="play a mod with OGG, FLAC or Opus music"
     lower="$(printf '%s' "$subj" | tr '[:upper:]' '[:lower:]')"
     case "$lower" in
-        *freedoom*)   name="the bundled Freedoom games"
+        *freedoom*)   name="the Freedoom games Waddle offers"
                       hint="play a level of each; saves made on the previous version may not load" ;;
         *openal*)     name="OpenAL Soft, which plays all sound"
                       hint="listen to sound effects and music, with headphones and without" ;;

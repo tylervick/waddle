@@ -48,9 +48,13 @@ enum TileAccessibility {
     }
 
     static func label(for game: Game,
+                      needsFreedoomDownload: Bool = false,
                       now: Date = Date(),
                       locale: Locale = .autoupdatingCurrent) -> String {
         let base = label(title: game.name, lastPlayed: game.lastPlayed, now: now, locale: locale)
+        // A game waiting on the Get Freedoom download (#505) does not play
+        // either, and its tap offers the download: say so, and how big.
+        if needsFreedoomDownload { return "\(base), needs a download, \(FreedoomRelease.sizeText)" }
         // An unpaired game's launch actions are disabled (M9): VoiceOver
         // needs to say why the tile does not play, not just that it does not.
         guard game.baseID == nil else { return base }

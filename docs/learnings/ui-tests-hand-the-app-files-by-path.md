@@ -19,11 +19,17 @@ same pattern for any large fixture. The launch environment is the wrong place
 for one, and `Scripts/provision-test-wads.sh`'s `simctl get_app_container`
 route needs the host, so a test cannot do it for itself.
 
-Two things about the Freedoom seam that are easy to trip on:
+Since issue #505 the app bundles no Freedoom, so the seam is the only way a
+UI test gets it. Five things about it that are easy to trip on:
 
-- **It applies to one launch only.** A launch without `provideFreedoom()` runs
-  the bundled seeder. Set it on every `XCUIApplication` in a test that plays
-  Freedoom, including relaunches and cleanup launches.
+- **A launch without it has no Freedoom of its own.** With
+  `WADDLE_RESET_STORE` that is a new install: the welcome card over the Get
+  Freedoom tile, and no `playFreedoom1`
+  (`PlayTabTests.testANewInstallOffersFreedoomUnderTheWelcomeCard`). Without
+  the reset, whatever an earlier launch imported is still there. Set the seam
+  on every `XCUIApplication` in a test that plays Freedoom after a reset,
+  including relaunches and cleanup launches. No UI test taps Get: that would
+  download 24 MB from GitHub.
 - **It resets the store, because the store outlives the class.** The app's
   Documents and SwiftData store persist on the simulator from one test class
   to the next, and `installFreedoomForTest` keeps an existing Freedoom row, so
@@ -37,16 +43,31 @@ Two things about the Freedoom seam that are easy to trip on:
   that reads back what an earlier launch in the same test stored, or on a
   launch that needs WADs provisioned by hand or by a script. Adoption deletes
   the loose original, so a reset would leave such a WAD for one run only:
-  `DemoLoopReplayTests`, `GlobalsDiffProbeTests`, `RealWADTests` and the
-  whole `DuoLayoutSweepTests` keep the store.
-- **Imported Freedoom is not factory state.** `LibraryService.isFactoryState()`
-  is false as soon as a non-bundled file exists, so a seam launch never shows
-  the welcome card. Every reset test that taps a first-row tile used to check,
-  incidentally, that the row stays tappable under the card (the defect
-  `EngineSmokeTests` caught in a30d17d8); with the seam none of them does.
-  `EngineSmokeTests.testFirstRowTileStartsASessionUnderTheWelcomeCard` keeps
-  that check on purpose, on the bundle.
-- **Some suites stay on the bundle until #505.** Anything that tests the
-  welcome card, bundled status (the "Bundled" label in `FilesScreenTests`), or
-  what the App Store sees (`ScreenshotCaptureTests`, whose shots must show the
-  shipping build's bundled Freedoom) does not call `provideFreedoom()`.
+  `DemoLoopReplayTests`, `GlobalsDiffProbeTests`, `RealWADTests`, the whole
+  `DuoLayoutSweepTests` and, since #505 put it on the seam,
+  `ScreenshotCaptureTests` (its map sets come from `capture-screenshots.sh`'s
+  warm-up, and `testB` needs `testA`'s game as the last played) keep the
+  store.
+- **Freedoom alone is factory state.** `LibraryService.isFactoryState()`
+  holds while the library has nothing but the Freedoom the app offers (by
+  content, however it arrived), no other game and no save. So a reset launch
+  with the seam draws the welcome card over the Freedoom tiles, as a player
+  who has just tapped Get sees it, and every reset test that taps a first-row
+  tile does so under the card. (Between #504 and #505 imported Freedoom ended
+  factory state and none of them did.)
+  `EngineSmokeTests.testFirstRowTileStartsASessionUnderTheWelcomeCard` is the
+  test that requires the card to be there.
+- **Two more seams reach the states a UI test otherwise cannot.**
+  `WADDLE_TEST_NETWORK=offline` fails every download request as a device
+  with no connection does (`OfflineURLProtocol`), so a test can tap Get for
+  real and touch no network
+  (`PlayTabTests.testGetFreedoomOfflineSaysSoAndCanBeTriedAgain`). No test
+  taps Get online. `WADDLE_TEST_FREEDOOM_FILES_MISSING=1`, with the Freedoom
+  seam, removes the stored files and keeps the rows, games and saves: the
+  library of a player who updated from a build that bundled Freedoom
+  (`testAFreedoomGameWithoutItsFileOffersTheDownloadOnEveryLaunchRoute`).
+- **The files are in the UI-test runner only.** The unit-test bundle is
+  embedded in `Waddle.app`, so a WAD among its resources would be in the app:
+  `BundleInfoTests.testTheAppBundleCarriesNoGameData` fails on it. A unit test
+  that needs the real bytes reads them from the checkout by path
+  (`FreedoomFixture.shippedRelease`).

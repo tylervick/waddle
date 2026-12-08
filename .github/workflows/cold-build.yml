@@ -81,7 +81,9 @@ jobs:
       # fetch-freedoom.sh is checksum-verified and deliberately uncached, so
       # the setup step above already exercised it. Assert the WADs actually
       # landed rather than trusting that a silent no-op counts as success.
-      - name: Verify the Freedoom WADs landed
+      # The app does not bundle them (issue #505); the UI-test runner and the
+      # real-bytes unit tests do need them staged here.
+      - name: Verify the Freedoom WADs the tests use landed
         run: |
           for w in freedoom1.wad freedoom2.wad; do
             p="App/Resources/GameData/$w"
