@@ -695,17 +695,6 @@ jobs:
           SIM_UDID: ${{ steps.simulator.outputs.udid }}
         run: Scripts/ui-test-launch-report.sh "$SIM_UDID" UITestResults.xcresult simulator-log
 
-      # Issue 641: the runner's simulator disk-image daemon force-unmounts
-      # runtimes it registered twice, and SimLaunchHost crashes with them,
-      # taking the booted simulator's processes down. This prints any such
-      # unmount and crash from the boot to here, so a launch that failed or a
-      # test that crashed with "signal term" is named in the job log. A
-      # measurement: it never decides the job's result.
-      - name: Report runtime unmounts while the simulator was up
-        if: always() && env.SIMULATOR_WINDOW_START != ''
-        continue-on-error: true
-        run: Scripts/report-runtime-unmounts.sh "$SIMULATOR_WINDOW_START"
-
       # A selected test that skips on a phone has proved nothing until an
       # iPad runs it (issue #617): the panel tests in PlayTabTests'
       # extensions throw XCTSkip with no column beside the shelf. So the
@@ -789,6 +778,19 @@ jobs:
         env:
           IPAD_UDID: ${{ steps.ipad.outputs.udid }}
         run: Scripts/ui-test-launch-report.sh "$IPAD_UDID" UITestResults-ipad.xcresult simulator-log-ipad
+
+      # Issue 641: the runner's simulator disk-image daemon force-unmounts
+      # runtimes it registered twice, and SimLaunchHost crashes with them,
+      # taking a booted simulator's processes down. This prints any such
+      # unmount and crash from the phone's boot to here, so the phone's
+      # tests and the phone-skipped tests rerun on the iPad above are both
+      # covered, and a launch that failed or a test that crashed with
+      # "signal term" is named in the job log. A measurement: it never
+      # decides the job's result.
+      - name: Report runtime unmounts while a simulator was up
+        if: always() && env.SIMULATOR_WINDOW_START != ''
+        continue-on-error: true
+        run: Scripts/report-runtime-unmounts.sh "$SIMULATOR_WINDOW_START"
 
       - name: Upload the iPad's simulator log
         if: ${{ always() && steps.ipad.outputs.udid != '' }}
