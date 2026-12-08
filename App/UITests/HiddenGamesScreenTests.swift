@@ -76,8 +76,12 @@ final class HiddenGamesScreenTests: XCTestCase {
         app.buttons["touchSchemeMenu"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "touchSchemePicker").firstMatch
             .waitForExistence(timeout: 5), "Settings never appeared")
-        // At this size the row is below the fold of a lazy list.
-        scrollTo(app.buttons["hiddenGamesButton"], in: app, maxSwipes: 10)
+        // At this size the row is below the fold of a lazy list. Swipe the
+        // Settings list itself: on an iPad it is a side panel, and swiping
+        // the app starts at the window's centre, on the shelf (issue #519).
+        // The Sound section (#611) put the row below the fold there too.
+        let settingsList = app.collectionViews.containing(.button, identifier: "touchSchemePicker").firstMatch
+        scrollTo(app.buttons["hiddenGamesButton"], in: app, swiping: settingsList, maxSwipes: 10)
         app.buttons["hiddenGamesButton"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "hiddenGamesScreen").firstMatch
             .waitForExistence(timeout: 5), "Hidden Games screen never appeared")
