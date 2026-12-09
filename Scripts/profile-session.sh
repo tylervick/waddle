@@ -32,7 +32,9 @@
 # alike: writing three lines over a file that could not be read would lose
 # every other setting. On a phone whose app has no woof.cfg yet (no game
 # has been played since it was installed), --new-config says so and writes
-# one holding only those three lines.
+# one holding only those three lines, after a listing of the app's files
+# shows there is no woof.cfg (a woof.cfg there that could not be read is
+# still refused).
 #
 # Before a first device run, on a phone where Waddle has never been
 # launched, open the app and play any game once: that creates the app's
@@ -520,6 +522,22 @@ if [ "$PLUMBING" = 1 ] && [ ! -e "$CONTAINER/$CFG" ]; then
 elif from_app "$CFG" "$TMP/woof.cfg" && [ -f "$TMP/woof.cfg" ]; then
   :
 elif [ "$PLUMBING" = 0 ] && [ "$NEW_CONFIG" = 1 ]; then
+  # --new-config writes only where there is no woof.cfg, so the read's
+  # failure must be because there is none, not a locked phone. The app's
+  # container is listed to tell the two apart. The listing is read as text
+  # (any shape of JSON names the file somewhere), and it must show the WAD
+  # copied into Documents/ above, so an empty or unreadable listing can
+  # never pass for "no woof.cfg".
+  xcrun devicectl device info files --device "$UDID" --domain-type appDataContainer \
+    --domain-identifier "$BUNDLE_ID" --json-output "$TMP/files.json" >> "$OUT/install.log" 2>&1 \
+    || die "--new-config: could not list the app's files to check it has no woof.cfg; see $OUT/install.log."
+  grep -qF "$WAD" "$TMP/files.json" 2> /dev/null \
+    || die "--new-config: the listing of the app's files does not show the $WAD just copied" \
+           "into it, so it cannot show that woof.cfg is missing; see $OUT/install.log."
+  if grep -qF "woof.cfg" "$TMP/files.json"; then
+    die "--new-config: the app has a woof.cfg, but it could not be read; see $OUT/install.log." \
+        "It is not replaced: unlock the phone and run again, without --new-config."
+  fi
   CFG_STATE=new
   rm -f "$TMP/woof.cfg"
   : > "$TMP/woof.cfg"

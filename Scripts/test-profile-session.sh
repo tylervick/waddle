@@ -69,6 +69,20 @@ case "$1 $2 ${3:-}" in
     [ -z "${STUB_DEVICECTL_FAIL:-}" ] || { echo "devicectl: CoreDevice is unavailable" >&2; exit 1; }
     cp "$STUB_DEVICES" "$5"; exit 0 ;;
   "devicectl device install"|"simctl bootstatus "*|"simctl install "*) exit 0 ;;
+  "devicectl device info")
+    # A listing of the phone's app container, as JSON, one entry per file.
+    [ -z "${STUB_LIST_FAIL:-}" ] || { echo "devicectl: the device is locked" >&2; exit 1; }
+    out=""
+    while [ $# -gt 0 ]; do [ "$1" = --json-output ] && out="$2"; shift; done
+    python3 - "$STUB_PHONE_FS" "$out" <<'PY'
+import json, os, sys
+root, out = sys.argv[1], sys.argv[2]
+files = [] if os.environ.get("STUB_LIST_EMPTY") else [
+    {"path": os.path.relpath(os.path.join(d, f), root), "name": f}
+    for d, _, fs in os.walk(root) for f in fs]
+json.dump({"info": {"outcome": "success"}, "result": {"files": files}}, open(out, "w"))
+PY
+    exit 0 ;;
   "devicectl device copy")
     [ -z "${STUB_COPY_FAIL:-}" ] || { echo "devicectl: the device is locked" >&2; exit 1; }
     # The phone's app data container is the folder $STUB_PHONE_FS.
@@ -148,7 +162,8 @@ run() {
       STUB_COPY_FAIL="${COPY_FAIL:-}" STUB_CONTAINER="$TMP/container" \
       STUB_PHONE_FS="$TMP/phone" STUB_SIM="$SIM" STUB_PLAYED="${PLAYED:-}" \
       STUB_NO_REPORT="${NO_REPORT:-}" STUB_COPY_TO_FAIL="${COPY_TO_FAIL:-}" \
-      STUB_COPY_FROM_FAIL="${COPY_FROM_FAIL:-}" \
+      STUB_COPY_FROM_FAIL="${COPY_FROM_FAIL:-}" STUB_LIST_FAIL="${LIST_FAIL:-}" \
+      STUB_LIST_EMPTY="${LIST_EMPTY:-}" \
       "$REPO/Scripts/profile-session.sh" --output-dir "$TMP/o" "$@" > "$TMP/out" 2>&1 || RC=$?
 }
 refused() {  # label, expected message; nothing may have been built or recorded
@@ -476,12 +491,35 @@ NO_PHONE_CFG=1 run --new-config
 [ "$(grep -c . "$cfg")" = 3 ] && grep -qx 'midi_player_string  *"SONiVOX EAS Wavetable"' "$cfg" \
   || { cat "$cfg" >&2; fail "--new-config did not write exactly the three lines"; }
 [ "$(json music.woof_cfg)" = new ] || fail "conditions.json does not say woof.cfg was new"
+grep -q "devicectl device info files --device $PHONE --domain-type appDataContainer --domain-identifier cat.milo.waddle" "$CALLS" \
+  || fail "--new-config did not list the app's files before writing"
 run --new-config
 [ "$(json music.woof_cfg)" = kept ] && grep -qx 'screenblocks 10' "$cfg" \
   || fail "--new-config replaced a woof.cfg that could be read"
 run --simulator-plumbing-check --device "$SIM"
 [ "$RC" -eq 0 ] && [ "$(json music.woof_cfg)" = new ] || fail "a simulator with no woof.cfg needs no flag"
 pass "--new-config is the only way a missing woof.cfg is written, and it is recorded"
+
+# 21c. --new-config writes only where there is no woof.cfg. A woof.cfg that
+#      is there but cannot be read (a locked phone) is still refused, and so
+#      is a run whose listing of the app's files fails or shows nothing,
+#      since then nothing shows the file is missing.
+cfg="$TMP/phone/Library/Application Support/woof/woof.cfg"
+seeded="$(printf 'sfx_volume                          8\nscreenblocks 10')"
+COPY_FROM_FAIL="woof/woof.cfg" run --new-config --music fluidsynth --soundfont "$TMP/Test GM.sf2"
+[ "$RC" -ne 0 ] && grep -q "the app has a woof.cfg, but it could not be read" "$TMP/out" \
+  || { cat "$TMP/out" >&2; fail "--new-config overwrote a woof.cfg it could not read"; }
+[ "$(cat "$cfg")" = "$seeded" ] || { cat "$cfg" >&2; fail "--new-config rewrote an unreadable woof.cfg"; }
+if grep -q "xctrace record" "$CALLS"; then fail "recorded after refusing --new-config"; fi
+NO_PHONE_CFG=1 LIST_FAIL=1 run --new-config
+[ "$RC" -ne 0 ] && grep -q "could not list the app's files" "$TMP/out" || fail "--new-config went ahead without a listing"
+[ ! -e "$cfg" ] || fail "--new-config wrote woof.cfg without a listing"
+# A listing that does not even show the WAD just copied in proves nothing.
+NO_PHONE_CFG=1 LIST_EMPTY=1 run --new-config
+[ "$RC" -ne 0 ] && grep -q "does not show the freedoom2.wad just copied" "$TMP/out" \
+  || { cat "$TMP/out" >&2; fail "--new-config trusted a listing that showed nothing"; }
+[ ! -e "$cfg" ] || fail "--new-config wrote woof.cfg on an empty listing"
+pass "--new-config never replaces a woof.cfg that is there, and needs a listing that shows it is not"
 
 # 14. LIVE, against this checkout: the seam is compiled in by exactly one
 #     symbol, and only profile-session.sh may set it. If an archive, CI or
