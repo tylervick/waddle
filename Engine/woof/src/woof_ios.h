@@ -508,7 +508,13 @@ typedef struct
     uint64_t audio_ns;
     int sample_rate;
     uint64_t buffers_rendered;  // calls that returned at least one frame
-    uint64_t worst_buffer_ns;   // the longest single call
+    // The longest single call, kept in two: refills while the song plays
+    // (UpdatePlayer), which are what can run the queue dry and what a
+    // real-time budget is read against; and the four fills at each song's
+    // start (StartPlayer), made before the source plays, where dynamic
+    // sample loading reads the song's first samples.
+    uint64_t worst_buffer_ns;
+    uint64_t worst_prefill_buffer_ns;
     // Times the OpenAL music source stopped because its queue of four
     // buffers ran dry while the song was neither paused nor being stopped,
     // and the music thread restarted it. An audio-session interruption that
@@ -529,7 +535,7 @@ void WoofIOS_GetSessionCounters(WoofIOS_SessionCounters *out);
 
 // Engine-internal recorders for the counters above: i_oalmusic.c (buffers,
 // underruns), i_flmusic.c (SoundFont loads) and d_main.c (first level frame).
-void WoofIOS_CountMusicBuffer(uint64_t ns, int frames, int rate);
+void WoofIOS_CountMusicBuffer(uint64_t ns, int frames, int rate, bool prefill);
 void WoofIOS_CountMusicUnderrun(void);
 void WoofIOS_CountSoundFontLoad(uint64_t ns);
 void WoofIOS_MarkFrameDrawn(bool in_level);

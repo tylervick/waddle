@@ -62,7 +62,7 @@ final class ProfileHarnessTests: XCTestCase {
         let counters = ProfileHarness.Counters(
             synthNs: 1_500_000_000, framesRendered: 4096 * 900, audioNs: 83_591_836_734,
             sampleRate: 44_100, buffersRendered: 900,
-            worstBufferNs: 9_000_000, underruns: 2, soundFontLoadNs: -1, soundFontLoads: 0,
+            worstBufferNs: 9_000_000, worstPrefillBufferNs: 31_000_000, underruns: 2, soundFontLoadNs: -1, soundFontLoads: 0,
             runToFirstLevelFrameNs: 2_250_000_000)
         let start = ProfileHarness.SessionStart(
             availableMemory: 3_000_000_000,
@@ -84,6 +84,7 @@ final class ProfileHarnessTests: XCTestCase {
         XCTAssertEqual(music["sample_rate"] as? Int, 44_100)
         XCTAssertEqual(music["buffers_rendered"] as? Int, 900)
         XCTAssertEqual(music["worst_buffer_ns"] as? Int, 9_000_000)
+        XCTAssertEqual(music["worst_prefill_buffer_ns"] as? Int, 31_000_000)
         XCTAssertEqual(music["underruns"] as? Int, 2)
         XCTAssertTrue(music["soundfont_load_ns"] is NSNull)
         XCTAssertEqual(music["soundfont_loads"] as? Int, 0)

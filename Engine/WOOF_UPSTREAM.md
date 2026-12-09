@@ -250,7 +250,10 @@ Current patches:
     timed with `SDL_GetTicksNS` (two clock reads per 4096-frame buffer, one
     buffer every 92.9 ms at FluidSynth's 44,100 Hz, 185.8 ms at EAS's 22,050):
     total time, frames, how long they play at the stream's own rate, buffers
-    and the worst call.
+    and the worst call, kept in two: `UpdatePlayer`'s refills while the song
+    plays (the steady state, which can run the queue dry) and `StartPlayer`'s
+    four fills at each song's start, made before the source plays, where
+    dynamic sample loading reads the song's first samples.
   - **Underruns.** `UpdatePlayer` restarting a source in `AL_STOPPED` (its
     queue ran dry) counts one. `AL_INITIAL`, after `StartPlayer` rewinds the
     source, is a song's start and does not, and neither is the stop

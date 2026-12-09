@@ -243,6 +243,7 @@ static _Atomic uint64_t session_audio_ns;
 static _Atomic int session_sample_rate;
 static _Atomic uint64_t session_buffers_rendered;
 static _Atomic uint64_t session_worst_buffer_ns;
+static _Atomic uint64_t session_worst_prefill_buffer_ns;
 static _Atomic uint64_t session_underruns;
 static _Atomic int64_t session_soundfont_load_ns = -1;
 static _Atomic int session_soundfont_loads;
@@ -257,6 +258,7 @@ static void ResetSessionCounters(void)
     atomic_store_explicit(&session_sample_rate, 0, memory_order_relaxed);
     atomic_store_explicit(&session_buffers_rendered, 0, memory_order_relaxed);
     atomic_store_explicit(&session_worst_buffer_ns, 0, memory_order_relaxed);
+    atomic_store_explicit(&session_worst_prefill_buffer_ns, 0, memory_order_relaxed);
     atomic_store_explicit(&session_underruns, 0, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_load_ns, -1, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_loads, 0, memory_order_relaxed);
@@ -264,7 +266,7 @@ static void ResetSessionCounters(void)
     session_run_started_ns = SDL_GetTicksNS();
 }
 
-void WoofIOS_CountMusicBuffer(uint64_t ns, int frames, int rate)
+void WoofIOS_CountMusicBuffer(uint64_t ns, int frames, int rate, bool prefill)
 {
     atomic_fetch_add_explicit(&session_synth_ns, ns, memory_order_relaxed);
     if (frames > 0 && rate > 0)
@@ -282,9 +284,11 @@ void WoofIOS_CountMusicBuffer(uint64_t ns, int frames, int rate)
                                   memory_order_relaxed);
     }
     // One writer (the music thread), so a plain compare-then-store is enough.
-    if (ns > atomic_load_explicit(&session_worst_buffer_ns, memory_order_relaxed))
+    _Atomic uint64_t *worst =
+        prefill ? &session_worst_prefill_buffer_ns : &session_worst_buffer_ns;
+    if (ns > atomic_load_explicit(worst, memory_order_relaxed))
     {
-        atomic_store_explicit(&session_worst_buffer_ns, ns, memory_order_relaxed);
+        atomic_store_explicit(worst, ns, memory_order_relaxed);
     }
 }
 
@@ -324,6 +328,8 @@ void WoofIOS_GetSessionCounters(WoofIOS_SessionCounters *out)
         atomic_load_explicit(&session_buffers_rendered, memory_order_relaxed);
     out->worst_buffer_ns =
         atomic_load_explicit(&session_worst_buffer_ns, memory_order_relaxed);
+    out->worst_prefill_buffer_ns = atomic_load_explicit(
+        &session_worst_prefill_buffer_ns, memory_order_relaxed);
     out->underruns = atomic_load_explicit(&session_underruns, memory_order_relaxed);
     out->soundfont_load_ns =
         atomic_load_explicit(&session_soundfont_load_ns, memory_order_relaxed);

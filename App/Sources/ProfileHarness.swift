@@ -125,6 +125,7 @@ enum ProfileHarness {
         var sampleRate: Int32 = 0
         var buffersRendered: UInt64 = 0
         var worstBufferNs: UInt64 = 0
+        var worstPrefillBufferNs: UInt64 = 0
         var underruns: UInt64 = 0
         var soundFontLoadNs: Int64 = -1
         var soundFontLoads: Int32 = 0
@@ -136,6 +137,7 @@ enum ProfileHarness {
             return Counters(synthNs: c.synth_ns, framesRendered: c.frames_rendered,
                             audioNs: c.audio_ns, sampleRate: c.sample_rate,
                             buffersRendered: c.buffers_rendered, worstBufferNs: c.worst_buffer_ns,
+                            worstPrefillBufferNs: c.worst_prefill_buffer_ns,
                             underruns: c.underruns, soundFontLoadNs: c.soundfont_load_ns,
                             soundFontLoads: c.soundfont_loads,
                             runToFirstLevelFrameNs: c.run_to_first_level_frame_ns)
@@ -163,7 +165,10 @@ enum ProfileHarness {
                 "audio_ns": NSNumber(value: counters.audioNs),
                 "sample_rate": NSNumber(value: counters.sampleRate),
                 "buffers_rendered": NSNumber(value: counters.buffersRendered),
+                // Steady state (refills while the song plays): what B2 reads.
                 "worst_buffer_ns": NSNumber(value: counters.worstBufferNs),
+                // The fills at each song's start, before the source plays.
+                "worst_prefill_buffer_ns": NSNumber(value: counters.worstPrefillBufferNs),
                 "underruns": NSNumber(value: counters.underruns),
                 "soundfont_load_ns": optional(counters.soundFontLoadNs),
                 "soundfont_loads": NSNumber(value: counters.soundFontLoads),
