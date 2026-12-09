@@ -87,6 +87,35 @@ static stream_module_t *midi_modules[] =
 
 static stream_module_t *active_module;
 
+#ifdef WOOF_IOS
+#include "woof_ios.h"
+
+// Waddle patch (#612): the music device's render time, frames and worst
+// buffer, per session, read by the app through WoofIOS_GetSessionCounters.
+// Two clock reads per 4096-frame buffer. Frames are at the stream's own rate
+// (EAS renders at 22,050 Hz, FluidSynth at 44,100), so the rate goes too.
+// `prefill` marks StartPlayer's fills at a song's start, made before the
+// source plays: they cannot underrun, and with dynamic sample loading the
+// song's first program changes load samples inside them, so their worst is
+// kept apart from the steady-state worst of UpdatePlayer's refills.
+static int TimedFillStream(byte *data, int frames, int rate, boolean prefill)
+{
+    const Uint64 start = SDL_GetTicksNS();
+    const int rendered = active_module->I_FillStream(data, frames);
+    WoofIOS_CountMusicBuffer(SDL_GetTicksNS() - start, rendered, rate, prefill);
+    return rendered;
+}
+#define FILL_STREAM(data, frames, prefill) \
+    TimedFillStream((data), (frames), player.freq, (prefill))
+
+// Set while I_OAL_StopSong stops the source, so the music thread does not
+// count the stop it is about to see as an underrun.
+static SDL_AtomicInt player_stopping;
+#else
+#define FILL_STREAM(data, frames, prefill) \
+    active_module->I_FillStream((data), (frames))
+#endif
+
 typedef struct
 {
     // These are the buffers and source to play out through OpenAL with
@@ -268,7 +297,7 @@ static boolean UpdatePlayer(void)
 
         // Read the next chunk of data, refill the buffer, and queue it back on
         // the source.
-        frames = active_module->I_FillStream(player.data, BUFFER_SAMPLES);
+        frames = FILL_STREAM(player.data, BUFFER_SAMPLES, false);
 
         if (frames > 0)
         {
@@ -302,6 +331,15 @@ static boolean UpdatePlayer(void)
 
         if (!player.paused)
         {
+#ifdef WOOF_IOS
+            // Waddle patch (#612): stopped with buffers still queued means
+            // the queue ran dry before the synth refilled it. AL_INITIAL,
+            // after StartPlayer rewinds the source, is a song's start.
+            if (state == AL_STOPPED && !SDL_GetAtomicInt(&player_stopping))
+            {
+                WoofIOS_CountMusicUnderrun();
+            }
+#endif
             alSourcePlay(player.source);
             if (alGetError() != AL_NO_ERROR)
             {
@@ -333,7 +371,7 @@ static boolean StartPlayer(void)
         ALsizei size;
 
         // Get some data to give it to the buffer
-        frames = active_module->I_FillStream(player.data, BUFFER_SAMPLES);
+        frames = FILL_STREAM(player.data, BUFFER_SAMPLES, true);
 
         if (frames < 1)
         {
@@ -538,7 +576,14 @@ static void I_OAL_PlaySong(void *handle, boolean looping)
     }
 
     SDL_SetAtomicInt(&player_thread_running, 1);
+#ifdef WOOF_IOS
+    SDL_SetAtomicInt(&player_stopping, 0);
+    // Waddle patch (#612): named, so a Time Profiler trace can give the
+    // music thread's CPU (Scripts/profile-summary.py looks for this name).
+    player_thread_handle = SDL_CreateThread(PlayerThread, "WoofMusic", NULL);
+#else
     player_thread_handle = SDL_CreateThread(PlayerThread, NULL, NULL);
+#endif
 }
 
 static void I_OAL_StopSong(void *handle)
@@ -548,6 +593,9 @@ static void I_OAL_StopSong(void *handle)
         return;
     }
 
+#ifdef WOOF_IOS
+    SDL_SetAtomicInt(&player_stopping, 1);
+#endif
     alSourceStop(player.source);
 
     SDL_SetAtomicInt(&player_thread_running, 0);

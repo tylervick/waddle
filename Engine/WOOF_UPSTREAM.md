@@ -241,6 +241,31 @@ Current patches:
 
   The device order these rely on (EAS first, FluidSynth last) is checked by
   `Scripts/check-midi-module-order.sh`.
+- `src/i_oalmusic.c`, `src/i_flmusic.c`, `src/d_main.c`, `src/woof_ios.c` /
+  `src/woof_ios.h` — session cost counters (issue #612, for #596's device
+  budgets). Each part is `WOOF_IOS`, always on, and read by the app through
+  `WoofIOS_GetSessionCounters` after `WoofIOS_Run` returns, which resets them
+  at its entry:
+  - **Synth time.** Every `I_FillStream` call of the playing music device is
+    timed with `SDL_GetTicksNS` (two clock reads per 4096-frame buffer, one
+    buffer every 92.9 ms at FluidSynth's 44,100 Hz, 185.8 ms at EAS's 22,050):
+    total time, frames, how long they play at the stream's own rate, buffers
+    and the worst call, kept in two: `UpdatePlayer`'s refills while the song
+    plays (the steady state, which can run the queue dry) and `StartPlayer`'s
+    four fills at each song's start, made before the source plays, where
+    dynamic sample loading reads the song's first samples.
+  - **Underruns.** `UpdatePlayer` restarting a source in `AL_STOPPED` (its
+    queue ran dry) counts one. `AL_INITIAL`, after `StartPlayer` rewinds the
+    source, is a song's start and does not, and neither is the stop
+    `I_OAL_StopSong` makes: it sets `player_stopping` before `alSourceStop`,
+    since the music thread can see that stop before it is told to exit.
+  - **Thread name.** The music thread is created as `WoofMusic` (upstream:
+    unnamed), so `Scripts/profile-summary.py` can give its CPU from a trace.
+  - **SoundFont load.** `I_FL_InitStream` times its load (reading a SNDFONT
+    lump, or listing the folder, and `fluid_synth_sfload`) and counts it when
+    it succeeds.
+  - **First level frame.** The game loop stamps the first `D_Display` with
+    `gamestate == GS_LEVEL`, measured from `WoofIOS_Run`'s entry.
 - `textscreen/txt_fileselect.c` — `system()`/`fork()`-based external
   file-select dialogs (zenity/osascript) don't exist on iOS and `system()`
   is marked unavailable in the iOS SDK (hard compile error). On

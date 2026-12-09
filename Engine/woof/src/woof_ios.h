@@ -491,4 +491,53 @@ void WoofIOS_SetPictureArea(float x, float y, float w, float h);
 // Gives the picture the whole window back.
 void WoofIOS_ClearPictureArea(void);
 
+// --- Session cost counters (issue #612) ---
+// Always on and cheap: two clock reads per 4096-frame music buffer (one
+// every 92.9 ms at 44,100 Hz) and two per SoundFont load. Reset when
+// WoofIOS_Run starts a session; read them after it returns. Times are in
+// nanoseconds from SDL_GetTicksNS.
+#include <stdint.h>
+typedef struct
+{
+    // Every I_FillStream call of the music device that played (EAS,
+    // FluidSynth, OPL3, or a streamed format), on the music thread.
+    uint64_t synth_ns;          // total time inside I_FillStream
+    uint64_t frames_rendered;   // stereo frames those calls returned
+    // How long those frames play, each at its stream's own rate (EAS
+    // renders at 22,050 Hz, FluidSynth at 44,100), and the last such rate.
+    uint64_t audio_ns;
+    int sample_rate;
+    uint64_t buffers_rendered;  // calls that returned at least one frame
+    // The longest single call, kept in two: refills while the song plays
+    // (UpdatePlayer), which are what can run the queue dry and what a
+    // real-time budget is read against; and the four fills at each song's
+    // start (StartPlayer), made before the source plays, where dynamic
+    // sample loading reads the song's first samples.
+    uint64_t worst_buffer_ns;
+    uint64_t worst_prefill_buffer_ns;
+    // Times the OpenAL music source stopped because its queue of four
+    // buffers ran dry while the song was neither paused nor being stopped,
+    // and the music thread restarted it. An audio-session interruption that
+    // stops the source counts too; a profiled run has none.
+    uint64_t underruns;
+    // The last successful fluid_synth_sfload this session (a player's
+    // SoundFont or a WAD's SNDFONT lump); -1 when none loaded. With dynamic
+    // sample loading on, this reads the SoundFont's structure; samples load
+    // later, as presets are chosen, inside the synth time above.
+    int64_t soundfont_load_ns;
+    int soundfont_loads;        // how many loads succeeded this session
+    // From WoofIOS_Run's entry to the first frame drawn with the game in a
+    // level (a demo's level included); -1 if the session never drew one.
+    int64_t run_to_first_level_frame_ns;
+} WoofIOS_SessionCounters;
+
+void WoofIOS_GetSessionCounters(WoofIOS_SessionCounters *out);
+
+// Engine-internal recorders for the counters above: i_oalmusic.c (buffers,
+// underruns), i_flmusic.c (SoundFont loads) and d_main.c (first level frame).
+void WoofIOS_CountMusicBuffer(uint64_t ns, int frames, int rate, bool prefill);
+void WoofIOS_CountMusicUnderrun(void);
+void WoofIOS_CountSoundFontLoad(uint64_t ns);
+void WoofIOS_MarkFrameDrawn(bool in_level);
+
 #endif
