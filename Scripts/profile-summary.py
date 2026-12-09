@@ -11,7 +11,14 @@ loops, HUD, present, event pump), the hottest symbols, and what the busiest
 worker threads are doing.
 
     Scripts/profile-summary.py build/profile-session/run-1.trace
-    Scripts/profile-summary.py some/run-1.time-profile.xml
+    Scripts/profile-summary.py some/run-1.time-profile.xml [run-1.session.json]
+
+Issue #612 adds the music: the CPU of the engine's music thread (named
+WoofMusic, where the synth renders), and the run's session report, which
+profile-session.sh copies beside the trace as run-N.session.json and which
+is read from there unless named: the synth's time per second of audio, the
+worst buffer, underruns, the SoundFont load, the time to the first level
+frame and the memory footprint.
 
 Attribution is by symbol name, so a Release build with symbols (the one
 profile-session.sh makes) is assumed; an unsymbolicated trace shows up as
@@ -20,9 +27,17 @@ new hot path, and say so in the learning that cites the numbers.
 """
 import os, subprocess, sys, tempfile
 
-if len(sys.argv) != 2:
-    sys.exit("usage: Scripts/profile-summary.py <run.trace | time-profile.xml>")
+if len(sys.argv) not in (2, 3):
+    sys.exit("usage: Scripts/profile-summary.py <run.trace | time-profile.xml> [run.session.json]")
 _src = sys.argv[1]
+if len(sys.argv) == 3:
+    REPORT = sys.argv[2]
+else:
+    # run-1.trace (or run-1.time-profile.xml) -> run-1.session.json beside it
+    _stem = os.path.basename(_src).split(".")[0]
+    REPORT = os.path.join(os.path.dirname(_src), _stem + ".session.json")
+    if not os.path.exists(REPORT):
+        REPORT = None
 if _src.endswith(".trace"):
     _tmp = tempfile.NamedTemporaryFile(suffix=".time-profile.xml", delete=False)
     _tmp.close()
@@ -181,3 +196,54 @@ for tname, wn in per_thread.most_common(6):
     print(f"  -- {tname}: {ms(wn):.0f} ms")
     for sym, w2 in per_thread_syms[tname].most_common(5):
         print(f"       {ms(w2):7.0f} ms  {sym[:90]}")
+
+# ---- the music (issue #612)
+BUFFER_FRAMES = 4096          # i_oalmusic.c's BUFFER_SAMPLES
+music_threads = [t for t in per_thread if "WoofMusic" in t]
+music_cpu = sum(per_thread[t] for t in music_threads)
+print("\n== music thread (WoofMusic: I_FillStream, the synth)")
+if music_threads:
+    print(f"  {ms(music_cpu):8.0f} ms  {100*music_cpu/total:5.1f}% of process CPU"
+          f"  = {ms(music_cpu)/dur_s:.1f} ms per 1 s of trace")
+else:
+    print("  no thread named WoofMusic in this trace (an engine from before issue #612?)")
+
+if REPORT is None:
+    print("\n== session report: none beside the trace (run-N.session.json)")
+    sys.exit(0)
+import json
+r = json.load(open(REPORT))
+m, mem = r.get("music", {}), r.get("memory", {})
+def mb(v):
+    return "n/a" if v is None else f"{v/1e6:.1f} MB"
+def msn(v):
+    return "never" if v is None else f"{v/1e6:.1f} ms"
+print(f"\n== session report ({os.path.basename(REPORT)}, run {r.get('run')}, exit {r.get('exit_code')})")
+print(f"  music: {r.get('music_state', '')}")
+# Frames are at the stream's own rate (EAS 22,050 Hz, FluidSynth 44,100), so
+# the engine reports how long they play.
+audio_s = m.get("audio_ns", 0) / 1e9
+rate = m.get("sample_rate") or 0
+synth = m.get("synth_ns", 0)
+if audio_s > 0:
+    print(f"  synth: {synth/1e6:.0f} ms for {audio_s:.1f} s of audio"
+          f" = {synth/1e6/audio_s:.1f} ms per 1 s of audio")
+else:
+    print(f"  synth: {synth/1e6:.0f} ms, no audio rendered")
+worst = m.get("worst_buffer_ns", 0)
+if rate:
+    buffer_ms = 1000 * BUFFER_FRAMES / rate
+    print(f"  worst buffer: {worst/1e6:.2f} ms of the {buffer_ms:.1f} ms a {BUFFER_FRAMES}-frame buffer"
+          f" plays at {rate} Hz ({100*worst/1e6/buffer_ms:.0f}%)")
+else:
+    print(f"  worst buffer: {worst/1e6:.2f} ms")
+print(f"  buffers {m.get('buffers_rendered', 0)}, underruns {m.get('underruns', 0)}")
+print(f"  SoundFont load: {msn(m.get('soundfont_load_ns'))} ({m.get('soundfont_loads', 0)} this session)")
+print(f"  WoofIOS_Run to first level frame: {msn(r.get('run_to_first_level_frame_ns'))}")
+avail = mem.get("os_proc_available_memory_at_session_start")
+peak = mem.get("peak_phys_footprint")
+print(f"  memory: available at session start {mb(avail)} (0 on a simulator), footprint at start"
+      f" {mb(mem.get('phys_footprint_at_session_start'))}, at end {mb(mem.get('phys_footprint_at_session_end'))},"
+      f" peak {mb(peak)}")
+if avail and peak is not None:
+    print(f"  peak footprint / available at session start: {100*peak/avail:.0f}%")

@@ -14,6 +14,17 @@
 #   Scripts/profile-session.sh --template 'Time Profiler' --runs 3
 #   Scripts/profile-session.sh --simulator-plumbing-check --device <sim UDID>
 #   Scripts/profile-session.sh --signing development    # no Distribution identity here
+#   Scripts/profile-session.sh --music fluidsynth --soundfont ~/sf/FluidR3_GM.sf2
+#
+# --music picks the MIDI device the session plays (issue #612): eas (the
+# default, SONiVOX) or fluidsynth, which needs --soundfont <.sf2|.sf3>. The
+# SoundFont is copied into the app's Library/Application Support/SoundFonts/
+# and woof.cfg is given midi_player_string, fl_reverb and fl_chorus
+# (--fl-effects on|off, default off). --reuse-soundfont skips the copy and
+# plays the copy already on the device, so a cold read can be measured
+# after a reboot. Each run's session report (music counters, memory) is
+# copied beside its trace as run-N.session.json, and a run that played a
+# different device from the one asked for is refused.
 #
 # --signing: the Release configuration is pinned to the App Store distribution
 # profile (App/project.yml), which lives on the CI runner and nowhere else.
@@ -56,21 +67,24 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 DEVICE="" TEMPLATE="" RUNS=2 WAD="freedoom2.wad" DEMO="demo1" MODE="playdemo"
 TIME_LIMIT="" OUT="" PLUMBING=0 SIGNING_MODE="distribution"
+MUSIC="eas" SOUNDFONT="" FL_EFFECTS="off" REUSE_SOUNDFONT=0
 # Prints the introductory usage text to stdout.
-usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0" | sed 's/^# \{0,1\}//'; }
 # Prints the required first message and any continuation lines to stderr,
 # then exits the script with status 1.
 die() { echo "error: $1" >&2; shift; for l in "$@"; do echo "       $l" >&2; done; exit 1; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --simulator-plumbing-check) PLUMBING=1; shift ;;
-    --device|--template|--runs|--wad|--demo|--mode|--time-limit|--output-dir|--signing)
+    --reuse-soundfont) REUSE_SOUNDFONT=1; shift ;;
+    --device|--template|--runs|--wad|--demo|--mode|--time-limit|--output-dir|--signing|--music|--soundfont|--fl-effects)
       [ $# -ge 2 ] || die "$1 needs a value."
       case "$1" in
         --device) DEVICE="$2" ;; --template) TEMPLATE="$2" ;; --runs) RUNS="$2" ;;
         --wad) WAD="$2" ;; --demo) DEMO="$2" ;; --mode) MODE="$2" ;;
         --time-limit) TIME_LIMIT="$2" ;; --output-dir) OUT="$2" ;;
         --signing) SIGNING_MODE="$2" ;;
+        --music) MUSIC="$2" ;; --soundfont) SOUNDFONT="$2" ;; --fl-effects) FL_EFFECTS="$2" ;;
       esac
       shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -96,6 +110,36 @@ case "$WAD" in
   *) die "--wad must be freedoom1.wad or freedoom2.wad: only the pinned" \
          "Freedoom IWADs are the same bytes on every machine, got '$WAD'." ;;
 esac
+# The music the session plays (issue #612). Every way to ask for a
+# measurement of one synth and get another is refused here, before anything
+# is built: the device named in woof.cfg is checked again after each run,
+# against the one the session report says played.
+case "$FL_EFFECTS" in
+  on) FL_FLAG=1 ;; off) FL_FLAG=0 ;;
+  *) die "--fl-effects takes 'on' or 'off', got '$FL_EFFECTS'." ;;
+esac
+case "$MUSIC" in
+  eas)
+    [ -z "$SOUNDFONT" ] || die "--soundfont is for --music fluidsynth; --music eas plays SONiVOX's own bank."
+    [ "$REUSE_SOUNDFONT" = 0 ] || die "--reuse-soundfont is for --music fluidsynth."
+    MIDI_PLAYER="SONiVOX EAS Wavetable" ;;
+  fluidsynth)
+    [ -n "$SOUNDFONT" ] || die "--music fluidsynth needs --soundfont <path to a .sf2 or .sf3>:" \
+      "FluidSynth with no SoundFont plays SONiVOX instead, and the run would" \
+      "be recorded as a FluidSynth measurement."
+    [ -f "$SOUNDFONT" ] || die "--soundfont $SOUNDFONT: no such file."
+    SF_NAME="$(basename "$SOUNDFONT")"
+    case "$SF_NAME" in
+      *.[sS][fF]2|*.[sS][fF]3) ;;
+      *) die "--soundfont $SF_NAME: the engine lists only .sf2 and .sf3 files." ;;
+    esac
+    case "$SF_NAME" in
+      .*|*'"'*) die "--soundfont $SF_NAME: a hidden name, or one with a double quote, cannot be a device." ;;
+    esac
+    MIDI_PLAYER="FluidSynth: $SF_NAME" ;;
+  *) die "--music must be eas or fluidsynth, got '$MUSIC'." ;;
+esac
+
 if [ -z "$TEMPLATE" ]; then
   if [ "$PLUMBING" = 1 ]; then TEMPLATE="Time Profiler"; else TEMPLATE="Processor Trace"; fi
 fi
@@ -157,6 +201,11 @@ MAP="$(sed -n 1p "$TMP/demo.txt")"; SKILL="$(sed -n 2p "$TMP/demo.txt")"
 TICS="$(sed -n 3p "$TMP/demo.txt")"; DEMO_SECONDS="$(sed -n 4p "$TMP/demo.txt")"
 DEMO_SHA="$(sed -n 5p "$TMP/demo.txt")"
 WAD_SHA="$(shasum -a 256 "$WAD_PATH" | cut -d' ' -f1)"
+SF_SIZE="" SF_SHA1=""
+if [ "$MUSIC" = fluidsynth ]; then
+  SF_SIZE="$(wc -c < "$SOUNDFONT" | tr -d ' ')"
+  SF_SHA1="$(shasum -a 1 "$SOUNDFONT" | cut -d' ' -f1)" || die "could not hash $SOUNDFONT."
+fi
 if [ -z "$TIME_LIMIT" ]; then
   # A backstop, not the stop: the app exits when the demo ends and that ends
   # the recording. Real-time playback gets its length plus launch slack.
@@ -276,14 +325,17 @@ write_conditions() {
   P_GAME="$GAME" P_DEMO="$DEMO" P_DEMO_SHA="$DEMO_SHA" P_MODE="$MODE" P_MAP="$MAP" \
   P_SKILL="$SKILL" P_TICS="$TICS" P_SECONDS="$DEMO_SECONDS" P_LIMIT="$TIME_LIMIT" \
   P_RUNS="$RUNS" P_NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)" P_SIGNING="$SIGNING_MODE" \
+  P_MUSIC="$MUSIC" P_MIDI="$MIDI_PLAYER" P_SF="${SF_NAME:-}" P_SF_SIZE="$SF_SIZE" \
+  P_SF_SHA1="$SF_SHA1" P_SF_REUSE="$REUSE_SOUNDFONT" P_FL="$FL_FLAG" \
   python3 - "$OUT/conditions.json" "$TMP/runs.tsv" <<'PY'
 import json, os, sys
 e = os.environ
 runs = []
 for line in open(sys.argv[2]):
-    n, trace, status, seconds, toc = line.rstrip("\n").split("\t")
+    n, trace, status, seconds, toc, report, played = line.rstrip("\n").split("\t")
     runs.append({"run": int(n), "trace": trace, "xctrace_exit": int(status),
-                 "wall_seconds": int(seconds), "toc": toc or None})
+                 "wall_seconds": int(seconds), "toc": toc or None,
+                 "session_report": report or None, "music_played": played or None})
 json.dump({
     "measurement": e["P_PLUMBING"] != "1",
     "note": e["P_NOTE"],
@@ -301,6 +353,13 @@ json.dump({
                  "map": e["P_MAP"], "skill": e["P_SKILL"], "tics": e["P_TICS"],
                  "demo_seconds_at_35hz": e["P_SECONDS"],
                  "engine_arguments": ["-" + e["P_MODE"], e["P_DEMO"], "-nogui"]},
+    "music": {"device": e["P_MUSIC"], "midi_player_string": e["P_MIDI"],
+              "soundfont": {"name": e["P_SF"], "size_bytes": int(e["P_SF_SIZE"]),
+                            "sha1": e["P_SF_SHA1"],
+                            "copied_this_session": e["P_SF_REUSE"] != "1"}
+                           if e["P_MUSIC"] == "fluidsynth" else None,
+              "fl_effects": "on" if e["P_FL"] == "1" else "off",
+              "fl_reverb": int(e["P_FL"]), "fl_chorus": int(e["P_FL"])},
     "time_limit": e["P_LIMIT"],
     "runs_requested": int(e["P_RUNS"]),
     "runs": runs,
@@ -316,6 +375,7 @@ if [ "$PLUMBING" = 1 ]; then
 fi
 write_conditions
 echo "profile-session: $TEMPLATE, $RUNS runs, Release, $WAD $DEMO ($MAP, -$MODE)"
+echo "profile-session: music $MIDI_PLAYER, FluidSynth effects $FL_EFFECTS"
 echo "profile-session: $DEV_NAME -- $DEV_MODEL ($DEV_PRODUCT), $OS_VERSION ($OS_BUILD), $REALITY"
 echo "profile-session: app $COMMIT, output $OUT"
 
@@ -377,11 +437,97 @@ else
     || die "could not copy $WAD into the app on the phone; see $OUT/install.log"
 fi
 
+# Files in the app's data container, by container-relative path: the
+# simulator's is a folder on this Mac, the phone's is reached by devicectl.
+# Copies a local file into the app; returns nonzero when the copy fails.
+to_app() {
+  if [ "$PLUMBING" = 1 ]; then
+    mkdir -p "$CONTAINER/$(dirname "$2")" && cp "$1" "$CONTAINER/$2"
+  else
+    xcrun devicectl device copy to --device "$UDID" --domain-type appDataContainer \
+      --domain-identifier "$BUNDLE_ID" --source "$1" --destination "$2" >> "$OUT/install.log" 2>&1
+  fi
+}
+# Copies a file out of the app; returns nonzero when there is none to copy.
+from_app() {
+  if [ "$PLUMBING" = 1 ]; then
+    [ -f "$CONTAINER/$1" ] && cp "$CONTAINER/$1" "$2"
+  else
+    xcrun devicectl device copy from --device "$UDID" --domain-type appDataContainer \
+      --domain-identifier "$BUNDLE_ID" --source "$1" --destination "$2" >> "$OUT/install.log" 2>&1
+  fi
+}
+
+# The music (issue #612). The SoundFont goes in the one folder the engine
+# lists SoundFonts from, under its own name, which is the device's name.
+SF_DEST="Library/Application Support/SoundFonts/${SF_NAME:-}"
+if [ "$MUSIC" = fluidsynth ] && [ "$REUSE_SOUNDFONT" = 0 ]; then
+  echo "profile-session: copying $SF_NAME ($SF_SIZE bytes) into the app"
+  to_app "$SOUNDFONT" "$SF_DEST" \
+    || die "could not copy $SF_NAME into the app's SoundFonts folder; see $OUT/install.log"
+elif [ "$MUSIC" = fluidsynth ]; then
+  echo "profile-session: --reuse-soundfont: playing the $SF_NAME already in the app, not copying it"
+  if [ "$PLUMBING" = 1 ] && [ ! -f "$CONTAINER/$SF_DEST" ]; then
+    die "--reuse-soundfont: the simulator's app has no $SF_NAME to reuse." \
+        "Run once without --reuse-soundfont first."
+  fi
+fi
+# woof.cfg names the device and the effects. The engine's own file is kept,
+# with only these three lines changed; without one (a fresh install) the
+# engine fills in every other setting with its default at the first session.
+CFG="Library/Application Support/woof/woof.cfg"
+rm -f "$TMP/woof.cfg"
+from_app "$CFG" "$TMP/woof.cfg" || true
+[ -f "$TMP/woof.cfg" ] || : > "$TMP/woof.cfg"
+P_MIDI="$MIDI_PLAYER" P_FL="$FL_FLAG" python3 - "$TMP/woof.cfg" <<'PY'
+import os, sys
+path = sys.argv[1]
+want = {"midi_player_string": '"%s"' % os.environ["P_MIDI"],
+        "fl_reverb": os.environ["P_FL"], "fl_chorus": os.environ["P_FL"]}
+lines = open(path, encoding="utf-8", errors="surrogateescape").read().split("\n")
+if lines and lines[-1] == "":
+    lines.pop()
+out, seen = [], set()
+for line in lines:
+    key = line.split(None, 1)[0] if line.strip() else ""
+    if key in want:
+        if key not in seen:
+            out.append("%-35s %s" % (key, want[key]))
+            seen.add(key)
+        continue
+    out.append(line)
+out += ["%-35s %s" % (k, v) for k, v in want.items() if k not in seen]
+open(path, "w", encoding="utf-8", errors="surrogateescape").write("\n".join(out) + "\n")
+PY
+to_app "$TMP/woof.cfg" "$CFG" || die "could not write the app's woof.cfg; see $OUT/install.log"
+cp "$TMP/woof.cfg" "$OUT/woof.cfg"
+
+# Each launch is told its run's label, and its report must carry it back:
+# a report an earlier launch left in the app is never read as this run's.
+RUN_LABEL="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+REPORT="Library/Caches/profile-session.json"
+# Prints the device the report at $1 says played, after checking it is the
+# report of run label $2; prints nothing and returns 1 for a stale or
+# unreadable one.
+report_device() {
+  python3 - "$1" "$2" <<'PY'
+import json, re, sys
+try:
+    r = json.load(open(sys.argv[1]))
+except (OSError, ValueError):
+    sys.exit(1)
+if not isinstance(r, dict) or r.get("run") != sys.argv[2]:
+    sys.exit(1)
+m = re.match(r"dev=([^|]*)", r.get("music_state") or "")
+print(m.group(1) if m else "")
+PY
+}
+
 n=1
 while [ "$n" -le "$RUNS" ]; do
   trace="$OUT/run-$n.trace"
   # Only output from this recording may satisfy the trace check below.
-  rm -rf "$trace" "$OUT/run-$n.toc.xml"
+  rm -rf "$trace" "$OUT/run-$n.toc.xml" "$OUT/run-$n.session.json"
   echo "profile-session: run $n of $RUNS -- recording (limit $TIME_LIMIT)"
   started="$(date +%s)"
   status=0
@@ -390,7 +536,7 @@ while [ "$n" -le "$RUNS" ]; do
   xcrun xctrace record --template "$TEMPLATE" --device "$UDID" \
     --time-limit "$TIME_LIMIT" --output "$trace" --run-name "run-$n" --no-prompt \
     --env "WADDLE_PROFILE_GAME=$GAME" --env "WADDLE_PROFILE_DEMO=$DEMO" \
-    --env "WADDLE_PROFILE_MODE=$MODE" \
+    --env "WADDLE_PROFILE_MODE=$MODE" --env "WADDLE_PROFILE_RUN=$RUN_LABEL-$n" \
     --launch -- "$BUNDLE_ID" > "$OUT/run-$n.xctrace.log" 2>&1 || status=$?
   seconds="$(( $(date +%s) - started ))"
   [ -d "$trace" ] || die "run $n left no trace (xctrace exit $status); see $OUT/run-$n.xctrace.log"
@@ -402,8 +548,25 @@ while [ "$n" -le "$RUNS" ]; do
   else
     echo "profile-session: note: could not export a table of contents for run $n"
   fi
-  printf '%s\t%s\t%s\t%s\t%s\n' "$n" "run-$n.trace" "$status" "$seconds" "$toc" >> "$TMP/runs.tsv"
-  echo "profile-session: run $n done in ${seconds}s (xctrace exit $status)"
+  # The session report. A run with none (the app was killed, as the
+  # memory-limit run may be) is recorded as having none, not refused: the
+  # trace still shows what happened. A run that played other music is.
+  report="" played=""
+  if from_app "$REPORT" "$OUT/run-$n.session.json" \
+     && played="$(report_device "$OUT/run-$n.session.json" "$RUN_LABEL-$n")"; then
+    report="run-$n.session.json"
+  else
+    rm -f "$OUT/run-$n.session.json"
+    echo "profile-session: warning: run $n left no session report of its own (did the app exit early?)"
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "run-$n.trace" "$status" "$seconds" "$toc" \
+    "$report" "$played" >> "$TMP/runs.tsv"
+  if [ -n "$report" ] && [ "$played" != "$MIDI_PLAYER" ]; then
+    write_conditions
+    die "run $n played '$played', not '$MIDI_PLAYER': it is not the measurement asked for." \
+        "See $OUT/run-$n.session.json (music_state names any fallback)."
+  fi
+  echo "profile-session: run $n done in ${seconds}s (xctrace exit $status)${played:+, music: $played}"
   n=$(( n + 1 ))
 done
 write_conditions

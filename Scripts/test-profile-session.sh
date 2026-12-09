@@ -4,7 +4,10 @@
 # Fully HERMETIC, bar case 14: the script runs from a throwaway repository
 # with a stub check-engine-fresh.sh and a forty-line WAD, and `xcrun` and
 # `xcodebuild` are stubs on PATH that log their arguments. No device, no
-# simulator, no Xcode build and no Instruments recording is touched.
+# simulator, no Xcode build and no Instruments recording is touched. The
+# app's data container is a folder ($TMP/phone for the phone, reached by the
+# devicectl stub; $TMP/container for the simulator), and the xctrace stub
+# plays the app's part: it reads woof.cfg and writes the session report.
 #
 # What it cannot prove is that a real xctrace accepts these command lines on
 # a real phone; --simulator-plumbing-check is the nearest thing to that.
@@ -68,16 +71,40 @@ case "$1 $2 ${3:-}" in
   "devicectl device install"|"simctl bootstatus "*|"simctl install "*) exit 0 ;;
   "devicectl device copy")
     [ -z "${STUB_COPY_FAIL:-}" ] || { echo "devicectl: the device is locked" >&2; exit 1; }
+    # The phone's app data container is the folder $STUB_PHONE_FS.
+    dir="$4" src="" dst=""
+    while [ $# -gt 0 ]; do
+      case "$1" in --source) src="$2"; shift ;; --destination) dst="$2"; shift ;; esac
+      shift
+    done
+    if [ "$dir" = to ]; then
+      case "$dst" in *"${STUB_COPY_TO_FAIL:-//none//}"*) echo "devicectl: copy failed" >&2; exit 1 ;; esac
+      mkdir -p "$STUB_PHONE_FS/$(dirname "$dst")"; cp "$src" "$STUB_PHONE_FS/$dst"
+    else
+      [ -f "$STUB_PHONE_FS/$src" ] || { echo "devicectl: no such file" >&2; exit 1; }
+      cp "$STUB_PHONE_FS/$src" "$dst"
+    fi
     exit 0 ;;
   "simctl get_app_container "*)
     [ -z "${STUB_COPY_FAIL:-}" ] || { echo "simctl: no such app" >&2; exit 1; }
     mkdir -p "$STUB_CONTAINER"; echo "$STUB_CONTAINER"; exit 0 ;;
   "xctrace list templates") printf '== Standard Templates ==\nProcessor Trace\nTime Profiler\n'; exit 0 ;;
   "xctrace record "*)
+    fs="$STUB_PHONE_FS" label=""
     while [ $# -gt 0 ]; do
       if [ "$1" = --output ] && [ -z "${STUB_NO_TRACE:-}" ]; then mkdir -p "$2"; fi
+      if [ "$1" = --device ] && [ "$2" = "$STUB_SIM" ]; then fs="$STUB_CONTAINER"; fi
+      case "$1 ${2:-}" in "--env WADDLE_PROFILE_RUN="*) label="${2#WADDLE_PROFILE_RUN=}" ;; esac
       shift
     done
+    # The app: plays the device woof.cfg names (or $STUB_PLAYED) and writes
+    # its session report, labelled with its run, unless $STUB_NO_REPORT.
+    if [ -z "${STUB_NO_REPORT:-}" ]; then
+      played="${STUB_PLAYED:-$(sed -n 's/^midi_player_string *"\(.*\)"$/\1/p' "$fs/Library/Application Support/woof/woof.cfg")}"
+      mkdir -p "$fs/Library/Caches"
+      printf '{"run": "%s", "music_state": "dev=%s|fmt=MIDI|fallback=", "music": {"underruns": 0}}\n' \
+        "$label" "$played" > "$fs/Library/Caches/profile-session.json"
+    fi
     # Non-zero on purpose: a target that ends itself makes xctrace do this.
     exit 54 ;;
   "xctrace export "*)
@@ -103,11 +130,15 @@ run() {
   : > "$CALLS"
   rm -rf "$REPO/build"
   if [ "${REUSE_OUTPUT:-}" != 1 ]; then rm -rf "$TMP/o"; fi
+  if [ "${KEEP_APP_DATA:-}" != 1 ]; then rm -rf "$TMP/phone" "$TMP/container"; fi
+  mkdir -p "$TMP/phone"
   RC=0
   env PATH="$TMP/bin:/usr/bin:/bin" CALLS="$CALLS" STUB_REPO="$REPO" \
       STUB_DEVICES="${DEVICES:-$TMP/both.json}" STUB_DEVICECTL_FAIL="${DEVICECTL_FAIL:-}" \
       STUB_NO_TRACE="${NO_TRACE:-}" STUB_EXPORT_FAIL="${EXPORT_FAIL:-}" \
       STUB_COPY_FAIL="${COPY_FAIL:-}" STUB_CONTAINER="$TMP/container" \
+      STUB_PHONE_FS="$TMP/phone" STUB_SIM="$SIM" STUB_PLAYED="${PLAYED:-}" \
+      STUB_NO_REPORT="${NO_REPORT:-}" STUB_COPY_TO_FAIL="${COPY_TO_FAIL:-}" \
       "$REPO/Scripts/profile-session.sh" --output-dir "$TMP/o" "$@" > "$TMP/out" 2>&1 || RC=$?
 }
 refused() {  # label, expected message; nothing may have been built or recorded
@@ -165,7 +196,7 @@ done
 grep -q "devicectl device install app --device $PHONE .*Release-iphoneos/Waddle.app" "$CALLS" \
   || fail "the Release device app was not installed"
 [ "$(grep -c 'xctrace record' "$CALLS")" = 2 ] || fail "expected 2 recordings by default"
-grep -q "xctrace record --template Processor Trace --device $PHONE --time-limit 70s --output $TMP/o/run-2.trace .*--env WADDLE_PROFILE_GAME=Freedoom Phase 2 --env WADDLE_PROFILE_DEMO=demo1 --env WADDLE_PROFILE_MODE=playdemo --launch -- cat.milo.waddle" "$CALLS" \
+grep -q "xctrace record --template Processor Trace --device $PHONE --time-limit 70s --output $TMP/o/run-2.trace .*--env WADDLE_PROFILE_GAME=Freedoom Phase 2 --env WADDLE_PROFILE_DEMO=demo1 --env WADDLE_PROFILE_MODE=playdemo --env WADDLE_PROFILE_RUN=[0-9]*T[0-9]*Z-[0-9]*-2 --launch -- cat.milo.waddle" "$CALLS" \
   || { cat "$CALLS" >&2; fail "the record command line is not the expected one"; }
 pass "a device run builds Release, installs, and records twice"
 
@@ -267,6 +298,142 @@ COPY_FAIL=1 run --simulator-plumbing-check --device "$SIM"
 [ "$RC" -ne 0 ] || fail "a failed IWAD copy to the simulator was not refused"
 if grep -q "xctrace record" "$CALLS"; then fail "recorded although the simulator has no IWAD"; fi
 pass "no recording without the IWAD in the app"
+
+# 15. Music (issue #612). FluidSynth with no SoundFont plays SONiVOX, so a
+#     run asking for it would be a SONiVOX trace labelled FluidSynth.
+printf 'RIFF....sfbk' > "$TMP/Test GM.sf2"
+printf 'not a soundfont' > "$TMP/notes.txt"
+run --music fluidsynth
+refused "fluidsynth without a SoundFont is refused" "needs --soundfont"
+run --music fluidsynth --soundfont "$TMP/missing.sf2"
+refused "a SoundFont that is not there is refused" "no such file"
+run --music fluidsynth --soundfont "$TMP/notes.txt"
+refused "a file the engine would not list is refused" "only .sf2 and .sf3"
+run --music eas --soundfont "$TMP/Test GM.sf2"
+refused "a SoundFont with --music eas is refused" "is for --music fluidsynth"
+run --reuse-soundfont
+refused "--reuse-soundfont without fluidsynth is refused" "reuse-soundfont is for --music fluidsynth"
+run --music timidity
+refused "an unknown --music is refused" "must be eas or fluidsynth"
+run --music fluidsynth --soundfont "$TMP/Test GM.sf2" --fl-effects maybe
+refused "an unknown --fl-effects is refused" "takes 'on' or 'off'"
+
+# 16. A FluidSynth run: the SoundFont lands in the app's SoundFonts folder,
+#     woof.cfg names it with the effects asked for, and conditions.json says
+#     which device, which file (name, size, SHA-1) and which effects.
+SF_SHA1="$(shasum -a 1 "$TMP/Test GM.sf2" | cut -d' ' -f1)"
+mkdir -p "$TMP/phone/Library/Application Support/woof"
+run --music fluidsynth --soundfont "$TMP/Test GM.sf2" --fl-effects on
+[ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "a FluidSynth run exited $RC"; }
+cmp -s "$TMP/Test GM.sf2" "$TMP/phone/Library/Application Support/SoundFonts/Test GM.sf2" \
+  || fail "the SoundFont was not copied into the app's SoundFonts folder"
+grep -q "devicectl device copy to --device $PHONE --domain-type appDataContainer --domain-identifier cat.milo.waddle --source $TMP/Test GM.sf2 --destination Library/Application Support/SoundFonts/Test GM.sf2" "$CALLS" \
+  || fail "the SoundFont copy is not the expected devicectl command"
+cfg="$TMP/phone/Library/Application Support/woof/woof.cfg"
+grep -qx 'midi_player_string  *"FluidSynth: Test GM.sf2"' "$cfg" || fail "woof.cfg does not name the SoundFont's device"
+grep -qx 'fl_reverb  *1' "$cfg" && grep -qx 'fl_chorus  *1' "$cfg" || fail "woof.cfg does not turn the effects on"
+for pair in "music.device=fluidsynth" "music.midi_player_string=FluidSynth: Test GM.sf2" \
+            "music.soundfont.name=Test GM.sf2" "music.soundfont.size_bytes=12" \
+            "music.soundfont.sha1=$SF_SHA1" "music.soundfont.copied_this_session=True" \
+            "music.fl_effects=on" "music.fl_reverb=1" "music.fl_chorus=1"; do
+  [ "$(json "${pair%%=*}")" = "${pair#*=}" ] || fail "conditions.json ${pair%%=*} is '$(json "${pair%%=*}")', wanted '${pair#*=}'"
+done
+pass "a FluidSynth run copies the SoundFont, sets woof.cfg and records device, file and effects"
+
+# 16b. Each run's own session report is copied beside its trace and named
+#      in conditions.json, with the device it says played.
+for n in 1 2; do
+  [ -f "$TMP/o/run-$n.session.json" ] || fail "run $n's session report was not copied beside its trace"
+done
+[ "$(python3 -c 'import json,sys; print([(r["session_report"], r["music_played"]) for r in json.load(open(sys.argv[1]))["runs"]])' "$TMP/o/conditions.json")" \
+  = "[('run-1.session.json', 'FluidSynth: Test GM.sf2'), ('run-2.session.json', 'FluidSynth: Test GM.sf2')]" ] \
+  || fail "conditions.json does not name each run's report and the device it played"
+grep -q "devicectl device copy from --device $PHONE .*--source Library/Caches/profile-session.json --destination $TMP/o/run-2.session.json" "$CALLS" \
+  || fail "the report is not copied out of the phone's app"
+pass "each run's session report lands beside its trace"
+
+# 16c. The default is SONiVOX with the effects off, said as plainly.
+run
+[ "$RC" -eq 0 ] || fail "a default run exited $RC"
+[ "$(json music.device)" = eas ] && [ "$(json music.soundfont)" = None ] && [ "$(json music.fl_effects)" = off ] \
+  && [ "$(json music.midi_player_string)" = "SONiVOX EAS Wavetable" ] || fail "the default music is not recorded as SONiVOX, no SoundFont, effects off"
+grep -qx 'midi_player_string  *"SONiVOX EAS Wavetable"' "$TMP/phone/Library/Application Support/woof/woof.cfg" \
+  || fail "a default run does not set SONiVOX in woof.cfg"
+if grep -q "SoundFonts/" "$CALLS"; then fail "a SONiVOX run copied a SoundFont"; fi
+pass "a default run plays SONiVOX and records it"
+
+# 16d. The engine's own woof.cfg is kept: only the three lines change, each
+#      once, even where the file held one twice.
+mkdir -p "$TMP/phone/Library/Application Support/woof"
+printf 'sfx_volume                          8\nmidi_player_string                  "OPL3 Emulation: GENMIDI"\nfl_reverb 0\nscreenblocks 10\nmidi_player_string "x"\n' \
+  > "$TMP/phone/Library/Application Support/woof/woof.cfg"
+KEEP_APP_DATA=1 run --music fluidsynth --soundfont "$TMP/Test GM.sf2"
+[ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "a run over an existing woof.cfg exited $RC"; }
+cfg="$TMP/phone/Library/Application Support/woof/woof.cfg"
+grep -qx 'sfx_volume                          8' "$cfg" && grep -qx 'screenblocks 10' "$cfg" \
+  || fail "woof.cfg lost a line the run does not set"
+[ "$(grep -c '^midi_player_string ' "$cfg")" = 1 ] && [ "$(grep -c '^fl_reverb ' "$cfg")" = 1 ] \
+  && [ "$(grep -c '^fl_chorus ' "$cfg")" = 1 ] || fail "woof.cfg does not hold each set key exactly once"
+grep -qx 'fl_reverb  *0' "$cfg" || fail "--fl-effects off (the default) did not turn reverb off"
+pass "woof.cfg keeps every other line and holds each set key once"
+
+# 17. --reuse-soundfont: the copy already in the app plays, and none is made,
+#     so a run after a reboot reads it cold.
+mkdir -p "$TMP/phone/Library/Application Support/SoundFonts"
+echo "already on the phone" > "$TMP/phone/Library/Application Support/SoundFonts/Test GM.sf2"
+KEEP_APP_DATA=1 run --music fluidsynth --soundfont "$TMP/Test GM.sf2" --reuse-soundfont
+[ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "a --reuse-soundfont run exited $RC"; }
+if grep -q -- "--source $TMP/Test GM.sf2" "$CALLS"; then fail "--reuse-soundfont copied the SoundFont"; fi
+grep -qx "already on the phone" "$TMP/phone/Library/Application Support/SoundFonts/Test GM.sf2" \
+  || fail "--reuse-soundfont replaced the copy on the phone"
+[ "$(json music.soundfont.copied_this_session)" = False ] || fail "conditions.json does not say the SoundFont was reused"
+[ "$(json music.soundfont.sha1)" = "$SF_SHA1" ] || fail "a reused SoundFont is not identified by the file named"
+pass "--reuse-soundfont does not copy, and says so"
+
+# 17b. On a simulator, whose container is readable, there must be a copy to
+#      reuse; once there is, it is left alone.
+run --simulator-plumbing-check --device "$SIM" --music fluidsynth --soundfont "$TMP/Test GM.sf2" --reuse-soundfont
+[ "$RC" -ne 0 ] && grep -q "has no Test GM.sf2 to reuse" "$TMP/out" || fail "a simulator with nothing to reuse was not refused"
+if grep -q "xctrace record" "$CALLS"; then fail "recorded with nothing to reuse"; fi
+mkdir -p "$TMP/container/Library/Application Support/SoundFonts"
+echo "already in the simulator" > "$TMP/container/Library/Application Support/SoundFonts/Test GM.sf2"
+KEEP_APP_DATA=1 run --simulator-plumbing-check --device "$SIM" --music fluidsynth --soundfont "$TMP/Test GM.sf2" --reuse-soundfont
+[ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "a simulator --reuse-soundfont run exited $RC"; }
+grep -qx "already in the simulator" "$TMP/container/Library/Application Support/SoundFonts/Test GM.sf2" \
+  || fail "--reuse-soundfont replaced the simulator's copy"
+run --simulator-plumbing-check --device "$SIM" --music fluidsynth --soundfont "$TMP/Test GM.sf2"
+cmp -s "$TMP/Test GM.sf2" "$TMP/container/Library/Application Support/SoundFonts/Test GM.sf2" \
+  || fail "the plumbing check did not copy the SoundFont into the simulator's app"
+[ -f "$TMP/o/run-2.session.json" ] || fail "the plumbing check did not copy the simulator's report"
+pass "the simulator path copies, reuses only what is there, and reads the report"
+
+# 18. A run that played something else (a fallback to SONiVOX) is refused,
+#     and conditions.json still says what happened.
+PLAYED="SONiVOX EAS Wavetable" run --music fluidsynth --soundfont "$TMP/Test GM.sf2"
+[ "$RC" -ne 0 ] && grep -q "run 1 played 'SONiVOX EAS Wavetable', not 'FluidSynth: Test GM.sf2'" "$TMP/out" \
+  || { cat "$TMP/out" >&2; fail "a run that fell back to SONiVOX was not refused"; }
+[ "$(grep -c 'xctrace record' "$CALLS")" = 1 ] || fail "kept recording after a run played the wrong device"
+[ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["runs"][0]["music_played"])' "$TMP/o/conditions.json")" = "SONiVOX EAS Wavetable" ] \
+  || fail "conditions.json does not record what the refused run played"
+pass "a run that played other music is refused"
+
+# 19. A report another launch left behind is not this run's: with the app
+#     writing none, the stale one is not copied as if it were.
+mkdir -p "$TMP/phone/Library/Caches"
+echo '{"run": "20200101T000000Z-1-1", "music_state": "dev=SONiVOX EAS Wavetable|"}' > "$TMP/phone/Library/Caches/profile-session.json"
+KEEP_APP_DATA=1 NO_REPORT=1 run
+[ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "a run with no report exited $RC"; }
+grep -q "run 1 left no session report" "$TMP/out" || fail "a missing report was not mentioned"
+[ ! -e "$TMP/o/run-1.session.json" ] || fail "a stale report was kept as this run's"
+[ "$(python3 -c 'import json,sys; print([r["session_report"] for r in json.load(open(sys.argv[1]))["runs"]])' "$TMP/o/conditions.json")" = "[None, None]" ] \
+  || fail "conditions.json names a report the runs did not write"
+pass "a stale report is never read as a run's own"
+
+# 20. A SoundFont that cannot be copied stops the run before any recording.
+COPY_TO_FAIL="SoundFonts/" run --music fluidsynth --soundfont "$TMP/Test GM.sf2"
+[ "$RC" -ne 0 ] && grep -q "could not copy Test GM.sf2" "$TMP/out" || fail "a failed SoundFont copy was not refused"
+if grep -q "xctrace record" "$CALLS"; then fail "recorded although the SoundFont is not in the app"; fi
+pass "no recording without the SoundFont in the app"
 
 # 14. LIVE, against this checkout: the seam is compiled in by exactly one
 #     symbol, and only profile-session.sh may set it. If an archive, CI or
