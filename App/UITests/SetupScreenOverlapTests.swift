@@ -357,6 +357,13 @@ final class SetupScreenOverlapTests: XCTestCase {
         let target = CGPoint(x: row.drawn.maxX + defaultUse.width * 0.15, y: row.drawn.midY)
         let offset = [Double((target.x - defaultUse.midX) / scale), Double((target.y - defaultUse.midY) / scale)]
         walker.closeMenus()
+        // End the session before terminating: during one the engine ignores
+        // SIGTERM (woof_ios.c), so XCTest's terminate then waits on Xcode's
+        // SIGKILL fallback, which on a CI runner sometimes never comes
+        // (docs/learnings/terminate-during-an-engine-session.md).
+        releaseAutoquit()
+        XCTAssertTrue(app.staticTexts["engineExitLabel"].waitForExistence(timeout: 60),
+                      "the measuring session never ended")
         app.terminate()
 
         // Second launch, USE moved. The argument domain holds it for this
