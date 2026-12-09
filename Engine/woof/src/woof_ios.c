@@ -7,6 +7,7 @@
 #include <locale.h>
 #include <pthread.h>
 #include <setjmp.h>
+#include <stdatomic.h>
 #include <signal.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
@@ -232,6 +233,105 @@ const char *WoofIOS_DebugAutomapBounds(void)
 extern void (*WoofIOS_TicHook)(void);
 static int midi_reapplies;
 
+// --- Session cost counters (issue #612; woof_ios.h) ---
+// The music thread writes the buffer counters and the main thread reads
+// them after the session, once that thread has been joined; atomics keep a
+// read during a session (a debugger, a future HUD) from tearing a value.
+static _Atomic uint64_t session_synth_ns;
+static _Atomic uint64_t session_frames_rendered;
+static _Atomic uint64_t session_audio_ns;
+static _Atomic int session_sample_rate;
+static _Atomic uint64_t session_buffers_rendered;
+static _Atomic uint64_t session_worst_buffer_ns;
+static _Atomic uint64_t session_underruns;
+static _Atomic int64_t session_soundfont_load_ns = -1;
+static _Atomic int session_soundfont_loads;
+static uint64_t session_run_started_ns;
+static int64_t session_first_level_frame_ns = -1;
+
+static void ResetSessionCounters(void)
+{
+    atomic_store_explicit(&session_synth_ns, 0, memory_order_relaxed);
+    atomic_store_explicit(&session_frames_rendered, 0, memory_order_relaxed);
+    atomic_store_explicit(&session_audio_ns, 0, memory_order_relaxed);
+    atomic_store_explicit(&session_sample_rate, 0, memory_order_relaxed);
+    atomic_store_explicit(&session_buffers_rendered, 0, memory_order_relaxed);
+    atomic_store_explicit(&session_worst_buffer_ns, 0, memory_order_relaxed);
+    atomic_store_explicit(&session_underruns, 0, memory_order_relaxed);
+    atomic_store_explicit(&session_soundfont_load_ns, -1, memory_order_relaxed);
+    atomic_store_explicit(&session_soundfont_loads, 0, memory_order_relaxed);
+    session_first_level_frame_ns = -1;
+    session_run_started_ns = SDL_GetTicksNS();
+}
+
+void WoofIOS_CountMusicBuffer(uint64_t ns, int frames, int rate)
+{
+    atomic_fetch_add_explicit(&session_synth_ns, ns, memory_order_relaxed);
+    if (frames > 0 && rate > 0)
+    {
+        atomic_fetch_add_explicit(&session_audio_ns,
+                                  (uint64_t)frames * 1000000000u / (uint64_t)rate,
+                                  memory_order_relaxed);
+        atomic_store_explicit(&session_sample_rate, rate, memory_order_relaxed);
+    }
+    if (frames > 0)
+    {
+        atomic_fetch_add_explicit(&session_frames_rendered, (uint64_t)frames,
+                                  memory_order_relaxed);
+        atomic_fetch_add_explicit(&session_buffers_rendered, 1,
+                                  memory_order_relaxed);
+    }
+    // One writer (the music thread), so a plain compare-then-store is enough.
+    if (ns > atomic_load_explicit(&session_worst_buffer_ns, memory_order_relaxed))
+    {
+        atomic_store_explicit(&session_worst_buffer_ns, ns, memory_order_relaxed);
+    }
+}
+
+void WoofIOS_CountMusicUnderrun(void)
+{
+    atomic_fetch_add_explicit(&session_underruns, 1, memory_order_relaxed);
+}
+
+void WoofIOS_CountSoundFontLoad(uint64_t ns)
+{
+    atomic_store_explicit(&session_soundfont_load_ns, (int64_t)ns, memory_order_relaxed);
+    atomic_fetch_add_explicit(&session_soundfont_loads, 1, memory_order_relaxed);
+}
+
+void WoofIOS_MarkFrameDrawn(bool in_level)
+{
+    if (in_level && session_first_level_frame_ns < 0)
+    {
+        session_first_level_frame_ns =
+            (int64_t)(SDL_GetTicksNS() - session_run_started_ns);
+    }
+}
+
+void WoofIOS_GetSessionCounters(WoofIOS_SessionCounters *out)
+{
+    if (out == NULL)
+    {
+        return;
+    }
+    out->synth_ns = atomic_load_explicit(&session_synth_ns, memory_order_relaxed);
+    out->frames_rendered =
+        atomic_load_explicit(&session_frames_rendered, memory_order_relaxed);
+    out->audio_ns = atomic_load_explicit(&session_audio_ns, memory_order_relaxed);
+    out->sample_rate =
+        atomic_load_explicit(&session_sample_rate, memory_order_relaxed);
+    out->buffers_rendered =
+        atomic_load_explicit(&session_buffers_rendered, memory_order_relaxed);
+    out->worst_buffer_ns =
+        atomic_load_explicit(&session_worst_buffer_ns, memory_order_relaxed);
+    out->underruns = atomic_load_explicit(&session_underruns, memory_order_relaxed);
+    out->soundfont_load_ns =
+        atomic_load_explicit(&session_soundfont_load_ns, memory_order_relaxed);
+    out->soundfont_loads =
+        atomic_load_explicit(&session_soundfont_loads, memory_order_relaxed);
+    out->run_to_first_level_frame_ns = session_first_level_frame_ns;
+}
+
 int WoofIOS_Run(int argc, char **argv)
 {
     // Because the host app's main() is SwiftUI's synthesized entry point
@@ -243,6 +343,10 @@ int WoofIOS_Run(int argc, char **argv)
     // (idempotent flag set), which matters since WoofIOS_Run may run
     // again for a later session.
     SDL_SetMainReady();
+
+    // Issue #612: the cost counters start here, so the time to the first
+    // level frame covers everything this call does before it.
+    ResetSessionCounters();
 
     // Allow every interface orientation for the SDL-owned game window
     // (Plan 4 Task 7b, all-orientations + iPadOS windowed multitasking).

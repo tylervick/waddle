@@ -43,6 +43,11 @@ typedef fluid_long_long_t fluid_int_t;
 #include "w_wad.h"
 #include "z_zone.h"
 
+#ifdef WOOF_IOS
+#include <SDL3/SDL_timer.h>
+#include "woof_ios.h"
+#endif
+
 static const char *soundfont_dirs = "";
 static int fl_polyphony;
 static boolean fl_interpolation;
@@ -356,6 +361,12 @@ static boolean I_FL_InitStream(int device)
         return false;
     }
 
+#ifdef WOOF_IOS
+    // Waddle patch (#612): the SoundFont load's time, for the session
+    // counters (WoofIOS_GetSessionCounters). Both loads below are timed.
+    const Uint64 load_start = SDL_GetTicksNS();
+#endif
+
     lumpnum = W_CheckNumForName("SNDFONT");
     if (lumpnum >= 0)
     {
@@ -399,6 +410,10 @@ static boolean I_FL_InitStream(int device)
         FreeSynthAndSettings();
         return false;
     }
+
+#ifdef WOOF_IOS
+    WoofIOS_CountSoundFontLoad(SDL_GetTicksNS() - load_start);
+#endif
 
     I_Printf(VB_INFO, "FluidSynth Init: Using '%s'.",
              lumpnum >= 0 ? "SNDFONT lump" : soundfonts[device]);

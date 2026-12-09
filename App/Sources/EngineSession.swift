@@ -327,9 +327,18 @@ enum EngineSession {
         }
         #endif
 
+        #if DEBUG || WADDLE_PROFILE_HARNESS
+        // Issue #612: a profiled session reports its cost counters and memory.
+        let profileStart = ProfileHarness.request(environment: ProcessInfo.processInfo.environment)
+            .map { _ in ProfileHarness.SessionStart.now() }
+        #endif
+
         var argv: [UnsafeMutablePointer<CChar>?] = effectiveArguments.map { strdup($0) }
         defer { argv.forEach { free($0) } }
         let code = WoofIOS_Run(Int32(effectiveArguments.count), &argv)
+        #if DEBUG || WADDLE_PROFILE_HARNESS
+        if let profileStart { ProfileHarness.writeReport(start: profileStart, exitCode: code) }
+        #endif
         lastErrorMessage = code == 0 ? nil
             : String(cString: WoofIOS_LastErrorMessage())
         let fallback = String(cString: WoofIOS_MusicFallback())

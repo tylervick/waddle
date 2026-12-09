@@ -2582,6 +2582,14 @@ void D_DoomMain(void)
       // Update display, next frame, with current state.
       if (screenvisible)
         D_Display();
+#ifdef WOOF_IOS
+      // Waddle patch (#612): stamps the session's first frame in a level,
+      // for WoofIOS_GetSessionCounters' run-to-first-level-frame time.
+      {
+          extern void WoofIOS_MarkFrameDrawn(bool in_level);
+          WoofIOS_MarkFrameDrawn(screenvisible && gamestate == GS_LEVEL);
+      }
+#endif
     }
 }
 
