@@ -17,7 +17,8 @@ Issue #612 adds the music: the CPU of the engine's music thread (named
 WoofMusic, where the synth renders), and the run's session report, which
 profile-session.sh copies beside the trace as run-N.session.json and which
 is read from there unless named: the synth's time per second of audio, the
-worst buffer, underruns, the SoundFont load, the time to the first level
+worst buffer while the song plays and at each song's start (budget B2
+reads the first), underruns, the SoundFont load, the time to the first level
 frame and the memory footprint.
 
 Attribution is by symbol name, so a Release build with symbols (the one
@@ -230,13 +231,20 @@ if audio_s > 0:
           f" = {synth/1e6/audio_s:.1f} ms per 1 s of audio")
 else:
     print(f"  synth: {synth/1e6:.0f} ms, no audio rendered")
-worst = m.get("worst_buffer_ns", 0)
-if rate:
-    buffer_ms = 1000 * BUFFER_FRAMES / rate
-    print(f"  worst buffer: {worst/1e6:.2f} ms of the {buffer_ms:.1f} ms a {BUFFER_FRAMES}-frame buffer"
-          f" plays at {rate} Hz ({100*worst/1e6/buffer_ms:.0f}%)")
-else:
-    print(f"  worst buffer: {worst/1e6:.2f} ms")
+# Two worsts: refills while the song plays (what can run the queue dry, and
+# what budget B2 is read against), and the four fills at each song's start,
+# made before the source plays, where dynamic sample loading reads samples.
+for label, key in (("worst buffer, playing (B2)", "worst_buffer_ns"),
+                   ("worst buffer, song-start prefill", "worst_prefill_buffer_ns")):
+    worst = m.get(key)
+    if worst is None:
+        print(f"  {label}: not in this report")
+    elif rate:
+        buffer_ms = 1000 * BUFFER_FRAMES / rate
+        print(f"  {label}: {worst/1e6:.2f} ms of the {buffer_ms:.1f} ms a {BUFFER_FRAMES}-frame buffer"
+              f" plays at {rate} Hz ({100*worst/1e6/buffer_ms:.0f}%)")
+    else:
+        print(f"  {label}: {worst/1e6:.2f} ms")
 print(f"  buffers {m.get('buffers_rendered', 0)}, underruns {m.get('underruns', 0)}")
 print(f"  SoundFont load: {msn(m.get('soundfont_load_ns'))} ({m.get('soundfont_loads', 0)} this session)")
 print(f"  WoofIOS_Run to first level frame: {msn(r.get('run_to_first_level_frame_ns'))}")

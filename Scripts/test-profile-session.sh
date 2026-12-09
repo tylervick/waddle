@@ -81,6 +81,7 @@ case "$1 $2 ${3:-}" in
       case "$dst" in *"${STUB_COPY_TO_FAIL:-//none//}"*) echo "devicectl: copy failed" >&2; exit 1 ;; esac
       mkdir -p "$STUB_PHONE_FS/$(dirname "$dst")"; cp "$src" "$STUB_PHONE_FS/$dst"
     else
+      case "$src" in *"${STUB_COPY_FROM_FAIL:-//none//}"*) echo "devicectl: the device is locked" >&2; exit 1 ;; esac
       [ -f "$STUB_PHONE_FS/$src" ] || { echo "devicectl: no such file" >&2; exit 1; }
       cp "$STUB_PHONE_FS/$src" "$dst"
     fi
@@ -130,7 +131,15 @@ run() {
   : > "$CALLS"
   rm -rf "$REPO/build"
   if [ "${REUSE_OUTPUT:-}" != 1 ]; then rm -rf "$TMP/o"; fi
-  if [ "${KEEP_APP_DATA:-}" != 1 ]; then rm -rf "$TMP/phone" "$TMP/container"; fi
+  if [ "${KEEP_APP_DATA:-}" != 1 ]; then
+    rm -rf "$TMP/phone" "$TMP/container"
+    # A phone whose app has played a game: it has its own woof.cfg.
+    if [ "${NO_PHONE_CFG:-}" != 1 ]; then
+      mkdir -p "$TMP/phone/Library/Application Support/woof"
+      printf 'sfx_volume                          8\nscreenblocks 10\n' \
+        > "$TMP/phone/Library/Application Support/woof/woof.cfg"
+    fi
+  fi
   mkdir -p "$TMP/phone"
   RC=0
   env PATH="$TMP/bin:/usr/bin:/bin" CALLS="$CALLS" STUB_REPO="$REPO" \
@@ -139,6 +148,7 @@ run() {
       STUB_COPY_FAIL="${COPY_FAIL:-}" STUB_CONTAINER="$TMP/container" \
       STUB_PHONE_FS="$TMP/phone" STUB_SIM="$SIM" STUB_PLAYED="${PLAYED:-}" \
       STUB_NO_REPORT="${NO_REPORT:-}" STUB_COPY_TO_FAIL="${COPY_TO_FAIL:-}" \
+      STUB_COPY_FROM_FAIL="${COPY_FROM_FAIL:-}" \
       "$REPO/Scripts/profile-session.sh" --output-dir "$TMP/o" "$@" > "$TMP/out" 2>&1 || RC=$?
 }
 refused() {  # label, expected message; nothing may have been built or recorded
@@ -304,6 +314,9 @@ pass "no recording without the IWAD in the app"
 printf 'RIFF....sfbk' > "$TMP/Test GM.sf2"
 printf 'not a soundfont' > "$TMP/notes.txt"
 run --music fluidsynth
+# Nothing built comes first: without the refusal the run would go on to
+# build and record, so this case fails on the refusal, not on its wording.
+if grep -q "^xcodebuild\|xctrace record" "$CALLS"; then fail "fluidsynth without a SoundFont was built or recorded"; fi
 refused "fluidsynth without a SoundFont is refused" "needs --soundfont"
 run --music fluidsynth --soundfont "$TMP/missing.sf2"
 refused "a SoundFont that is not there is refused" "no such file"
@@ -355,6 +368,7 @@ pass "each run's session report lands beside its trace"
 # 16c. The default is SONiVOX with the effects off, said as plainly.
 run
 [ "$RC" -eq 0 ] || fail "a default run exited $RC"
+[ "$(json music.woof_cfg)" = kept ] || fail "conditions.json does not say the phone's woof.cfg was kept"
 [ "$(json music.device)" = eas ] && [ "$(json music.soundfont)" = None ] && [ "$(json music.fl_effects)" = off ] \
   && [ "$(json music.midi_player_string)" = "SONiVOX EAS Wavetable" ] || fail "the default music is not recorded as SONiVOX, no SoundFont, effects off"
 grep -qx 'midi_player_string  *"SONiVOX EAS Wavetable"' "$TMP/phone/Library/Application Support/woof/woof.cfg" \
@@ -434,6 +448,40 @@ COPY_TO_FAIL="SoundFonts/" run --music fluidsynth --soundfont "$TMP/Test GM.sf2"
 [ "$RC" -ne 0 ] && grep -q "could not copy Test GM.sf2" "$TMP/out" || fail "a failed SoundFont copy was not refused"
 if grep -q "xctrace record" "$CALLS"; then fail "recorded although the SoundFont is not in the app"; fi
 pass "no recording without the SoundFont in the app"
+
+# 21. The phone's woof.cfg holds the player's own settings. A read of it that
+#     fails, after the WAD copy worked, must stop the run rather than write
+#     three lines over a file it never saw: devicectl reports a failed read
+#     and a missing file alike.
+cfg="$TMP/phone/Library/Application Support/woof/woof.cfg"
+COPY_FROM_FAIL="woof/woof.cfg" run --music fluidsynth --soundfont "$TMP/Test GM.sf2"
+[ "$RC" -ne 0 ] && grep -q "could not read the app's woof.cfg" "$TMP/out" \
+  || { cat "$TMP/out" >&2; fail "a failed woof.cfg read was not refused"; }
+grep -q "devicectl device copy to .*--destination Documents/freedoom2.wad" "$CALLS" \
+  || fail "the case did not reach the woof.cfg read after a good WAD copy"
+[ "$(cat "$cfg")" = "$(printf 'sfx_volume                          8\nscreenblocks 10')" ] \
+  || { cat "$cfg" >&2; fail "a failed read still rewrote the phone's woof.cfg"; }
+if grep -q "copy to .*woof/woof.cfg" "$CALLS"; then fail "a failed read still wrote woof.cfg"; fi
+if grep -q "xctrace record" "$CALLS"; then fail "recorded after a failed woof.cfg read"; fi
+pass "a woof.cfg that cannot be read is never overwritten"
+
+# 21b. With no woof.cfg on the phone the read fails the same way, so the run
+#      stops unless --new-config says the app has none; then it writes one
+#      with only the three lines, and says so.
+NO_PHONE_CFG=1 run
+[ "$RC" -ne 0 ] && grep -q "pass --new-config" "$TMP/out" || fail "a phone with no woof.cfg was written to unasked"
+[ ! -e "$cfg" ] || fail "a refused run created woof.cfg"
+NO_PHONE_CFG=1 run --new-config
+[ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "--new-config exited $RC"; }
+[ "$(grep -c . "$cfg")" = 3 ] && grep -qx 'midi_player_string  *"SONiVOX EAS Wavetable"' "$cfg" \
+  || { cat "$cfg" >&2; fail "--new-config did not write exactly the three lines"; }
+[ "$(json music.woof_cfg)" = new ] || fail "conditions.json does not say woof.cfg was new"
+run --new-config
+[ "$(json music.woof_cfg)" = kept ] && grep -qx 'screenblocks 10' "$cfg" \
+  || fail "--new-config replaced a woof.cfg that could be read"
+run --simulator-plumbing-check --device "$SIM"
+[ "$RC" -eq 0 ] && [ "$(json music.woof_cfg)" = new ] || fail "a simulator with no woof.cfg needs no flag"
+pass "--new-config is the only way a missing woof.cfg is written, and it is recorded"
 
 # 14. LIVE, against this checkout: the seam is compiled in by exactly one
 #     symbol, and only profile-session.sh may set it. If an archive, CI or

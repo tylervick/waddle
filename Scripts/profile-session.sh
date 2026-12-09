@@ -26,6 +26,30 @@
 # copied beside its trace as run-N.session.json, and a run that played a
 # different device from the one asked for is refused.
 #
+# On a phone, the app's woof.cfg (the player's own settings) is read back,
+# changed in those three lines only, and written again. A read that fails
+# stops the run, since devicectl reports a missing file and a failed read
+# alike: writing three lines over a file that could not be read would lose
+# every other setting. On a phone whose app has no woof.cfg yet (no game
+# has been played since it was installed), --new-config says so and writes
+# one holding only those three lines.
+#
+# Before a first device run, on a phone where Waddle has never been
+# launched, open the app and play any game once: that creates the app's
+# folders and woof.cfg. Whether devicectl creates the SoundFonts/ and woof/
+# folders itself on a copy into an app that never made them is unconfirmed.
+#
+# Nothing is put back afterwards: the phone's app is left playing the
+# device and effects of the last run, with the SoundFont in its SoundFonts
+# folder. Choose the music again in Waddle's Settings, and delete the
+# SoundFont on the Files screen, to undo that.
+#
+# With --reuse-soundfont the SoundFont's size and SHA-1 in conditions.json
+# are the local file's: the copy on the phone is not read back, so it is
+# assumed to be that file. A missing copy is caught after the run (the
+# engine falls back to SONiVOX and the run is refused); a different file
+# under the same name is not.
+#
 # --signing: the Release configuration is pinned to the App Store distribution
 # profile (App/project.yml), which lives on the CI runner and nowhere else.
 # `development` builds the same Release binary signed with the Mac's Apple
@@ -67,7 +91,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 DEVICE="" TEMPLATE="" RUNS=2 WAD="freedoom2.wad" DEMO="demo1" MODE="playdemo"
 TIME_LIMIT="" OUT="" PLUMBING=0 SIGNING_MODE="distribution"
-MUSIC="eas" SOUNDFONT="" FL_EFFECTS="off" REUSE_SOUNDFONT=0
+MUSIC="eas" SOUNDFONT="" FL_EFFECTS="off" REUSE_SOUNDFONT=0 NEW_CONFIG=0
 # Prints the introductory usage text to stdout.
 usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0" | sed 's/^# \{0,1\}//'; }
 # Prints the required first message and any continuation lines to stderr,
@@ -77,6 +101,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --simulator-plumbing-check) PLUMBING=1; shift ;;
     --reuse-soundfont) REUSE_SOUNDFONT=1; shift ;;
+    --new-config) NEW_CONFIG=1; shift ;;
     --device|--template|--runs|--wad|--demo|--mode|--time-limit|--output-dir|--signing|--music|--soundfont|--fl-effects)
       [ $# -ge 2 ] || die "$1 needs a value."
       case "$1" in
@@ -118,6 +143,21 @@ case "$FL_EFFECTS" in
   on) FL_FLAG=1 ;; off) FL_FLAG=0 ;;
   *) die "--fl-effects takes 'on' or 'off', got '$FL_EFFECTS'." ;;
 esac
+# A SoundFont that is named must be one the engine would list. Each check
+# guards its own condition only, so the one refusing FluidSynth without a
+# SoundFont (below) is the only thing that does.
+SF_NAME=""
+if [ -n "$SOUNDFONT" ]; then
+  [ -f "$SOUNDFONT" ] || die "--soundfont $SOUNDFONT: no such file."
+  SF_NAME="$(basename "$SOUNDFONT")"
+  case "$SF_NAME" in
+    *.[sS][fF]2|*.[sS][fF]3) ;;
+    *) die "--soundfont $SF_NAME: the engine lists only .sf2 and .sf3 files." ;;
+  esac
+  case "$SF_NAME" in
+    .*|*'"'*) die "--soundfont $SF_NAME: a hidden name, or one with a double quote, cannot be a device." ;;
+  esac
+fi
 case "$MUSIC" in
   eas)
     [ -z "$SOUNDFONT" ] || die "--soundfont is for --music fluidsynth; --music eas plays SONiVOX's own bank."
@@ -127,15 +167,6 @@ case "$MUSIC" in
     [ -n "$SOUNDFONT" ] || die "--music fluidsynth needs --soundfont <path to a .sf2 or .sf3>:" \
       "FluidSynth with no SoundFont plays SONiVOX instead, and the run would" \
       "be recorded as a FluidSynth measurement."
-    [ -f "$SOUNDFONT" ] || die "--soundfont $SOUNDFONT: no such file."
-    SF_NAME="$(basename "$SOUNDFONT")"
-    case "$SF_NAME" in
-      *.[sS][fF]2|*.[sS][fF]3) ;;
-      *) die "--soundfont $SF_NAME: the engine lists only .sf2 and .sf3 files." ;;
-    esac
-    case "$SF_NAME" in
-      .*|*'"'*) die "--soundfont $SF_NAME: a hidden name, or one with a double quote, cannot be a device." ;;
-    esac
     MIDI_PLAYER="FluidSynth: $SF_NAME" ;;
   *) die "--music must be eas or fluidsynth, got '$MUSIC'." ;;
 esac
@@ -202,7 +233,7 @@ TICS="$(sed -n 3p "$TMP/demo.txt")"; DEMO_SECONDS="$(sed -n 4p "$TMP/demo.txt")"
 DEMO_SHA="$(sed -n 5p "$TMP/demo.txt")"
 WAD_SHA="$(shasum -a 256 "$WAD_PATH" | cut -d' ' -f1)"
 SF_SIZE="" SF_SHA1=""
-if [ "$MUSIC" = fluidsynth ]; then
+if [ -n "$SOUNDFONT" ]; then
   SF_SIZE="$(wc -c < "$SOUNDFONT" | tr -d ' ')"
   SF_SHA1="$(shasum -a 1 "$SOUNDFONT" | cut -d' ' -f1)" || die "could not hash $SOUNDFONT."
 fi
@@ -326,7 +357,7 @@ write_conditions() {
   P_SKILL="$SKILL" P_TICS="$TICS" P_SECONDS="$DEMO_SECONDS" P_LIMIT="$TIME_LIMIT" \
   P_RUNS="$RUNS" P_NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)" P_SIGNING="$SIGNING_MODE" \
   P_MUSIC="$MUSIC" P_MIDI="$MIDI_PLAYER" P_SF="${SF_NAME:-}" P_SF_SIZE="$SF_SIZE" \
-  P_SF_SHA1="$SF_SHA1" P_SF_REUSE="$REUSE_SOUNDFONT" P_FL="$FL_FLAG" \
+  P_SF_SHA1="$SF_SHA1" P_SF_REUSE="$REUSE_SOUNDFONT" P_FL="$FL_FLAG" P_CFG="${CFG_STATE:-}" \
   python3 - "$OUT/conditions.json" "$TMP/runs.tsv" <<'PY'
 import json, os, sys
 e = os.environ
@@ -357,9 +388,12 @@ json.dump({
               "soundfont": {"name": e["P_SF"], "size_bytes": int(e["P_SF_SIZE"]),
                             "sha1": e["P_SF_SHA1"],
                             "copied_this_session": e["P_SF_REUSE"] != "1"}
-                           if e["P_MUSIC"] == "fluidsynth" else None,
+                           if e["P_SF"] else None,
               "fl_effects": "on" if e["P_FL"] == "1" else "off",
-              "fl_reverb": int(e["P_FL"]), "fl_chorus": int(e["P_FL"])},
+              "fl_reverb": int(e["P_FL"]), "fl_chorus": int(e["P_FL"]),
+              # "kept": the app's own woof.cfg, three lines changed; "new":
+              # it had none, so it holds only those; null: not yet written.
+              "woof_cfg": e["P_CFG"] or None},
     "time_limit": e["P_LIMIT"],
     "runs_requested": int(e["P_RUNS"]),
     "runs": runs,
@@ -476,9 +510,26 @@ fi
 # with only these three lines changed; without one (a fresh install) the
 # engine fills in every other setting with its default at the first session.
 CFG="Library/Application Support/woof/woof.cfg"
+# A read that fails is never taken for a missing file (see the header): on
+# a phone the two look alike, so only --new-config says there is none.
 rm -f "$TMP/woof.cfg"
-from_app "$CFG" "$TMP/woof.cfg" || true
-[ -f "$TMP/woof.cfg" ] || : > "$TMP/woof.cfg"
+CFG_STATE=kept
+if [ "$PLUMBING" = 1 ] && [ ! -e "$CONTAINER/$CFG" ]; then
+  CFG_STATE=new
+  : > "$TMP/woof.cfg"
+elif from_app "$CFG" "$TMP/woof.cfg" && [ -f "$TMP/woof.cfg" ]; then
+  :
+elif [ "$PLUMBING" = 0 ] && [ "$NEW_CONFIG" = 1 ]; then
+  CFG_STATE=new
+  rm -f "$TMP/woof.cfg"
+  : > "$TMP/woof.cfg"
+else
+  die "could not read the app's woof.cfg; see $OUT/install.log." \
+      "Rewriting it unread would replace every other setting in it with nothing." \
+      "If the app has none yet (no game played since it was installed)," \
+      "play one game once, or pass --new-config to write one with only the music."
+fi
+echo "profile-session: woof.cfg: $CFG_STATE"
 P_MIDI="$MIDI_PLAYER" P_FL="$FL_FLAG" python3 - "$TMP/woof.cfg" <<'PY'
 import os, sys
 path = sys.argv[1]
