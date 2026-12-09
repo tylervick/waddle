@@ -11,7 +11,16 @@ struct EngineConfig: Sendable {
     /// `Library/Application Support/woof/woof.cfg`, SDL's pref path for the
     /// engine (`D_DoomPrefDir`).
     static var defaultURL: URL {
-        URL.applicationSupportDirectory.appendingPathComponent("woof/woof.cfg")
+        #if DEBUG
+        // Test-only (#611): the config a UI test gives the engine with
+        // `-config` (EngineSession's WADDLE_TEST_ENGINE_CONFIG seam) is the
+        // one Settings and Files read and write too, so a test's choice
+        // reaches its own sessions and never woof.cfg.
+        if let name = ProcessInfo.processInfo.environment["WADDLE_TEST_ENGINE_CONFIG"] {
+            return URL.applicationSupportDirectory.appendingPathComponent("woof/\(name)")
+        }
+        #endif
+        return URL.applicationSupportDirectory.appendingPathComponent("woof/woof.cfg")
     }
 
     init(url: URL = EngineConfig.defaultURL) {
@@ -19,6 +28,10 @@ struct EngineConfig: Sendable {
     }
 
     static let key = "midi_player_string"
+    /// The engine's #116 marker (`waddle_midi_migrated`): until it is 1, a
+    /// session start moves a saved OPL3 device onto SONiVOX once. A choice
+    /// of OPL3 made in Settings sets it, so that move never undoes it (#611).
+    static let migratedKey = "waddle_midi_migrated"
     /// What the engine saves for SONiVOX EAS, the default device.
     static let sonivox = "SONiVOX EAS Wavetable"
     static let fluidSynthPrefix = "FluidSynth: "
@@ -51,9 +64,19 @@ struct EngineConfig: Sendable {
         line.hasSuffix("\r") ? line.dropLast() : Substring(line)
     }
 
-    private static func isKeyLine(_ line: String) -> Bool {
+    private static func isKeyLine(_ line: String) -> Bool { isLine(line, for: key) }
+
+    private static func isLine(_ line: String, for key: String) -> Bool {
         let body = withoutCR(line)
         return body.hasPrefix(key + " ") || body.hasPrefix(key + "\t")
+    }
+
+    /// Whether the #116 migration has run (`waddle_midi_migrated 1`); false
+    /// when the file, the line or the file's text is missing.
+    func isMigrated() -> Bool {
+        guard let all = try? lines(), let line = all.last(where: { Self.isLine($0, for: Self.migratedKey) })
+        else { return false }
+        return Self.withoutCR(line).dropFirst(Self.migratedKey.count).trimmingCharacters(in: .whitespaces) == "1"
     }
 
     /// The saved device, or nil when the file or the line is missing (a
@@ -78,30 +101,42 @@ struct EngineConfig: Sendable {
     }
 
     /// Saves `device` as the engine's MIDI device. Every line holding the key
-    /// is replaced in place, keeping a CRLF ending; every other line is kept
+    /// has its value replaced in place, keeping the key's padding and a CRLF
+    /// ending; every other line is kept
     /// byte for byte; the line is added when missing, and the file created
     /// when there is none (the engine fills in the rest at its next session).
-    /// Throws `ConfigError.unreadable`, writing nothing, for a file that is
-    /// there but cannot be read.
-    func setMidiPlayer(_ device: String) throws {
-        let line = "\(Self.key) \"\(device)\""
+    /// With `markingMigrated`, `waddle_midi_migrated 1` is saved the same way
+    /// in the same write. Throws `ConfigError.unreadable`, writing nothing,
+    /// for a file that is there but cannot be read.
+    func setMidiPlayer(_ device: String, markingMigrated: Bool = false) throws {
         var all = try lines() ?? []
-        var replaced = false
-        for index in all.indices where Self.isKeyLine(all[index]) {
-            all[index] = all[index].hasSuffix("\r") ? line + "\r" : line
-            replaced = true
-        }
-        if !replaced {
-            if all.isEmpty {
-                all = [line, ""]
-            } else if all.last == "" {
-                all.insert(line, at: all.count - 1)
-            } else {
-                all.append(line)
-            }
-        }
+        Self.set(Self.key, to: "\"\(device)\"", in: &all)
+        if markingMigrated { Self.set(Self.migratedKey, to: "1", in: &all) }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         try all.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// Sets `key`'s value on every line holding it, keeping the line's key
+    /// and the run of spaces after it (the engine pads its keys into a
+    /// column) and its CRLF; adds `key value` when no line holds it.
+    private static func set(_ key: String, to value: String, in all: inout [String]) {
+        let line = "\(key) \(value)"
+        var replaced = false
+        for index in all.indices where isLine(all[index], for: key) {
+            let body = withoutCR(all[index])
+            let gap = body.dropFirst(key.count).prefix { $0 == " " || $0 == "\t" }
+            let kept = key + gap + value
+            all[index] = all[index].hasSuffix("\r") ? kept + "\r" : kept
+            replaced = true
+        }
+        guard !replaced else { return }
+        if all.isEmpty {
+            all = [line, ""]
+        } else if all.last == "" {
+            all.insert(line, at: all.count - 1)
+        } else {
+            all.append(line)
+        }
     }
 }
