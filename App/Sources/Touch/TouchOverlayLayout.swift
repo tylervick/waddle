@@ -94,9 +94,10 @@ struct TouchOverlayLayout {
     /// overlap it.
     let statusBarBand: CGRect
 
-    /// The player's own positions (issue #115): per-control offsets from
-    /// the default center in reference points, applied by `frame(for:)` and
-    /// clamped inside the window. `.none` is the shipped arrangement.
+    /// The player's own positions (issue #115) and sizes (issue #647):
+    /// per-control offsets from the default center and diameters, in
+    /// reference points, applied by `frame(for:)` and clamped inside the
+    /// window. `.none` is the shipped arrangement.
     let overrides: TouchOverlayLayoutOverrides
 
     private let usable: CGRect
@@ -257,20 +258,41 @@ struct TouchOverlayLayout {
     }
 
     /// Where `control` belongs, in overlay coordinates: its default frame,
-    /// moved by the player's offset (times `scale`) when there is one, and
-    /// then clamped so the whole circle stays inside the usable rect and
-    /// below the debug-HUD strip. The clamp is what lets a layout saved in
-    /// landscape, or on an iPad, install in portrait or in a small iPadOS
-    /// window without a button leaving the screen (issue #115's hard
-    /// requirement, and issue #52's containment property extended to every
-    /// position a user can persist). The size never changes.
+    /// resized to the player's diameter and moved by the player's offset
+    /// (each times `scale`) when there is one, and then clamped so the whole
+    /// circle stays inside the usable rect and below the debug-HUD strip.
+    /// The clamp is what lets a layout saved in landscape, or on an iPad,
+    /// install in portrait or in a small iPadOS window without a button
+    /// leaving the screen (issue #115's hard requirement, and issue #52's
+    /// containment property extended to every position a user can persist).
+    /// It is also what keeps a button made bigger where it stands, next to
+    /// an edge, on the screen (issue #647). A control the player neither
+    /// moved nor resized is returned as it is, unclamped, as before.
     func frame(for control: TouchOverlayControl) -> CGRect {
         let base = defaultFrame(for: control)
-        guard let offset = overrides[control] else { return base }
-        let wanted = CGPoint(x: base.midX + offset.x * scale, y: base.midY + offset.y * scale)
-        let center = clampedCenter(wanted, diameter: base.width)
-        return CGRect(x: center.x - base.width / 2, y: center.y - base.height / 2,
-                      width: base.width, height: base.height)
+        let offset = overrides[control]
+        guard offset != nil || overrides.diameter(for: control) != nil else { return base }
+        let diameter = self.diameter(for: control)
+        let wanted = CGPoint(x: base.midX + (offset?.x ?? 0) * scale,
+                             y: base.midY + (offset?.y ?? 0) * scale)
+        let center = clampedCenter(wanted, diameter: diameter)
+        return CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2,
+                      width: diameter, height: diameter)
+    }
+
+    /// The diameter `control` is drawn and hit at. Its default, `baseDiameter`
+    /// times `scale`, unless the player resized it; then the player's
+    /// diameter times `scale`, never under 44 pt on screen (a small iPadOS
+    /// window scales the controls down, and a size someone chose must stay
+    /// hittable there), and never more than the usable rect can hold, so
+    /// the clamp always has somewhere to put it.
+    func diameter(for control: TouchOverlayControl) -> CGFloat {
+        guard let chosen = overrides.diameter(for: control) else {
+            return control.baseDiameter * scale
+        }
+        let wanted = Swift.max(chosen * scale, TouchOverlayLayoutOverrides.diameterRange.lowerBound)
+        let room = Swift.min(usable.width, usable.maxY - topRowY)
+        return room > 0 ? Swift.min(wanted, room) : wanted
     }
 
     /// The offset (reference points) that puts `control`'s center at
@@ -281,7 +303,7 @@ struct TouchOverlayLayout {
     /// the same stored state.
     func clampedOverrideOffset(placing control: TouchOverlayControl, at center: CGPoint) -> CGPoint {
         let base = defaultFrame(for: control)
-        let clamped = clampedCenter(center, diameter: base.width)
+        let clamped = clampedCenter(center, diameter: diameter(for: control))
         return CGPoint(x: (clamped.x - base.midX) / scale, y: (clamped.y - base.midY) / scale)
     }
 

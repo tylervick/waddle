@@ -135,4 +135,66 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(layout.defaultFrame(for: .menu).minX - toolbar.maxX,
                                     TouchLayoutEditorToolbar.clearance - 0.01, "too close to MENU: \(context)")
     }
+
+    // MARK: The size control (issue #647)
+
+    private func fittedSizeControl(_ size: DynamicTypeSize, offered width: CGFloat,
+                                   selection: TouchOverlayControl?) -> CGSize {
+        let control = TouchLayoutEditorSizeControl(overrides: .constant(.none), selection: .constant(selection))
+            .environment(\.dynamicTypeSize, size)
+        let host = UIHostingController(rootView: control)
+        return host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
+
+    /// The size control stays inside the band between MAP and MENU at every
+    /// text size, on the narrowest window the editor is shown in, for the
+    /// control with the longest name and with none selected. Its label
+    /// wraps between words to do it.
+    func testTheSizeControlFitsTheBandAtEveryTextSize() {
+        for safeArea in Self.closedDuoSafeAreas {
+            let band = TouchLayoutEditorToolbar.availableWidth(in: safeArea)
+            for size in DynamicTypeSize.allCases {
+                for selection in [TouchOverlayControl?.none, .weaponPrev, .fire] {
+                    let fitted = fittedSizeControl(size, offered: band, selection: selection)
+                    XCTAssertLessThanOrEqual(fitted.width, band + 0.5,
+                                             "\(size), \(String(describing: selection)): \(fitted) in \(band)")
+                    XCTAssertLessThan(fitted.height, safeArea.height / 2,
+                                      "the size control takes half the screen: \(size), \(fitted)")
+                }
+            }
+        }
+    }
+
+    /// The slider is there only once a button is selected, and then the
+    /// control is taller by it.
+    func testTheSliderAppearsWithASelection() {
+        let band = TouchLayoutEditorToolbar.availableWidth(in: Self.closedDuoSafeAreas[0])
+        let without = fittedSizeControl(.large, offered: band, selection: nil)
+        let with = fittedSizeControl(.large, offered: band, selection: .fire)
+        XCTAssertGreaterThan(with.height, without.height + 20)
+    }
+
+    /// What the label says: the button's name in words (a glyph such as ◀
+    /// is no name to read out) and its size against its default.
+    func testTheSizeLabelNamesTheButtonAndItsSize() {
+        var overrides = TouchOverlayLayoutOverrides.none
+        XCTAssertEqual(TouchLayoutEditorSizeControl.title(for: nil, in: overrides), "Button Size")
+        XCTAssertEqual(TouchLayoutEditorSizeControl.title(for: .fire, in: overrides), "Fire size: 100%")
+        overrides.setDiameter(126, for: .fire)
+        XCTAssertEqual(TouchLayoutEditorSizeControl.title(for: .fire, in: overrides), "Fire size: 150%")
+        XCTAssertEqual(TouchLayoutEditorSizeControl.title(for: .weaponPrev, in: overrides),
+                       "Previous weapon size: 100%")
+        for control in TouchOverlayControl.allCases {
+            XCTAssertNotNil(TouchLayoutEditorCanvas.names[control], "\(control.rawValue) has no name")
+        }
+    }
+
+    /// Every control's default is inside the slider's range, so opening the
+    /// slider on an untouched button never moves it.
+    func testEveryDefaultSizeIsInsideTheRange() {
+        for control in TouchOverlayControl.allCases {
+            XCTAssertTrue(TouchOverlayLayoutOverrides.diameterRange.contains(control.baseDiameter),
+                          control.rawValue)
+        }
+    }
 }

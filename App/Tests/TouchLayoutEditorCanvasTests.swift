@@ -136,4 +136,103 @@ final class TouchLayoutEditorCanvasTests: XCTestCase {
                            "the editor must not reuse the session overlay's identifier \(control.rawValue)")
         }
     }
+
+    // MARK: Selection and sizes (issue #647)
+
+    /// The editor draws the size the table holds, as the session will.
+    func testButtonsAreDrawnAtTheSizeTheLayoutGivesThem() {
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides.setDiameter(130, for: .fire)
+        overrides.setDiameter(44, for: .use)
+        let view = canvas(overrides: overrides)
+        let expected = TouchOverlayLayout(bounds: Self.phoneLandscape, safeAreaInsets: .zero,
+                                          hudReserve: 0, overrides: overrides)
+        for control in TouchOverlayControl.allCases {
+            XCTAssertEqual(view.frame(for: control), expected.frame(for: control), control.rawValue)
+        }
+        XCTAssertEqual(view.frame(for: .fire).width, 130, accuracy: 0.001)
+        XCTAssertEqual(view.frame(for: .use).width, 44, accuracy: 0.001)
+    }
+
+    /// A size set from outside (the host's slider) is on screen at once,
+    /// and is not reported back as a change the canvas made.
+    func testSettingASizeRelaysOut() {
+        let view = canvas()
+        var reported = 0
+        view.onChange = { _ in reported += 1 }
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides.setDiameter(150, for: .use)
+        view.overrides = overrides
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.frame(for: .use).width, 150, accuracy: 0.001)
+        XCTAssertEqual(reported, 0)
+    }
+
+    /// Touching a button selects it and says so once; it stays selected
+    /// after the finger lifts, ringed in yellow, and a drag keeps the size.
+    func testTouchingAButtonSelectsIt() {
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides[.use] = CGPoint(x: -300, y: -100) // clear of FIRE, which it would reach at this size
+        overrides.setDiameter(120, for: .use)
+        let view = canvas(overrides: overrides)
+        var selections: [TouchOverlayControl?] = []
+        view.onSelect = { selections.append($0) }
+        XCTAssertNil(view.selection)
+
+        let use = view.frame(for: .use)
+        XCTAssertTrue(view.beginDrag(at: CGPoint(x: use.midX + 50, y: use.midY)),
+                      "50 pt out is inside USE at 120 pt, where a drag must start")
+        view.continueDrag(to: CGPoint(x: use.midX - 150, y: use.midY - 100))
+        view.endDrag()
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.selection, .use)
+        XCTAssertEqual(selections, [.use])
+        XCTAssertEqual(view.frame(for: .use).width, 120, accuracy: 0.001)
+        XCTAssertEqual(view.overrides.diameter(for: .use), 120)
+        XCTAssertEqual(ringColor(of: .use, in: view), UIColor.systemYellow.cgColor)
+        XCTAssertNotEqual(ringColor(of: .fire, in: view), UIColor.systemYellow.cgColor)
+
+        // Touching it again is not a new selection.
+        XCTAssertTrue(view.beginDrag(at: center(view.frame(for: .use))))
+        view.endDrag()
+        XCTAssertEqual(selections, [.use])
+    }
+
+    /// Touching empty space selects nothing, and another button takes the
+    /// ring from the first.
+    func testTouchingElsewhereMovesOrClearsTheSelection() {
+        let view = canvas()
+        var selections: [TouchOverlayControl?] = []
+        view.onSelect = { selections.append($0) }
+        view.beginDrag(at: center(view.frame(for: .fire)))
+        view.endDrag()
+        view.beginDrag(at: center(view.frame(for: .menu)))
+        view.endDrag()
+        XCTAssertEqual(ringColor(of: .menu, in: view), UIColor.systemYellow.cgColor)
+        XCTAssertNotEqual(ringColor(of: .fire, in: view), UIColor.systemYellow.cgColor)
+        view.beginDrag(at: CGPoint(x: 437, y: 150))
+        view.endDrag()
+        XCTAssertNil(view.selection)
+        XCTAssertEqual(selections, [.fire, .menu, nil])
+        XCTAssertNotEqual(ringColor(of: .menu, in: view), UIColor.systemYellow.cgColor)
+    }
+
+    /// The host choosing a control (its menu) rings it here without the
+    /// canvas reporting the choice back to the host.
+    func testTheHostsSelectionIsShownAndNotEchoed() {
+        let view = canvas()
+        var echoed = 0
+        view.onSelect = { _ in echoed += 1 }
+        view.selection = .weaponPrev
+        XCTAssertEqual(ringColor(of: .weaponPrev, in: view), UIColor.systemYellow.cgColor)
+        view.selection = nil
+        XCTAssertNotEqual(ringColor(of: .weaponPrev, in: view), UIColor.systemYellow.cgColor)
+        XCTAssertEqual(echoed, 0)
+    }
+
+    private func ringColor(of control: TouchOverlayControl, in view: TouchLayoutEditorCanvas) -> CGColor? {
+        view.subviews.first {
+            $0.accessibilityIdentifier == TouchLayoutEditorCanvas.identifier(for: control)
+        }?.layer.borderColor
+    }
 }

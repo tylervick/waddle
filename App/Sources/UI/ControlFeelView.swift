@@ -71,7 +71,8 @@ struct ControlFeelView: View {
                 }
                 .accessibilityIdentifier("editLayoutButton")
             } footer: {
-                Text("Drag the on-screen buttons where your thumbs want them. "
+                Text("Drag the on-screen buttons where your thumbs want them, "
+                     + "and make each one bigger or smaller. "
                      + "Applies when the next session starts.")
             }
             Section {

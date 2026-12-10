@@ -158,4 +158,158 @@ final class TouchOverlayLayoutOverrideGeometryTests: XCTestCase {
         XCTAssertEqual(offset.x, 0, accuracy: 0.001)
         XCTAssertEqual(offset.y, 0, accuracy: 0.001)
     }
+
+    // MARK: Sizes (issue #647)
+
+    /// A size is a diameter in reference points: drawn at exactly that on
+    /// the reference device and at scale times it elsewhere, round, and
+    /// about the centre the control had, where there is room for it.
+    func testASizeSetsTheDiameterInScaledPoints() {
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides[.use] = CGPoint(x: -200, y: -120) // clear of every edge
+        overrides.setDiameter(120, for: .use)
+        var moved = TouchOverlayLayoutOverrides.none
+        moved[.use] = CGPoint(x: -200, y: -120)
+
+        for bounds in [Self.phoneLandscape, Self.iPadLandscape] {
+            let resized = layout(bounds, overrides: overrides)
+            let plain = layout(bounds, overrides: moved)
+            let frame = resized.frame(for: .use)
+            XCTAssertEqual(frame.width, 120 * resized.scale, accuracy: 0.001)
+            XCTAssertEqual(frame.height, frame.width, accuracy: 0.001)
+            XCTAssertEqual(frame.midX, plain.frame(for: .use).midX, accuracy: 0.001)
+            XCTAssertEqual(frame.midY, plain.frame(for: .use).midY, accuracy: 0.001)
+            XCTAssertEqual(resized.diameter(for: .use), frame.width, accuracy: 0.001)
+            // Nothing else changes size or place.
+            for control in TouchOverlayControl.allCases where control != .use {
+                XCTAssertEqual(resized.frame(for: control), plain.frame(for: control), control.rawValue)
+            }
+        }
+    }
+
+    /// Smaller works the same way as bigger.
+    func testASmallerSizeShrinksTheControlInPlace() {
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides.setDiameter(44, for: .fire)
+        let l = layout(Self.phoneLandscape, overrides: overrides)
+        let base = l.defaultFrame(for: .fire)
+        let frame = l.frame(for: .fire)
+        XCTAssertEqual(frame.size, CGSize(width: 44, height: 44))
+        XCTAssertEqual(frame.midX, base.midX, accuracy: 0.001)
+        XCTAssertEqual(frame.midY, base.midY, accuracy: 0.001)
+    }
+
+    /// The hard requirement, for sizes: every control at every size the
+    /// range allows, wherever it was dragged, is wholly inside the window.
+    /// A button made bigger where it stands by an edge moves in from the
+    /// edge; it does not hang over it.
+    func testNoSizeCanPushAControlOffScreen() {
+        let range = TouchOverlayLayoutOverrides.diameterRange
+        let offsets: [CGPoint?] = [nil, CGPoint(x: 5000, y: 5000), CGPoint(x: -5000, y: -5000),
+                                   CGPoint(x: 5000, y: -5000), CGPoint(x: -5000, y: 5000)]
+        for (name, rect) in Self.allBounds {
+            for diameter in [range.lowerBound, 100, range.upperBound] {
+                for offset in offsets {
+                    var overrides = TouchOverlayLayoutOverrides.none
+                    for control in TouchOverlayControl.allCases {
+                        overrides[control] = offset
+                        overrides.setDiameter(diameter, for: control)
+                    }
+                    let l = layout(rect, overrides: overrides)
+                    for control in TouchOverlayControl.allCases {
+                        let frame = l.frame(for: control)
+                        XCTAssertTrue(contains(rect, frame),
+                                      "\(control.rawValue) at \(diameter) left \(name) with offset \(String(describing: offset)): \(frame)")
+                        XCTAssertEqual(frame.width, frame.height, accuracy: 0.001)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The same, inside the safe area and under the debug strip.
+    func testAResizedControlRespectsSafeAreaAndHudReserve() {
+        let insets = UIEdgeInsets(top: 0, left: 59, bottom: 21, right: 59)
+        var overrides = TouchOverlayLayoutOverrides.none
+        for control in TouchOverlayControl.allCases {
+            overrides.setDiameter(TouchOverlayLayoutOverrides.diameterRange.upperBound, for: control)
+        }
+        let l = layout(Self.phoneLandscape, insets: insets, hudReserve: 60, overrides: overrides)
+        var usable = Self.phoneLandscape.inset(by: insets)
+        usable.origin.y += 60
+        usable.size.height -= 60
+        for control in TouchOverlayControl.allCases {
+            XCTAssertTrue(contains(usable, l.frame(for: control)), "\(control.rawValue): \(l.frame(for: control))")
+        }
+    }
+
+    /// A small iPadOS window scales the controls down (to half, at the
+    /// floor). A control someone sized is never drawn under 44 pt there,
+    /// whatever its scaled size comes to; one left alone keeps its scaled
+    /// default, as before.
+    func testAResizedControlIsNeverUnder44PointsOnScreen() {
+        let small = CGRect(x: 0, y: 0, width: 320, height: 300)
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides.setDiameter(44, for: .fire)
+        overrides.setDiameter(60, for: .use)
+        let l = layout(small, overrides: overrides)
+        XCTAssertLessThan(l.scale, 0.75)
+        XCTAssertEqual(l.frame(for: .fire).width, 44, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(l.frame(for: .use).width, 44)
+        XCTAssertEqual(l.frame(for: .menu).width, TouchOverlayControl.menu.baseDiameter * l.scale,
+                       accuracy: 0.001)
+    }
+
+    /// A window with no room for the size holds the control to the room
+    /// there is, so the clamp has somewhere to put it.
+    func testASizeLargerThanTheWindowIsHeldToTheWindow() {
+        // The scale is at its floor of a half here, so 160 asks for 80 pt.
+        let sliver = CGRect(x: 0, y: 0, width: 900, height: 60)
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides.setDiameter(160, for: .fire)
+        let frame = layout(sliver, overrides: overrides).frame(for: .fire)
+        XCTAssertEqual(frame.height, 60, accuracy: 0.001)
+        XCTAssertTrue(contains(sliver, frame), "\(frame)")
+    }
+
+    /// The editor's drag math uses the size the control has: dragged to a
+    /// corner, a big button parks with its own edge on the window's, and
+    /// the stored offset reproduces that frame.
+    func testDraggingAResizedControlClampsByItsOwnSize() {
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides.setDiameter(140, for: .fire)
+        let l = layout(Self.phoneLandscape, overrides: overrides)
+        overrides[.fire] = l.clampedOverrideOffset(placing: .fire, at: CGPoint(x: -400, y: 9999))
+        let parked = layout(Self.phoneLandscape, overrides: overrides).frame(for: .fire)
+        XCTAssertEqual(parked.size, CGSize(width: 140, height: 140))
+        XCTAssertEqual(parked.minX, 0, accuracy: 0.001)
+        XCTAssertEqual(parked.maxY, Self.phoneLandscape.maxY, accuracy: 0.001)
+    }
+
+    /// The touch area in play is the frame's inscribed circle
+    /// (`OverlayButton.point(inside:)`), so a button given the layout's
+    /// frame is hit exactly where it is drawn: inside the new circle and
+    /// outside the old one is a hit, outside the new one is a miss.
+    @MainActor
+    func testAResizedButtonIsHitAtItsNewSize() {
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides[.fire] = CGPoint(x: -200, y: -120)
+        overrides.setDiameter(140, for: .fire)
+        let button = OverlayButton(title: "FIRE", size: TouchOverlayControl.fire.baseDiameter) { _ in }
+        button.frame = layout(Self.phoneLandscape, overrides: overrides).frame(for: .fire)
+        let mid = CGPoint(x: button.bounds.midX, y: button.bounds.midY)
+        XCTAssertTrue(button.point(inside: CGPoint(x: mid.x + 65, y: mid.y), with: nil),
+                      "65 pt out is inside a 140 pt button and outside the 84 pt default")
+        XCTAssertFalse(button.point(inside: CGPoint(x: mid.x + 75, y: mid.y), with: nil))
+        XCTAssertFalse(button.point(inside: CGPoint(x: 3, y: 3), with: nil), "the square's corner is not the button")
+
+        overrides.setDiameter(44, for: .fire)
+        button.frame = layout(Self.phoneLandscape, overrides: overrides).frame(for: .fire)
+        button.layoutIfNeeded()
+        let small = CGPoint(x: button.bounds.midX, y: button.bounds.midY)
+        XCTAssertTrue(button.point(inside: CGPoint(x: small.x + 20, y: small.y), with: nil))
+        XCTAssertFalse(button.point(inside: CGPoint(x: small.x + 30, y: small.y), with: nil),
+                       "30 pt out was inside the 84 pt default and is outside a 44 pt button")
+        XCTAssertEqual(button.layer.cornerRadius, 22, accuracy: 0.001, "drawn as the circle it is hit as")
+    }
 }

@@ -164,6 +164,18 @@ overlay to remain visible even when input devices are connected.
       Cancel discards the drag; Reset shows the stock arrangement live. Save
       a layout in landscape, then start a session in portrait: every button
       is on screen (clamped), none resized
+- [ ] In the layout editor, touching a button rings it in yellow and puts
+      its size under the toolbar (`layoutEditorSizeMenu`,
+      `layoutEditorSizeSlider`); the menu chooses a button without touching
+      the canvas. The slider resizes that button only, live, between 44 and
+      160 pt at the reference scale and never under 44 pt on screen; a
+      button made bigger beside an edge moves in from the edge. Done saves
+      and the next session draws and presses the button at that size (a
+      touch just inside the new circle fires, one just outside does not),
+      after a relaunch too; Reset returns every size. With VoiceOver on,
+      the menu and the slider are reachable by swiping and the slider
+      adjusts with a swipe up or down; at the largest accessibility text
+      size the size control stays between MAP and MENU
 
 ### Control-feel tuning procedure (on-device)
 

@@ -8,15 +8,25 @@ import SwiftUI
 /// because that is the one band the default arrangement leaves empty in both
 /// orientations: MAP and MENU hold the corners, the clusters are at the bottom.
 ///
+/// Under the pill is the size control (`TouchLayoutEditorSizeControl`, issue
+/// #647): a menu naming the selected button and, once one is selected, a
+/// slider for its diameter. A slider and not a pinch or a drag handle: the
+/// canvas is single-touch and a 48 pt weapon button has no room for two
+/// fingers; a handle would be one more small target in a cluster whose
+/// buttons already touch; and a slider is a control VoiceOver and Switch
+/// Control can already work, which neither of the others is.
+///
 /// Done saves (`TouchOverlayLayoutOverrides.save`), Cancel discards, Reset
-/// shows the defaults live and is saved by Done like any other change.
+/// shows the default positions and sizes live and is saved by Done like any
+/// other change.
 struct TouchLayoutEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var overrides = TouchOverlayLayoutOverrides.current()
+    @State private var selection: TouchOverlayControl?
 
     var body: some View {
         ZStack(alignment: .top) {
-            TouchLayoutEditorCanvasRepresentable(overrides: $overrides)
+            TouchLayoutEditorCanvasRepresentable(overrides: $overrides, selection: $selection)
                 .ignoresSafeArea()
 
             // The reader's size is the window less its safe area, which is
@@ -31,10 +41,18 @@ struct TouchLayoutEditorView: View {
                             dismiss()
                         })
 
-                    Text("Drag a button where your thumb wants it.")
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.6))
-                        .multilineTextAlignment(.center)
+                    // The hint gives its place to the slider: the band is
+                    // short on a phone held sideways, and whoever has
+                    // selected a button has found out how.
+                    if selection == nil {
+                        Text("Drag a button where your thumb wants it. Tap one to change its size.")
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.6))
+                            .multilineTextAlignment(.center)
+                    }
+
+                    TouchLayoutEditorSizeControl(overrides: $overrides, selection: $selection)
+                        .frame(maxWidth: TouchLayoutEditorSizeControl.maximumWidth)
                 }
                 .frame(maxWidth: TouchLayoutEditorToolbar.availableWidth(in: proxy.size))
                 .padding(.top, 4)
@@ -120,22 +138,113 @@ struct TouchLayoutEditorToolbar: View {
     }
 }
 
+/// The size of one button (issue #647): a menu that names the selected
+/// button and chooses another, and a slider for the selected one's diameter.
+///
+/// The menu is there for whoever cannot select by touching the canvas: the
+/// editor's buttons pass VoiceOver's touches straight through, as the game's
+/// do, so a double tap does not choose one. The menu and the slider are
+/// ordinary controls and need nothing special. The menu's label carries the
+/// size as a percentage of the default, so the slider needs no second label
+/// beside it in a band that has no width to spare.
+struct TouchLayoutEditorSizeControl: View {
+    @Binding var overrides: TouchOverlayLayoutOverrides
+    @Binding var selection: TouchOverlayControl?
+
+    /// The widest the control is drawn. The band between MAP and MENU is
+    /// over a thousand points on an iPad, and a slider that long is all
+    /// travel: about the width of a phone's band is enough.
+    static let maximumWidth: CGFloat = 320
+
+    /// The slider moves in whole reference points.
+    static let step: CGFloat = 1
+
+    /// `control`'s diameter in reference points: the player's, or its default.
+    static func diameter(of control: TouchOverlayControl,
+                         in overrides: TouchOverlayLayoutOverrides) -> CGFloat {
+        overrides.diameter(for: control) ?? control.baseDiameter
+    }
+
+    /// The diameter as a whole percentage of the control's default.
+    static func percent(of control: TouchOverlayControl,
+                        in overrides: TouchOverlayLayoutOverrides) -> Int {
+        Int((diameter(of: control, in: overrides) / control.baseDiameter * 100).rounded())
+    }
+
+    static func name(of control: TouchOverlayControl) -> String {
+        TouchLayoutEditorCanvas.names[control] ?? control.rawValue
+    }
+
+    /// What the menu's label says: which button, and how big.
+    static func title(for selection: TouchOverlayControl?,
+                      in overrides: TouchOverlayLayoutOverrides) -> String {
+        guard let control = selection else { return "Button Size" }
+        return "\(name(of: control)) size: \(percent(of: control, in: overrides))%"
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Menu {
+                Picker("Button", selection: $selection) {
+                    ForEach(TouchOverlayControl.allCases, id: \.self) { control in
+                        Text(Self.name(of: control)).tag(TouchOverlayControl?.some(control))
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(Self.title(for: selection, in: overrides))
+                        .multilineTextAlignment(.center)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .imageScale(.small)
+                        .accessibilityHidden(true)
+                }
+                .font(.footnote)
+            }
+            .accessibilityIdentifier("layoutEditorSizeMenu")
+
+            if let control = selection {
+                Slider(value: Binding(
+                    get: { Double(Self.diameter(of: control, in: overrides)) },
+                    set: { overrides.setDiameter(CGFloat($0), for: control) }),
+                       in: Double(TouchOverlayLayoutOverrides.diameterRange.lowerBound)
+                           ... Double(TouchOverlayLayoutOverrides.diameterRange.upperBound),
+                       step: Double(Self.step)) {
+                    Text("\(Self.name(of: control)) size")
+                }
+                .accessibilityValue("\(Self.percent(of: control, in: overrides)) percent")
+                .accessibilityIdentifier("layoutEditorSizeSlider")
+            }
+        }
+        .padding(.horizontal, TouchLayoutEditorToolbar.horizontalPadding)
+        .padding(.vertical, TouchLayoutEditorToolbar.verticalPadding)
+        .background(Color.white.opacity(0.12),
+                    in: RoundedRectangle(cornerRadius: TouchLayoutEditorToolbar.columnCornerRadius))
+    }
+}
+
 /// Hosts the UIKit canvas and keeps the SwiftUI copy of the table and the
 /// canvas's working copy equal in both directions: a drag reports up through
-/// `onChange`, Reset flows down through `updateUIView`. Equality is checked
-/// before writing down so the round trip settles instead of looping.
+/// `onChange`, Reset and the size slider flow down through `updateUIView`.
+/// The selection goes both ways the same way. Equality is checked before
+/// writing down so the round trip settles instead of looping.
 private struct TouchLayoutEditorCanvasRepresentable: UIViewRepresentable {
     @Binding var overrides: TouchOverlayLayoutOverrides
+    @Binding var selection: TouchOverlayControl?
 
     func makeUIView(context: Context) -> TouchLayoutEditorCanvas {
         let canvas = TouchLayoutEditorCanvas(overrides: overrides)
+        canvas.selection = selection
         canvas.onChange = { overrides = $0 }
+        canvas.onSelect = { selection = $0 }
         return canvas
     }
 
     func updateUIView(_ canvas: TouchLayoutEditorCanvas, context: Context) {
         if canvas.overrides != overrides {
             canvas.overrides = overrides
+        }
+        if canvas.selection != selection {
+            canvas.selection = selection
         }
     }
 }

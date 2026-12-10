@@ -7,6 +7,11 @@ import UIKit
 /// that button; the offset stored is the clamped one for where the button
 /// ended up, so the persisted layout is the one the player saw.
 ///
+/// Touching a button also selects it (issue #647): it keeps the yellow ring
+/// it has while dragged, and the host offers a size for it. Touching empty
+/// space selects nothing. The canvas draws whatever size the table holds;
+/// changing it is the host's business.
+///
 /// Pure UIKit like `TouchOverlayView`, and hosted by `TouchLayoutEditorView`.
 /// The buttons do not take touches here (`isUserInteractionEnabled = false`):
 /// the canvas owns every drag, so the press-and-hold machinery of
@@ -20,6 +25,13 @@ final class TouchLayoutEditorCanvas: UIView {
     static func identifier(for control: TouchOverlayControl) -> String {
         "layoutEditor.\(control.rawValue)"
     }
+
+    /// What each control is called where a glyph will not do: the size
+    /// control's menu and what VoiceOver reads for it.
+    static let names: [TouchOverlayControl: String] = [
+        .fire: "Fire", .use: "Use", .weaponPrev: "Previous weapon", .weaponNext: "Next weapon",
+        .automap: "Map", .menu: "Menu",
+    ]
 
     /// The glyphs `TouchOverlayView` draws, so the editor looks like the game.
     static let titles: [TouchOverlayControl: String] = [
@@ -35,6 +47,16 @@ final class TouchLayoutEditorCanvas: UIView {
     /// Called once per drag movement with the updated table, so the host can
     /// keep its own copy current (and save it on Done).
     var onChange: ((TouchOverlayLayoutOverrides) -> Void)?
+
+    /// The control the size control is for, ringed in yellow. Set by a touch
+    /// here or by the host (its menu, which is how VoiceOver chooses one).
+    var selection: TouchOverlayControl? {
+        didSet { if selection != oldValue { styleSelection() } }
+    }
+
+    /// Called when a touch here changes `selection`, and not when the host
+    /// sets it.
+    var onSelect: ((TouchOverlayControl?) -> Void)?
 
     private var buttons: [TouchOverlayControl: OverlayButton] = [:]
     private let statusBarBand = UIView()
@@ -114,12 +136,27 @@ final class TouchLayoutEditorCanvas: UIView {
             let dx = point.x - frame.midX, dy = point.y - frame.midY
             if dx * dx + dy * dy <= radius * radius {
                 drag = (control, CGPoint(x: dx, y: dy))
-                button.layer.borderColor = UIColor.systemYellow.cgColor
                 bringSubviewToFront(button)
+                select(control)
                 return true
             }
         }
+        select(nil)
         return false
+    }
+
+    private func select(_ control: TouchOverlayControl?) {
+        guard control != selection else { return }
+        selection = control
+        onSelect?(control)
+    }
+
+    private func styleSelection() {
+        for (control, button) in buttons {
+            button.layer.borderColor = control == selection
+                ? UIColor.systemYellow.cgColor
+                : UIColor.white.withAlphaComponent(0.35).cgColor
+        }
     }
 
     /// Moves the dragged button so the grab point stays under the finger,
@@ -131,10 +168,8 @@ final class TouchLayoutEditorCanvas: UIView {
         onChange?(overrides)
     }
 
+    /// The button keeps its ring: it is still the selected one.
     func endDrag() {
-        if let drag, let button = buttons[drag.control] {
-            button.layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
-        }
         drag = nil
     }
 
