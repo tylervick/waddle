@@ -252,6 +252,32 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
                       width: fitted.width, height: fitted.height)
     }
 
+    /// The chrome as the two rects it is drawn in, each centred: the
+    /// toolbar on top at its own size, and what is under it. One box round
+    /// both would be wrong sideways at the largest text sizes, where the
+    /// toolbar is a 480 pt row a long way above USE and the size control
+    /// under it, 320 pt at most, does not reach USE's column.
+    ///
+    /// What is under the toolbar is the size control alone when the chrome
+    /// is no taller than those two need, and then it is as wide as the size
+    /// control is; otherwise the hint is there too, and it is taken to be
+    /// as wide as the whole chrome.
+    private func chromeParts(_ chrome: CGRect, _ size: DynamicTypeSize, in safeArea: CGSize,
+                             selection: TouchOverlayControl?) -> [CGRect] {
+        let band = TouchLayoutEditorToolbar.availableWidth(in: safeArea)
+        let toolbar = fittedSize(size, offered: band)
+        let control = fittedSizeControl(size, offered: min(band, TouchLayoutEditorSizeControl.maximumWidth),
+                                        selection: selection)
+        let hasHint = chrome.height > toolbar.height + TouchLayoutEditorChrome.spacing + control.height + 2
+        let lowerWidth = hasHint ? chrome.width : min(control.width, chrome.width)
+        return [
+            CGRect(x: chrome.midX - toolbar.width / 2, y: chrome.minY,
+                   width: toolbar.width, height: toolbar.height),
+            CGRect(x: chrome.midX - lowerWidth / 2, y: chrome.minY + toolbar.height,
+                   width: lowerWidth, height: chrome.height - toolbar.height),
+        ]
+    }
+
     /// The toolbar, the hint and the size control together never cover a
     /// button at its default place: at every text size, in every window,
     /// with nothing selected and with the slider up. At the largest
@@ -264,12 +290,31 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
             for size in DynamicTypeSize.allCases {
                 for selection in [TouchOverlayControl?.none, .fire, .weaponPrev] {
                     let chrome = chromeRect(size, in: window.safeArea, insets: window.insets, selection: selection)
+                    let parts = chromeParts(chrome, size, in: window.safeArea, selection: selection)
                     for (control, button) in zip(TouchOverlayControl.allCases, buttons) {
-                        XCTAssertFalse(chrome.intersects(button),
-                                       "\(window.name), \(size), \(String(describing: selection)): "
-                                       + "chrome \(chrome) covers \(control.rawValue) at \(button)")
+                        for part in parts {
+                            XCTAssertFalse(part.intersects(button),
+                                           "\(window.name), \(size), \(String(describing: selection)): "
+                                           + "chrome \(chrome), part \(part) covers \(control.rawValue) at \(button)")
+                        }
                     }
                     XCTAssertGreaterThanOrEqual(chrome.minX, -0.5, "\(window.name), \(size): \(chrome)")
+
+                    // And nothing in it is squeezed to do that. The chrome
+                    // is at least as tall as its toolbar and its size
+                    // control are when each is given all the height it
+                    // wants; a label cut to one line ("Fire size: 10…")
+                    // makes it shorter. That happened sideways on a phone
+                    // at the largest text size, where the limit was taken
+                    // from a weapon button the chrome is nowhere near, and
+                    // a test of the limit alone passed.
+                    let band = TouchLayoutEditorToolbar.availableWidth(in: window.safeArea)
+                    let whole = fittedSize(size, offered: band).height + TouchLayoutEditorChrome.spacing
+                        + fittedSizeControl(size, offered: min(band, TouchLayoutEditorSizeControl.maximumWidth),
+                                            selection: selection).height
+                    XCTAssertGreaterThanOrEqual(chrome.height, whole - 1,
+                                                "\(window.name), \(size), \(String(describing: selection)): "
+                                                + "the chrome is \(chrome.height) pt tall and its parts need \(whole)")
                 }
             }
         }
@@ -292,8 +337,50 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
         XCTAssertGreaterThan(height(.large, nil), parts(.large) + 10, "no hint at the default text size")
         XCTAssertEqual(height(.accessibility5, nil), parts(.accessibility5), accuracy: 2,
                        "the hint was kept at the largest text size, where it does not fit")
-        XCTAssertLessThanOrEqual(height(.accessibility5, nil),
-                                 TouchLayoutEditorChrome.availableHeight(in: phone.safeArea, insets: phone.insets) + 0.5)
+        let chrome = chromeRect(.accessibility5, in: phone.safeArea, insets: phone.insets, selection: nil)
+        XCTAssertLessThanOrEqual(chrome.height, TouchLayoutEditorChrome.availableHeight(
+            in: phone.safeArea, insets: phone.insets, width: chrome.width) + 0.5)
+    }
+
+    /// The limit is taken from the buttons under the chrome's own width.
+    /// Sideways on a phone the previous-weapon button is inside the band
+    /// between MAP and MENU and well outside a chrome 320 pt wide, so it
+    /// limits the first and not the second; upright it is under both.
+    func testTheHeightLimitCountsOnlyButtonsUnderTheChrome() {
+        let sideways = Self.windows[1], upright = Self.windows[0]
+        let band = TouchLayoutEditorToolbar.availableWidth(in: sideways.safeArea)
+        let underBand = TouchLayoutEditorChrome.availableHeight(
+            in: sideways.safeArea, insets: sideways.insets, width: band)
+        let underChrome = TouchLayoutEditorChrome.availableHeight(
+            in: sideways.safeArea, insets: sideways.insets, width: TouchLayoutEditorSizeControl.maximumWidth)
+        XCTAssertLessThan(underBand, 200, "the premise: a button under the band limits it")
+        XCTAssertEqual(underChrome, sideways.safeArea.height - TouchLayoutEditorToolbar.clearance
+                       - TouchLayoutEditorChrome.topPadding, accuracy: 0.001,
+                       "nothing stands under the middle 320 pt, and the limit is not the window's")
+        XCTAssertLessThan(TouchLayoutEditorChrome.availableHeight(
+            in: upright.safeArea, insets: upright.insets, width: 200), upright.safeArea.height - 100)
+    }
+
+    /// The reported screen itself: sideways at the largest text size with a
+    /// button selected, the size control inside the chrome is as tall as it
+    /// is on its own with its label wrapped whole.
+    func testTheSizeLabelIsWholeSidewaysAtTheLargestTextSize() {
+        let sideways = Self.windows[1]
+        let band = TouchLayoutEditorToolbar.availableWidth(in: sideways.safeArea)
+        for selection in [TouchOverlayControl.fire, .weaponPrev] {
+            let chrome = chromeRect(.accessibility5, in: sideways.safeArea, insets: sideways.insets,
+                                    selection: selection)
+            let toolbar = fittedSize(.accessibility5, offered: band).height
+            let control = fittedSizeControl(.accessibility5, offered: TouchLayoutEditorSizeControl.maximumWidth,
+                                            selection: selection).height
+            XCTAssertEqual(chrome.height, toolbar + TouchLayoutEditorChrome.spacing + control, accuracy: 1,
+                           "\(selection.rawValue)")
+            // Two lines of the label at least: one line is the cut one.
+            let line = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UITraitCollection(
+                preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)).lineHeight
+            XCTAssertGreaterThan(control, line * 2 + TouchLayoutEditorToolbar.verticalPadding * 2,
+                                 "the label is on one line, so it cannot be whole at this size")
+        }
     }
 
     /// The chrome's own layout is the canvas's: the same frames for the

@@ -59,7 +59,7 @@ struct TouchLayoutEditorView: View {
 /// the editor composes it (`TouchLayoutEditorToolbarTests`).
 ///
 /// It is never taller than the room above the first button under it
-/// (`availableHeight(in:)`). The hint is what gives way: at the largest
+/// (`availableHeight(in:insets:width:)`). The hint is what gives way: at the largest
 /// accessibility text size on a phone held upright it wraps to six lines,
 /// and with it the size control used to land on USE and the previous-weapon
 /// button and take their touches (review of #648). When all three do not
@@ -100,16 +100,26 @@ struct TouchLayoutEditorChrome: View {
         }
     }
 
-    /// The tallest the chrome may be: down to `clearance` above the highest
-    /// button, at its default place, that stands anywhere under the band
-    /// the chrome is offered. Measured against the whole band and not the
-    /// chrome's own width, which is not known until it is laid out, so it
-    /// errs towards leaving the hint out.
-    static func availableHeight(in safeAreaSize: CGSize, insets: UIEdgeInsets = .zero) -> CGFloat {
-        let width = TouchLayoutEditorToolbar.availableWidth(in: safeAreaSize)
-        let band = (safeAreaSize.width - width) / 2 ... (safeAreaSize.width + width) / 2
-        let tops = defaultFrames(in: safeAreaSize, insets: insets)
-            .filter { $0.maxX > band.lowerBound && $0.minX < band.upperBound }
+    /// The tallest a chrome `width` wide may be: down to `clearance` above
+    /// the highest button, at its default place, that stands under it. The
+    /// chrome is centred, so that is the buttons crossing the middle
+    /// `width` of the safe area, and all of its height if there are none.
+    ///
+    /// `width` is the chrome's own, not the band between MAP and MENU. The
+    /// band was used at first, and sideways on a phone it takes in a weapon
+    /// button that a 320 pt chrome is nowhere near: the limit came out at
+    /// about 189 pt, and at the largest text size the size label was cut to
+    /// "Fire size: 10…" to meet it (second review of #648).
+    static func availableHeight(in safeAreaSize: CGSize, insets: UIEdgeInsets = .zero,
+                                width: CGFloat) -> CGFloat {
+        availableHeight(under: defaultFrames(in: safeAreaSize, insets: insets),
+                        in: safeAreaSize, width: width)
+    }
+
+    static func availableHeight(under buttons: [CGRect], in safeAreaSize: CGSize, width: CGFloat) -> CGFloat {
+        let column = (safeAreaSize.width - width) / 2 ... (safeAreaSize.width + width) / 2
+        let tops = buttons
+            .filter { $0.maxX > column.lowerBound && $0.minX < column.upperBound }
             .map(\.minY)
         let limit = (tops.min() ?? safeAreaSize.height) - TouchLayoutEditorToolbar.clearance - topPadding
         return max(limit, 0)
@@ -118,7 +128,8 @@ struct TouchLayoutEditorChrome: View {
     var body: some View {
         TouchLayoutEditorChromeFit(
             maxWidth: TouchLayoutEditorToolbar.availableWidth(in: safeAreaSize),
-            maxHeight: Self.availableHeight(in: safeAreaSize, insets: safeAreaInsets)
+            safeAreaSize: safeAreaSize,
+            buttons: Self.defaultFrames(in: safeAreaSize, insets: safeAreaInsets)
         ) {
             ViewThatFits(in: .vertical) {
                 if selection == nil { stack(withHint: true) }
@@ -144,27 +155,41 @@ struct TouchLayoutEditorChrome: View {
     }
 }
 
-/// Offers its one subview no more than a width and a height, and is the
-/// size the subview takes. `.frame(maxWidth:maxHeight:)` would do the first
-/// half and then grow to the limits itself, which is no use to a test that
-/// asks how big the chrome came out, nor to `ViewThatFits`, which needs the
-/// height it is offered to be the real limit.
+/// Offers its one subview no more than a width and the height there is
+/// above the buttons under it, and is the size the subview takes.
+/// `.frame(maxWidth:maxHeight:)` would do the first half and then grow to
+/// the limits itself, which is no use to a test that asks how big the
+/// chrome came out, nor to `ViewThatFits`, which needs the height it is
+/// offered to be the real limit.
+///
+/// The height depends on how wide the subview is, which is not known until
+/// it is asked. So it is asked twice: once with all the safe area's height,
+/// which gives the width of everything the chrome can show, and then with
+/// the height above the buttons under that width. What it shows after
+/// giving something up is no wider than that, so the limit holds for it too.
 struct TouchLayoutEditorChromeFit: Layout {
     let maxWidth: CGFloat
-    let maxHeight: CGFloat
+    let safeAreaSize: CGSize
+    /// The buttons' default frames, in the safe area's coordinates.
+    let buttons: [CGRect]
 
-    private func capped(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        ProposedViewSize(width: min(proposal.width ?? maxWidth, maxWidth),
-                         height: min(proposal.height ?? maxHeight, maxHeight))
+    private func capped(_ proposal: ProposedViewSize, for subview: LayoutSubview) -> ProposedViewSize {
+        let width = min(proposal.width ?? maxWidth, maxWidth)
+        let full = subview.sizeThatFits(ProposedViewSize(width: width, height: safeAreaSize.height))
+        let height = TouchLayoutEditorChrome.availableHeight(under: buttons, in: safeAreaSize,
+                                                             width: full.width)
+        return ProposedViewSize(width: width, height: height)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        subviews.first?.sizeThatFits(capped(proposal)) ?? .zero
+        guard let subview = subviews.first else { return .zero }
+        return subview.sizeThatFits(capped(proposal, for: subview))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
-                              proposal: capped(proposal))
+        guard let subview = subviews.first else { return }
+        subview.place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
+                      proposal: capped(proposal, for: subview))
     }
 }
 
@@ -296,8 +321,12 @@ struct TouchLayoutEditorSizeControl: View {
                 }
             } label: {
                 HStack(spacing: 4) {
+                    // Never cut short, whatever height is on offer: the
+                    // percentage at its end is the only place the size is
+                    // shown. It wraps instead, between words.
                     Text(Self.title(for: selection, in: layout))
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "chevron.up.chevron.down")
                         .imageScale(.small)
                         .accessibilityHidden(true)
