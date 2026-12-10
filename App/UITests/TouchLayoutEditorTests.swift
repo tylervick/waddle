@@ -135,4 +135,175 @@ final class TouchLayoutEditorTests: XCTestCase {
         XCTAssertEqual(editorUse.frame.midY, before.midY, accuracy: 4, "Cancel kept the abandoned drag")
         app.buttons["layoutEditorCancelButton"].tap()
     }
+
+    /// End to end for issue #647: a button resized in the editor is that
+    /// size in the next session after a relaunch, is pressed by a touch
+    /// inside its new circle and not by one outside it, and Reset puts the
+    /// size back. FIRE is made as big as the slider goes and USE as small.
+    ///
+    /// The in-game frames are compared with the frames the editor showed,
+    /// not with numbers: the two share `TouchOverlayLayout`, and its scale
+    /// differs by device. The press is read from the post-session counter
+    /// `testCornerTapMissesCircularButton` reads, for its reason: the
+    /// overlay is gone by the time anything can be asked.
+    @MainActor
+    func testResizedButtonsSurviveRelaunchAndAreHitAtTheirNewSize() throws {
+        var app = launchClean()
+        addTeardownBlock {
+            let cleanup = XCUIApplication()
+            cleanup.provideFreedoom()
+            cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+            cleanup.launch()
+            cleanup.terminate()
+        }
+
+        openLayoutEditor(app)
+        let editorFire = app.buttons["layoutEditor.fireButton"]
+        let editorUse = app.buttons["layoutEditor.useButton"]
+        let slider = app.sliders["layoutEditorSizeSlider"]
+        let fireBefore = editorFire.frame
+        let useBefore = editorUse.frame
+        XCTAssertFalse(slider.exists, "a size slider with no button selected")
+
+        // Out of the corner first, so that FIRE at full size has room and
+        // covers nothing. The drag selects it, which brings up the slider.
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let from = origin.withOffset(CGVector(dx: fireBefore.midX, dy: fireBefore.midY))
+        // In FIRE's own widths, not points: the controls and the gaps
+        // between them scale with the screen, and a phone's distance leaves
+        // an iPad's FIRE on top of the weapon buttons.
+        from.press(forDuration: 0.3, thenDragTo: from.withOffset(
+            CGVector(dx: -1.5 * fireBefore.width, dy: -2.8 * fireBefore.width)))
+        XCTAssertTrue(slider.waitForExistence(timeout: 5), "dragging FIRE did not offer its size")
+        slider.adjust(toNormalizedSliderPosition: 1)
+
+        let fireAfter = editorFire.frame
+        let range = (min: 44.0, max: 160.0), base = (fire: 84.0, use: 64.0)
+        XCTAssertEqual(fireAfter.width / fireBefore.width, range.max / base.fire, accuracy: 0.08,
+                       "FIRE is not at the largest size: \(fireAfter) from \(fireBefore)")
+        XCTAssertEqual(fireAfter.width, fireAfter.height, accuracy: 0.5)
+
+        // A tap selects USE where it stands, and the slider is now USE's.
+        origin.withOffset(CGVector(dx: useBefore.midX, dy: useBefore.midY)).tap()
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        slider.adjust(toNormalizedSliderPosition: 0)
+        let useAfter = editorUse.frame
+        // The smallest size is the range's, scaled as the default is, and
+        // never under 44 pt on screen: on a phone narrower than the layout's
+        // reference device the scale is below 1 and the floor is what shows.
+        let smallest = max(useBefore.width * range.min / base.use, 44)
+        XCTAssertEqual(useAfter.width, smallest, accuracy: 2,
+                       "USE is not at the smallest size: \(useAfter) from \(useBefore)")
+        XCTAssertLessThan(useAfter.width, useBefore.width - 8, "USE did not shrink")
+        XCTAssertEqual(editorFire.frame.width, fireAfter.width, accuracy: 0.5,
+                       "resizing USE changed FIRE")
+
+        // A button that is drawn under 44 pt untouched, as the 48 pt ones
+        // are on a phone, does not grow when its slider is taken to the
+        // bottom (review of #648: it went from 42.7 pt to 44 pt and read
+        // 92%). On an iPad it starts over 44 pt and shrinks.
+        let editorWeaponPrev = app.buttons["layoutEditor.weaponPrevButton"]
+        let prevBefore = editorWeaponPrev.frame
+        origin.withOffset(CGVector(dx: prevBefore.midX, dy: prevBefore.midY)).tap()
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        // Up first: where 48 is near the bottom of the slider (3% along on
+        // an iPad), a drag straight to the bottom is too short to count as
+        // one, and the slider does not move.
+        slider.adjust(toNormalizedSliderPosition: 0.5)
+        XCTAssertGreaterThan(editorWeaponPrev.frame.width, prevBefore.width + 8,
+                             "the slider is not the previous-weapon button's")
+        slider.adjust(toNormalizedSliderPosition: 0)
+        let prevAfter = editorWeaponPrev.frame
+        XCTAssertLessThanOrEqual(prevAfter.width, prevBefore.width + 0.01,
+                                 "sliding to the smallest size made the button bigger: \(prevBefore) to \(prevAfter)")
+        // To within the two reference points `adjust` stops short of the
+        // end by on an iPad (69.7 pt where the bottom is 66.7).
+        XCTAssertEqual(prevAfter.width, min(prevBefore.width, max(prevBefore.width * range.min / 48, 44)),
+                       accuracy: 4)
+        if prevBefore.width < 44 {
+            let menu = app.buttons["layoutEditorSizeMenu"]
+            XCTAssertTrue(menu.label.contains("100%"), "the label does not say what is drawn: \(menu.label)")
+        }
+
+        // Back to USE, so the screenshot shows the one that was shrunk.
+        origin.withOffset(CGVector(dx: useAfter.midX, dy: useAfter.midY)).tap()
+        let editorWeaponNext = app.buttons["layoutEditor.weaponNextButton"].frame
+        attachScreenshot(named: "editor-mid-resize")
+
+        app.buttons["layoutEditorDoneButton"].tap()
+        XCTAssertTrue(app.buttons["controlFeelDoneButton"].waitForExistence(timeout: 5))
+        app.buttons["controlFeelDoneButton"].tap()
+
+        // Relaunch (no reset) and start a session.
+        app.terminate()
+        app = XCUIApplication()
+        app.provideFreedoom(keepingStore: true)
+        app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "14"
+        app.holdAutoquit()
+        app.launchEnvironment["WADDLE_DEBUG_INPUT_COUNTS"] = "1"
+        app.launchEnvironment["WADDLE_FORCE_TOUCH_OVERLAY"] = "1"
+        app.launch()
+        let play = app.buttons["playFreedoom1"]
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        play.tap()
+        let fire = app.buttons["fireButton"]
+        XCTAssertTrue(fire.waitForExistence(timeout: 20), "overlay never installed")
+        let inGameFire = fire.frame
+        let inGameUse = app.buttons["useButton"].frame
+        // The session's scale is not always the editor's: on an iPad the
+        // session hides the status bar the editor's window keeps, so its
+        // safe area is taller and every control, resized or not, comes out
+        // a few percent bigger (246.7 pt against 240.9 for FIRE on a 13"
+        // iPad). A button nobody resized measures that difference, and the
+        // resized ones must differ by exactly it. On a phone it is 1.
+        let sessionScale = app.buttons["weaponNextButton"].frame.width / editorWeaponNext.width
+        XCTAssertEqual(sessionScale, 1, accuracy: 0.06, "the session and the editor disagree about scale")
+        XCTAssertEqual(inGameFire.width, fireAfter.width * sessionScale, accuracy: 1,
+                       "in-game FIRE is not the size the editor showed: \(inGameFire) vs \(fireAfter)")
+        XCTAssertEqual(inGameFire.height, inGameFire.width, accuracy: 0.5)
+        XCTAssertEqual(inGameFire.midX, fireAfter.midX, accuracy: 24)
+        XCTAssertEqual(inGameFire.midY, fireAfter.midY, accuracy: 24)
+        XCTAssertEqual(inGameUse.width, max(useAfter.width * sessionScale, 44), accuracy: 1,
+                       "in-game USE is not the size the editor showed: \(inGameUse) vs \(useAfter)")
+        XCTAssertGreaterThan(inGameFire.width, fireBefore.width * 1.5, "in-game FIRE is not enlarged")
+        XCTAssertLessThan(inGameUse.width, useBefore.width - 8, "in-game USE is not shrunk")
+        attachScreenshot(named: "play-fire-enlarged-use-shrunk")
+
+        // The hit area is the size shown. Two taps on FIRE, one press:
+        // (0.5, 0.15) is 0.7 of the new radius from the centre, inside the
+        // circle drawn now and outside the one FIRE had at its default
+        // size (0.525 of the new radius); (0.08, 0.08) is the corner of the
+        // square frame, outside the circle at any size.
+        XCTAssertGreaterThan(inGameFire.width * 0.35, fireBefore.width / 2 + 4,
+                             "the first tap would have pressed FIRE at its default size too")
+        fire.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        fire.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).tap()
+
+        releaseAutoquit()
+        let exit = app.staticTexts["engineExitLabel"]
+        XCTAssertTrue(exit.waitForExistence(timeout: 90), "session did not end")
+        let pressLabel = app.staticTexts["buttonPressCountLabel"]
+        XCTAssertTrue(pressLabel.waitForExistence(timeout: 5), "no overlay-button press telemetry")
+        let presses = Int(pressLabel.label.replacingOccurrences(of: "buttonPresses: ", with: "")) ?? -1
+        XCTAssertEqual(presses, 1, "expected the tap inside the enlarged circle to press FIRE and the "
+                       + "corner tap to miss, got \(presses) presses")
+
+        // The editor still has the sizes, and Reset returns them, live.
+        openLayoutEditor(app)
+        XCTAssertEqual(editorFire.frame.width, fireAfter.width, accuracy: 1, "the editor forgot FIRE's size")
+        XCTAssertEqual(editorUse.frame.width, useAfter.width, accuracy: 1, "the editor forgot USE's size")
+        app.buttons["layoutEditorResetButton"].tap()
+        XCTAssertEqual(editorFire.frame.width, fireBefore.width, accuracy: 0.5, "Reset did not restore FIRE's size")
+        XCTAssertEqual(editorUse.frame.width, useBefore.width, accuracy: 0.5, "Reset did not restore USE's size")
+        XCTAssertEqual(editorFire.frame.midX, fireBefore.midX, accuracy: 4, "Reset did not restore FIRE's place")
+        app.buttons["layoutEditorDoneButton"].tap()
+    }
+
+    @MainActor
+    private func attachScreenshot(named name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 }

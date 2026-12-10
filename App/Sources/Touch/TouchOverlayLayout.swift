@@ -12,6 +12,13 @@ enum TouchOverlayControl: String, CaseIterable {
     case automap = "automapButton"
     case menu = "menuButton"
 
+    /// Back to front: the order the session's overlay adds its buttons in,
+    /// so where two overlap the later one is drawn on top and takes the
+    /// touch. The layout editor stacks and hit-tests its own buttons in
+    /// this order, so it shows and does what play will (review of #648).
+    /// `TouchOverlayView` asserts its buttons match.
+    static let drawOrder: [TouchOverlayControl] = [.fire, .use, .weaponPrev, .weaponNext, .automap, .menu]
+
     /// Drawn diameter at scale 1.0 — the sizes tuned on-device for the
     /// phone. FIRE is biggest because it is held down constantly.
     var baseDiameter: CGFloat {
@@ -94,9 +101,10 @@ struct TouchOverlayLayout {
     /// overlap it.
     let statusBarBand: CGRect
 
-    /// The player's own positions (issue #115): per-control offsets from
-    /// the default center in reference points, applied by `frame(for:)` and
-    /// clamped inside the window. `.none` is the shipped arrangement.
+    /// The player's own positions (issue #115) and sizes (issue #647):
+    /// per-control offsets from the default center and diameters, in
+    /// reference points, applied by `frame(for:)` and clamped inside the
+    /// window. `.none` is the shipped arrangement.
     let overrides: TouchOverlayLayoutOverrides
 
     private let usable: CGRect
@@ -257,20 +265,85 @@ struct TouchOverlayLayout {
     }
 
     /// Where `control` belongs, in overlay coordinates: its default frame,
-    /// moved by the player's offset (times `scale`) when there is one, and
-    /// then clamped so the whole circle stays inside the usable rect and
-    /// below the debug-HUD strip. The clamp is what lets a layout saved in
-    /// landscape, or on an iPad, install in portrait or in a small iPadOS
-    /// window without a button leaving the screen (issue #115's hard
-    /// requirement, and issue #52's containment property extended to every
-    /// position a user can persist). The size never changes.
+    /// resized to the player's diameter and moved by the player's offset
+    /// (each times `scale`) when there is one, and then clamped so the whole
+    /// circle stays inside the usable rect and below the debug-HUD strip.
+    /// The clamp is what lets a layout saved in landscape, or on an iPad,
+    /// install in portrait or in a small iPadOS window without a button
+    /// leaving the screen (issue #115's hard requirement, and issue #52's
+    /// containment property extended to every position a user can persist).
+    /// It is also what keeps a button made bigger where it stands, next to
+    /// an edge, on the screen (issue #647). A control the player neither
+    /// moved nor resized is returned as it is, unclamped, as before.
     func frame(for control: TouchOverlayControl) -> CGRect {
         let base = defaultFrame(for: control)
-        guard let offset = overrides[control] else { return base }
-        let wanted = CGPoint(x: base.midX + offset.x * scale, y: base.midY + offset.y * scale)
-        let center = clampedCenter(wanted, diameter: base.width)
-        return CGRect(x: center.x - base.width / 2, y: center.y - base.height / 2,
-                      width: base.width, height: base.height)
+        let offset = overrides[control]
+        guard offset != nil || overrides.diameter(for: control) != nil else { return base }
+        let diameter = self.diameter(for: control)
+        let wanted = CGPoint(x: base.midX + (offset?.x ?? 0) * scale,
+                             y: base.midY + (offset?.y ?? 0) * scale)
+        let center = clampedCenter(wanted, diameter: diameter)
+        return CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2,
+                      width: diameter, height: diameter)
+    }
+
+    /// The diameter `control` is drawn and hit at. Its default, `baseDiameter`
+    /// times `scale`, unless the player resized it; then the player's
+    /// diameter times `scale`, never under `minimumDiameter(for:)` and never
+    /// more than the usable rect can hold, so the clamp always has
+    /// somewhere to put it.
+    func diameter(for control: TouchOverlayControl) -> CGFloat {
+        guard let chosen = overrides.diameter(for: control) else {
+            return control.baseDiameter * scale
+        }
+        let wanted = Swift.max(chosen * scale, minimumDiameter(for: control))
+        let room = Swift.min(usable.width, usable.maxY - topRowY)
+        return room > 0 ? Swift.min(wanted, room) : wanted
+    }
+
+    /// The smallest `control` is drawn, on screen: 44 pt, the smallest
+    /// target Apple's guidelines call hittable, or its own default size
+    /// here if that is already smaller.
+    ///
+    /// The second half is not a nicety. The scale is under 1 on every phone
+    /// (0.89 on an iPhone 18 Pro upright), so MAP, MENU and the weapon
+    /// buttons, 48 pt at the reference scale, are drawn at about 42.7 pt
+    /// untouched. A flat 44 pt floor made the first move of their slider
+    /// towards "smaller" draw them bigger (review of #648). With this floor
+    /// a control that starts under 44 pt cannot be made smaller than it
+    /// starts, and one that starts over it stops at 44.
+    func minimumDiameter(for control: TouchOverlayControl) -> CGFloat {
+        Swift.min(TouchOverlayLayoutOverrides.diameterRange.lowerBound, control.baseDiameter * scale)
+    }
+
+    /// The diameters a slider for `control` should offer here, in reference
+    /// points: the ones that each draw a different size. Below the lower
+    /// bound every stored diameter draws `minimumDiameter(for:)`; above the
+    /// upper one every diameter draws the most the window holds. Both ends
+    /// are whole reference points, so whole steps from the lower one reach
+    /// the control's own default exactly. For a control that is drawn under
+    /// 44 pt untouched, the lower bound is its default.
+    func diameterRange(for control: TouchOverlayControl) -> ClosedRange<CGFloat> {
+        let stored = TouchOverlayLayoutOverrides.diameterRange
+        // Not `minimumDiameter / scale`: for a control whose default is the
+        // floor that must come out as `baseDiameter` to the last bit.
+        let floor = Swift.min((stored.lowerBound / scale).rounded(.up), control.baseDiameter)
+        let lower = Swift.min(Swift.max(stored.lowerBound, floor), stored.upperBound)
+        let room = Swift.min(usable.width, usable.maxY - topRowY)
+        let upper = Swift.min(stored.upperBound, (room / scale).rounded(.down))
+        return lower...Swift.max(lower, upper)
+    }
+
+    /// The size `control` is drawn at, in reference points: what the editor
+    /// shows as its size and where its slider stands. The control's default
+    /// when it has no stored size, and otherwise the stored size held to
+    /// `diameterRange(for:)`, so a size saved on another device that this
+    /// one draws at its floor reads as the floor and not as the number
+    /// stored.
+    func shownDiameter(for control: TouchOverlayControl) -> CGFloat {
+        guard let chosen = overrides.diameter(for: control) else { return control.baseDiameter }
+        let range = diameterRange(for: control)
+        return Swift.min(Swift.max(chosen, range.lowerBound), range.upperBound)
     }
 
     /// The offset (reference points) that puts `control`'s center at
@@ -281,7 +354,7 @@ struct TouchOverlayLayout {
     /// the same stored state.
     func clampedOverrideOffset(placing control: TouchOverlayControl, at center: CGPoint) -> CGPoint {
         let base = defaultFrame(for: control)
-        let clamped = clampedCenter(center, diameter: base.width)
+        let clamped = clampedCenter(center, diameter: diameter(for: control))
         return CGPoint(x: (clamped.x - base.midX) / scale, y: (clamped.y - base.midY) / scale)
     }
 
