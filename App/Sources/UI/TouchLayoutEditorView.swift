@@ -30,38 +30,141 @@ struct TouchLayoutEditorView: View {
                 .ignoresSafeArea()
 
             // The reader's size is the window less its safe area, which is
-            // the rect the canvas lays MAP and MENU out in.
+            // the rect the canvas lays the buttons out in.
             GeometryReader { proxy in
-                VStack(spacing: 6) {
-                    TouchLayoutEditorToolbar(
-                        cancel: { dismiss() },
-                        reset: { overrides = .none },
-                        done: {
-                            overrides.save()
-                            dismiss()
-                        })
-
-                    // The hint gives its place to the slider: the band is
-                    // short on a phone held sideways, and whoever has
-                    // selected a button has found out how.
-                    if selection == nil {
-                        Text("Drag a button where your thumb wants it. Tap one to change its size.")
-                            .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.6))
-                            .multilineTextAlignment(.center)
-                    }
-
-                    TouchLayoutEditorSizeControl(overrides: $overrides, selection: $selection)
-                        .frame(maxWidth: TouchLayoutEditorSizeControl.maximumWidth)
-                }
-                .frame(maxWidth: TouchLayoutEditorToolbar.availableWidth(in: proxy.size))
-                .padding(.top, 4)
-                .frame(maxWidth: .infinity)
+                TouchLayoutEditorChrome(
+                    safeAreaSize: proxy.size,
+                    safeAreaInsets: UIEdgeInsets(top: proxy.safeAreaInsets.top,
+                                                 left: proxy.safeAreaInsets.leading,
+                                                 bottom: proxy.safeAreaInsets.bottom,
+                                                 right: proxy.safeAreaInsets.trailing),
+                    overrides: $overrides, selection: $selection,
+                    cancel: { dismiss() },
+                    done: {
+                        overrides.save()
+                        dismiss()
+                    })
+                    .padding(.top, TouchLayoutEditorChrome.topPadding)
+                    .frame(maxWidth: .infinity)
             }
         }
         .tint(.white)
         .preferredColorScheme(.dark)
         .background(Color.black)
+    }
+}
+
+/// Everything the editor draws over its canvas, top centre: the toolbar,
+/// the hint, and the size control. One view so that it can be measured as
+/// the editor composes it (`TouchLayoutEditorToolbarTests`).
+///
+/// It is never taller than the room above the first button under it
+/// (`availableHeight(in:)`). The hint is what gives way: at the largest
+/// accessibility text size on a phone held upright it wraps to six lines,
+/// and with it the size control used to land on USE and the previous-weapon
+/// button and take their touches (review of #648). When all three do not
+/// fit, the hint is left out; it is also left out once a button is
+/// selected, since whoever has selected one has found out how.
+struct TouchLayoutEditorChrome: View {
+    static let topPadding: CGFloat = 4
+    static let spacing: CGFloat = 6
+    static let hint = "Drag a button where your thumb wants it. Tap one to change its size."
+
+    /// The window less its safe area, which is the rect this view is laid
+    /// out in, and the insets that were taken off it.
+    let safeAreaSize: CGSize
+    var safeAreaInsets: UIEdgeInsets = .zero
+    @Binding var overrides: TouchOverlayLayoutOverrides
+    @Binding var selection: TouchOverlayControl?
+    let cancel: () -> Void
+    let done: () -> Void
+
+    /// The layout the canvas is using (`TouchLayoutEditorCanvas.layout`),
+    /// rebuilt from the safe area's size and insets: the canvas fills the
+    /// window, so its frames are in the window's coordinates.
+    static func layout(in safeAreaSize: CGSize, insets: UIEdgeInsets = .zero,
+                       overrides: TouchOverlayLayoutOverrides = .none) -> TouchOverlayLayout {
+        let window = CGRect(x: 0, y: 0, width: safeAreaSize.width + insets.left + insets.right,
+                            height: safeAreaSize.height + insets.top + insets.bottom)
+        return TouchOverlayLayout(bounds: window, safeAreaInsets: insets, hudReserve: 0,
+                                  overrides: overrides,
+                                  pictureRect: TouchOverlayLayout.predictedPictureRect(in: window))
+    }
+
+    /// Each control's default frame in this view's coordinates, whose
+    /// origin is the safe area's.
+    static func defaultFrames(in safeAreaSize: CGSize, insets: UIEdgeInsets = .zero) -> [CGRect] {
+        let layout = layout(in: safeAreaSize, insets: insets)
+        return TouchOverlayControl.allCases.map {
+            layout.defaultFrame(for: $0).offsetBy(dx: -insets.left, dy: -insets.top)
+        }
+    }
+
+    /// The tallest the chrome may be: down to `clearance` above the highest
+    /// button, at its default place, that stands anywhere under the band
+    /// the chrome is offered. Measured against the whole band and not the
+    /// chrome's own width, which is not known until it is laid out, so it
+    /// errs towards leaving the hint out.
+    static func availableHeight(in safeAreaSize: CGSize, insets: UIEdgeInsets = .zero) -> CGFloat {
+        let width = TouchLayoutEditorToolbar.availableWidth(in: safeAreaSize)
+        let band = (safeAreaSize.width - width) / 2 ... (safeAreaSize.width + width) / 2
+        let tops = defaultFrames(in: safeAreaSize, insets: insets)
+            .filter { $0.maxX > band.lowerBound && $0.minX < band.upperBound }
+            .map(\.minY)
+        let limit = (tops.min() ?? safeAreaSize.height) - TouchLayoutEditorToolbar.clearance - topPadding
+        return max(limit, 0)
+    }
+
+    var body: some View {
+        TouchLayoutEditorChromeFit(
+            maxWidth: TouchLayoutEditorToolbar.availableWidth(in: safeAreaSize),
+            maxHeight: Self.availableHeight(in: safeAreaSize, insets: safeAreaInsets)
+        ) {
+            ViewThatFits(in: .vertical) {
+                if selection == nil { stack(withHint: true) }
+                stack(withHint: false)
+            }
+        }
+    }
+
+    private func stack(withHint: Bool) -> some View {
+        VStack(spacing: Self.spacing) {
+            TouchLayoutEditorToolbar(cancel: cancel, reset: { overrides = .none }, done: done)
+            if withHint {
+                Text(Self.hint)
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .multilineTextAlignment(.center)
+            }
+            TouchLayoutEditorSizeControl(
+                overrides: $overrides, selection: $selection,
+                layout: Self.layout(in: safeAreaSize, insets: safeAreaInsets, overrides: overrides))
+                .frame(maxWidth: TouchLayoutEditorSizeControl.maximumWidth)
+        }
+    }
+}
+
+/// Offers its one subview no more than a width and a height, and is the
+/// size the subview takes. `.frame(maxWidth:maxHeight:)` would do the first
+/// half and then grow to the limits itself, which is no use to a test that
+/// asks how big the chrome came out, nor to `ViewThatFits`, which needs the
+/// height it is offered to be the real limit.
+struct TouchLayoutEditorChromeFit: Layout {
+    let maxWidth: CGFloat
+    let maxHeight: CGFloat
+
+    private func capped(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: min(proposal.width ?? maxWidth, maxWidth),
+                         height: min(proposal.height ?? maxHeight, maxHeight))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(capped(proposal)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
+                              proposal: capped(proposal))
     }
 }
 
@@ -145,11 +248,14 @@ struct TouchLayoutEditorToolbar: View {
 /// editor's buttons pass VoiceOver's touches straight through, as the game's
 /// do, so a double tap does not choose one. The menu and the slider are
 /// ordinary controls and need nothing special. The menu's label carries the
-/// size as a percentage of the default, so the slider needs no second label
+/// size drawn, as a percentage of the default, so the slider needs no second label
 /// beside it in a band that has no width to spare.
 struct TouchLayoutEditorSizeControl: View {
     @Binding var overrides: TouchOverlayLayoutOverrides
     @Binding var selection: TouchOverlayControl?
+    /// The canvas's layout for the table as it stands: it knows what each
+    /// size is drawn at here, and which sizes draw differently.
+    let layout: TouchOverlayLayout
 
     /// The widest the control is drawn. The band between MAP and MENU is
     /// over a thousand points on an iPad, and a slider that long is all
@@ -159,16 +265,15 @@ struct TouchLayoutEditorSizeControl: View {
     /// The slider moves in whole reference points.
     static let step: CGFloat = 1
 
-    /// `control`'s diameter in reference points: the player's, or its default.
-    static func diameter(of control: TouchOverlayControl,
-                         in overrides: TouchOverlayLayoutOverrides) -> CGFloat {
-        overrides.diameter(for: control) ?? control.baseDiameter
+    /// The size the slider stands at and the label reports: what `layout`
+    /// draws, in reference points.
+    static func diameter(of control: TouchOverlayControl, in layout: TouchOverlayLayout) -> CGFloat {
+        layout.shownDiameter(for: control)
     }
 
-    /// The diameter as a whole percentage of the control's default.
-    static func percent(of control: TouchOverlayControl,
-                        in overrides: TouchOverlayLayoutOverrides) -> Int {
-        Int((diameter(of: control, in: overrides) / control.baseDiameter * 100).rounded())
+    /// The drawn size as a whole percentage of the control's default.
+    static func percent(of control: TouchOverlayControl, in layout: TouchOverlayLayout) -> Int {
+        Int((diameter(of: control, in: layout) / control.baseDiameter * 100).rounded())
     }
 
     static func name(of control: TouchOverlayControl) -> String {
@@ -176,10 +281,9 @@ struct TouchLayoutEditorSizeControl: View {
     }
 
     /// What the menu's label says: which button, and how big.
-    static func title(for selection: TouchOverlayControl?,
-                      in overrides: TouchOverlayLayoutOverrides) -> String {
+    static func title(for selection: TouchOverlayControl?, in layout: TouchOverlayLayout) -> String {
         guard let control = selection else { return "Button Size" }
-        return "\(name(of: control)) size: \(percent(of: control, in: overrides))%"
+        return "\(name(of: control)) size: \(percent(of: control, in: layout))%"
     }
 
     var body: some View {
@@ -192,7 +296,7 @@ struct TouchLayoutEditorSizeControl: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(Self.title(for: selection, in: overrides))
+                    Text(Self.title(for: selection, in: layout))
                         .multilineTextAlignment(.center)
                     Image(systemName: "chevron.up.chevron.down")
                         .imageScale(.small)
@@ -203,15 +307,18 @@ struct TouchLayoutEditorSizeControl: View {
             .accessibilityIdentifier("layoutEditorSizeMenu")
 
             if let control = selection {
+                // The layout's range, not the stored one: every position in
+                // it draws a different size, and none draws bigger for
+                // being moved towards smaller.
+                let range = layout.diameterRange(for: control)
                 Slider(value: Binding(
-                    get: { Double(Self.diameter(of: control, in: overrides)) },
+                    get: { Double(Self.diameter(of: control, in: layout)) },
                     set: { overrides.setDiameter(CGFloat($0), for: control) }),
-                       in: Double(TouchOverlayLayoutOverrides.diameterRange.lowerBound)
-                           ... Double(TouchOverlayLayoutOverrides.diameterRange.upperBound),
+                       in: Double(range.lowerBound) ... Double(range.upperBound),
                        step: Double(Self.step)) {
                     Text("\(Self.name(of: control)) size")
                 }
-                .accessibilityValue("\(Self.percent(of: control, in: overrides)) percent")
+                .accessibilityValue("\(Self.percent(of: control, in: layout)) percent")
                 .accessibilityIdentifier("layoutEditorSizeSlider")
             }
         }

@@ -167,15 +167,22 @@ overlay to remain visible even when input devices are connected.
 - [ ] In the layout editor, touching a button rings it in yellow and puts
       its size under the toolbar (`layoutEditorSizeMenu`,
       `layoutEditorSizeSlider`); the menu chooses a button without touching
-      the canvas. The slider resizes that button only, live, between 44 and
-      160 pt at the reference scale and never under 44 pt on screen; a
+      the canvas. The slider resizes that button only, live, up to 160 pt
+      at the reference scale and down to 44 pt on screen; moving it towards
+      smaller never draws the button bigger, and the label is the size
+      drawn. On a phone MAP, MENU and the weapon buttons start under 44 pt:
+      their slider starts at its left end, reads 100%, and only goes up.
+      Where two buttons overlap, a touch takes the one drawn on top, as in
+      play, and a dragged button is not brought to the front. A
       button made bigger beside an edge moves in from the edge. Done saves
       and the next session draws and presses the button at that size (a
       touch just inside the new circle fires, one just outside does not),
       after a relaunch too; Reset returns every size. With VoiceOver on,
       the menu and the slider are reachable by swiping and the slider
       adjusts with a swipe up or down; at the largest accessibility text
-      size the size control stays between MAP and MENU
+      size the size control stays between MAP and MENU and above every
+      button at its default place (on a phone held upright the hint is
+      left out to make room)
 
 ### Control-feel tuning procedure (on-device)
 

@@ -244,18 +244,22 @@ final class TouchOverlayLayoutOverrideGeometryTests: XCTestCase {
     }
 
     /// A small iPadOS window scales the controls down (to half, at the
-    /// floor). A control someone sized is never drawn under 44 pt there,
-    /// whatever its scaled size comes to; one left alone keeps its scaled
-    /// default, as before.
-    func testAResizedControlIsNeverUnder44PointsOnScreen() {
+    /// floor), so every control starts under 44 pt there. A control someone
+    /// sized is never drawn smaller than it started, whatever its scaled
+    /// size comes to, and one left alone keeps its scaled default, as
+    /// before. (The floor was a flat 44 pt at first, which drew a control
+    /// bigger for being made smaller: review of #648.)
+    func testAResizedControlInASmallWindowIsNeverUnderItsDefault() {
         let small = CGRect(x: 0, y: 0, width: 320, height: 300)
         var overrides = TouchOverlayLayoutOverrides.none
         overrides.setDiameter(44, for: .fire)
         overrides.setDiameter(60, for: .use)
+        overrides.setDiameter(100, for: .weaponNext)
         let l = layout(small, overrides: overrides)
-        XCTAssertLessThan(l.scale, 0.75)
-        XCTAssertEqual(l.frame(for: .fire).width, 44, accuracy: 0.001)
-        XCTAssertGreaterThanOrEqual(l.frame(for: .use).width, 44)
+        XCTAssertEqual(l.scale, 0.5, accuracy: 0.001)
+        XCTAssertEqual(l.frame(for: .fire).width, 42, accuracy: 0.001, "FIRE's default here, under 44 pt")
+        XCTAssertEqual(l.frame(for: .use).width, 32, accuracy: 0.001, "USE's default here")
+        XCTAssertEqual(l.frame(for: .weaponNext).width, 50, accuracy: 0.001, "bigger still works")
         XCTAssertEqual(l.frame(for: .menu).width, TouchOverlayControl.menu.baseDiameter * l.scale,
                        accuracy: 0.001)
     }
@@ -311,5 +315,135 @@ final class TouchOverlayLayoutOverrideGeometryTests: XCTestCase {
         XCTAssertFalse(button.point(inside: CGPoint(x: small.x + 30, y: small.y), with: nil),
                        "30 pt out was inside the 84 pt default and is outside a 44 pt button")
         XCTAssertEqual(button.layer.cornerRadius, 22, accuracy: 0.001, "drawn as the circle it is hit as")
+    }
+
+    // MARK: The floor, and a control whose default is under it (review of #648)
+
+    /// An iPhone 18 Pro upright: the scale is 0.890, so the four 48 pt
+    /// controls are drawn at 42.7 pt untouched, under the 44 pt floor.
+    private static let phoneUpright = CGRect(x: 0, y: 0, width: 402, height: 874)
+    private static let phoneUprightInsets = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
+
+    private func phone(_ overrides: TouchOverlayLayoutOverrides = .none) -> TouchOverlayLayout {
+        layout(Self.phoneUpright, insets: Self.phoneUprightInsets, overrides: overrides)
+    }
+
+    private func width(of control: TouchOverlayControl, stored diameter: CGFloat,
+                       in make: (TouchOverlayLayoutOverrides) -> TouchOverlayLayout) -> CGFloat {
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides.setDiameter(diameter, for: control)
+        return make(overrides).frame(for: control).width
+    }
+
+    /// The defect: the previous-weapon button is 42.7 pt here untouched,
+    /// and any stored size under its default drew it at 44 pt, bigger, for
+    /// being asked to be smaller. No stored size draws it bigger than a
+    /// larger one does, none under its default draws it bigger than its
+    /// default, and it cannot be made smaller than it starts.
+    func testAControlWhoseDefaultIsUnderTheFloorNeverGrowsWhenMadeSmaller() {
+        let untouched = phone().frame(for: .weaponPrev).width
+        XCTAssertLessThan(untouched, 44, "the premise: this control starts under the floor")
+        XCTAssertEqual(untouched, 48 * phone().scale, accuracy: 0.001)
+        XCTAssertEqual(phone().minimumDiameter(for: .weaponPrev), untouched, accuracy: 0.001)
+
+        var last: CGFloat = 0
+        for stored in stride(from: CGFloat(44), through: 160, by: 1) {
+            let drawn = width(of: .weaponPrev, stored: stored, in: phone)
+            XCTAssertGreaterThanOrEqual(drawn, last, "a bigger size drew smaller at \(stored)")
+            if stored <= 48 {
+                XCTAssertEqual(drawn, untouched, accuracy: 0.001,
+                               "\(stored) is no bigger than the default and drew \(drawn), not the default")
+            }
+            last = drawn
+        }
+    }
+
+    /// The floor on screen is 44 pt or the control's own default drawn
+    /// size, whichever is smaller: FIRE and USE, over 44 pt untouched, stop
+    /// at 44; the 48 pt controls stop at their default.
+    func testTheFloorIs44PointsOrTheDefaultWhicheverIsSmaller() {
+        for control in TouchOverlayControl.allCases {
+            let untouched = phone().defaultFrame(for: control).width
+            let smallest = width(of: control, stored: 44, in: phone)
+            XCTAssertEqual(smallest, min(44, untouched), accuracy: 0.001, control.rawValue)
+            XCTAssertEqual(phone().minimumDiameter(for: control), min(44, untouched), accuracy: 0.001)
+        }
+        // At the reference scale and above, 44 reference points is 44 pt or more.
+        XCTAssertEqual(width(of: .menu, stored: 44) { self.layout(Self.phoneLandscape, overrides: $0) }, 44,
+                       accuracy: 0.001)
+        XCTAssertEqual(width(of: .menu, stored: 44) { self.layout(Self.iPadLandscape, overrides: $0) },
+                       44 * layout(Self.iPadLandscape).scale, accuracy: 0.001)
+    }
+
+    /// What the slider is given, in every window: a range that holds the
+    /// control's default, in which every whole step draws a strictly bigger
+    /// button than the one before, the default draws exactly what the
+    /// control draws untouched, and the bottom is the floor.
+    func testEverySliderPositionDrawsADifferentSizeAndTheDefaultDrawsTheDefault() {
+        var windows: [(String, (TouchOverlayLayoutOverrides) -> TouchOverlayLayout)] = [
+            ("iPhone 18 Pro upright", phone),
+        ]
+        for (name, rect) in Self.allBounds {
+            windows.append((name, { self.layout(rect, overrides: $0) }))
+        }
+        for (name, make) in windows {
+            let plain = make(.none)
+            for control in TouchOverlayControl.allCases {
+                let range = plain.diameterRange(for: control)
+                let context = "\(control.rawValue) in \(name), range \(range), scale \(plain.scale)"
+                XCTAssertTrue(range.contains(control.baseDiameter), "the default is off the slider: \(context)")
+                XCTAssertEqual(range.lowerBound, range.lowerBound.rounded(), context)
+                XCTAssertGreaterThanOrEqual(range.lowerBound, TouchOverlayLayoutOverrides.diameterRange.lowerBound)
+                XCTAssertLessThanOrEqual(range.upperBound, TouchOverlayLayoutOverrides.diameterRange.upperBound)
+                XCTAssertEqual(plain.shownDiameter(for: control), control.baseDiameter, context)
+
+                var last: CGFloat = 0
+                for stored in stride(from: range.lowerBound, through: range.upperBound, by: 1) {
+                    let drawn = width(of: control, stored: stored, in: make)
+                    XCTAssertGreaterThan(drawn, last + 0.0001, "\(stored) drew no bigger than \(stored - 1): \(context)")
+                    XCTAssertEqual(drawn, stored * plain.scale, accuracy: 0.001,
+                                   "\(stored) is not drawn to scale: \(context)")
+                    if stored == control.baseDiameter {
+                        XCTAssertEqual(drawn, plain.defaultFrame(for: control).width, accuracy: 0.0001,
+                                       "the default position does not draw the default: \(context)")
+                    }
+                    last = drawn
+                }
+                let bottom = width(of: control, stored: range.lowerBound, in: make)
+                XCTAssertGreaterThanOrEqual(bottom, plain.minimumDiameter(for: control) - 0.001, context)
+                // Under scale 1 the floor is what sets the bottom, and the
+                // bottom is within one step of it. At scale 1 and over, the
+                // smallest stored size is already 44 pt or more on screen.
+                if plain.scale < 1 {
+                    XCTAssertLessThan(bottom - plain.minimumDiameter(for: control), plain.scale + 0.001,
+                                      "the slider stops more than a step short of the floor: \(context)")
+                }
+            }
+        }
+    }
+
+    /// On the phone the slider for a control that starts under the floor
+    /// begins at its default; for FIRE it begins at the first whole size
+    /// that draws 44 pt or more.
+    func testTheSlidersBottomOnAPhone() {
+        XCTAssertEqual(phone().diameterRange(for: .weaponPrev).lowerBound, 48)
+        XCTAssertEqual(phone().diameterRange(for: .menu).lowerBound, 48)
+        XCTAssertEqual(phone().diameterRange(for: .fire).lowerBound, 50)
+        XCTAssertEqual(phone().diameterRange(for: .use).lowerBound, 50)
+        XCTAssertEqual(layout(Self.phoneLandscape).diameterRange(for: .fire).lowerBound, 44)
+    }
+
+    /// A size stored on another device that this one draws at its floor is
+    /// shown as the size drawn: the slider stands at its bottom, not off it.
+    func testAStoredSizeUnderTheFloorIsShownAsTheFloor() {
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides.setDiameter(44, for: .weaponPrev)
+        overrides.setDiameter(44, for: .fire)
+        overrides.setDiameter(120, for: .use)
+        let l = phone(overrides)
+        XCTAssertEqual(l.shownDiameter(for: .weaponPrev), 48)
+        XCTAssertEqual(l.shownDiameter(for: .fire), 50)
+        XCTAssertEqual(l.shownDiameter(for: .use), 120)
+        XCTAssertEqual(l.shownDiameter(for: .menu), 48)
     }
 }

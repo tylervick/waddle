@@ -140,7 +140,9 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
 
     private func fittedSizeControl(_ size: DynamicTypeSize, offered width: CGFloat,
                                    selection: TouchOverlayControl?) -> CGSize {
-        let control = TouchLayoutEditorSizeControl(overrides: .constant(.none), selection: .constant(selection))
+        let control = TouchLayoutEditorSizeControl(
+            overrides: .constant(.none), selection: .constant(selection),
+            layout: TouchLayoutEditorChrome.layout(in: CGSize(width: width, height: 678)))
             .environment(\.dynamicTypeSize, size)
         let host = UIHostingController(rootView: control)
         return host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
@@ -178,12 +180,28 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
     /// is no name to read out) and its size against its default.
     func testTheSizeLabelNamesTheButtonAndItsSize() {
         var overrides = TouchOverlayLayoutOverrides.none
-        XCTAssertEqual(TouchLayoutEditorSizeControl.title(for: nil, in: overrides), "Button Size")
-        XCTAssertEqual(TouchLayoutEditorSizeControl.title(for: .fire, in: overrides), "Fire size: 100%")
+        func title(_ control: TouchOverlayControl?, in safeArea: CGSize = CGSize(width: 874, height: 402)) -> String {
+            TouchLayoutEditorSizeControl.title(
+                for: control, in: TouchLayoutEditorChrome.layout(in: safeArea, overrides: overrides))
+        }
+        XCTAssertEqual(title(nil), "Button Size")
+        XCTAssertEqual(title(.fire), "Fire size: 100%")
         overrides.setDiameter(126, for: .fire)
-        XCTAssertEqual(TouchLayoutEditorSizeControl.title(for: .fire, in: overrides), "Fire size: 150%")
-        XCTAssertEqual(TouchLayoutEditorSizeControl.title(for: .weaponPrev, in: overrides),
-                       "Previous weapon size: 100%")
+        XCTAssertEqual(title(.fire), "Fire size: 150%")
+        XCTAssertEqual(title(.weaponPrev), "Previous weapon size: 100%")
+
+        // The label is the size drawn, not the number stored (review of
+        // #648). On a phone the scale is under 1 and the previous-weapon
+        // button is drawn under 44 pt untouched, so a stored 44 draws its
+        // default and reads 100%, where it used to read 92% over a button
+        // that had grown; FIRE stops at the 50 that draws 44 pt and reads
+        // that, not the 44 stored.
+        let phone = CGSize(width: 402, height: 778)
+        overrides.setDiameter(44, for: .weaponPrev)
+        overrides.setDiameter(44, for: .fire)
+        XCTAssertEqual(title(.weaponPrev, in: phone), "Previous weapon size: 100%")
+        XCTAssertEqual(title(.fire, in: phone), "Fire size: 60%")
+        XCTAssertEqual(title(.weaponPrev), "Previous weapon size: 92%", "at the reference scale 44 is 44")
         for control in TouchOverlayControl.allCases {
             XCTAssertNotNil(TouchLayoutEditorCanvas.names[control], "\(control.rawValue) has no name")
         }
@@ -195,6 +213,105 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
         for control in TouchOverlayControl.allCases {
             XCTAssertTrue(TouchOverlayLayoutOverrides.diameterRange.contains(control.baseDiameter),
                           control.rawValue)
+        }
+    }
+
+    // MARK: The chrome as the editor composes it (review of #648)
+
+    /// Safe areas the editor is shown in, with the insets taken off them:
+    /// the phones upright and sideways (the 360 pt mini is the narrowest
+    /// the target admits), a closed and an open iPhone Duo, and an iPad.
+    private static let windows: [(name: String, safeArea: CGSize, insets: UIEdgeInsets)] = [
+        ("iPhone 18 Pro upright", CGSize(width: 402, height: 778),
+         UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)),
+        ("iPhone 18 Pro sideways", CGSize(width: 750, height: 381),
+         UIEdgeInsets(top: 0, left: 62, bottom: 21, right: 62)),
+        ("iPhone 13 mini upright", CGSize(width: 360, height: 696),
+         UIEdgeInsets(top: 50, left: 0, bottom: 34, right: 0)),
+        ("iPhone 13 mini sideways", CGSize(width: 680, height: 339),
+         UIEdgeInsets(top: 0, left: 50, bottom: 21, right: 50)),
+        ("closed Duo upright", CGSize(width: 382, height: 678), .zero),
+        ("open Duo upright", CGSize(width: 867, height: 669), .zero),
+        ("iPad Pro 13 upright", CGSize(width: 1032, height: 1316),
+         UIEdgeInsets(top: 32, left: 0, bottom: 28, right: 0)),
+        ("iPad Pro 13 sideways", CGSize(width: 1376, height: 972),
+         UIEdgeInsets(top: 32, left: 0, bottom: 28, right: 0)),
+    ]
+
+    /// The chrome's rect in the safe area's coordinates, as the editor
+    /// places it: top centre, under its padding, at the size it takes when
+    /// offered the safe area.
+    private func chromeRect(_ size: DynamicTypeSize, in safeArea: CGSize, insets: UIEdgeInsets,
+                            selection: TouchOverlayControl?) -> CGRect {
+        let chrome = TouchLayoutEditorChrome(
+            safeAreaSize: safeArea, safeAreaInsets: insets, overrides: .constant(.none),
+            selection: .constant(selection), cancel: {}, done: {})
+            .environment(\.dynamicTypeSize, size)
+        let fitted = UIHostingController(rootView: chrome).sizeThatFits(in: safeArea)
+        return CGRect(x: (safeArea.width - fitted.width) / 2, y: TouchLayoutEditorChrome.topPadding,
+                      width: fitted.width, height: fitted.height)
+    }
+
+    /// The toolbar, the hint and the size control together never cover a
+    /// button at its default place: at every text size, in every window,
+    /// with nothing selected and with the slider up. At the largest
+    /// accessibility size on a phone held upright the hint wraps to six
+    /// lines, and with it the size control used to sit on USE and the
+    /// previous-weapon button and take their touches.
+    func testTheChromeNeverCoversAButtonAtItsDefaultPlace() {
+        for window in Self.windows {
+            let buttons = TouchLayoutEditorChrome.defaultFrames(in: window.safeArea, insets: window.insets)
+            for size in DynamicTypeSize.allCases {
+                for selection in [TouchOverlayControl?.none, .fire, .weaponPrev] {
+                    let chrome = chromeRect(size, in: window.safeArea, insets: window.insets, selection: selection)
+                    for (control, button) in zip(TouchOverlayControl.allCases, buttons) {
+                        XCTAssertFalse(chrome.intersects(button),
+                                       "\(window.name), \(size), \(String(describing: selection)): "
+                                       + "chrome \(chrome) covers \(control.rawValue) at \(button)")
+                    }
+                    XCTAssertGreaterThanOrEqual(chrome.minX, -0.5, "\(window.name), \(size): \(chrome)")
+                }
+            }
+        }
+    }
+
+    /// The hint is there where there is room for it, and it is what goes
+    /// where there is not: on the upright phone it is shown at the default
+    /// text size and left out at the largest. Without the first half the
+    /// test above would pass on a chrome that never shows the hint.
+    func testTheHintIsShownWhereItFitsAndLeftOutWhereItDoesNot() {
+        let phone = Self.windows[0]
+        func height(_ size: DynamicTypeSize, _ selection: TouchOverlayControl?) -> CGFloat {
+            chromeRect(size, in: phone.safeArea, insets: phone.insets, selection: selection).height
+        }
+        let band = TouchLayoutEditorToolbar.availableWidth(in: phone.safeArea)
+        func parts(_ size: DynamicTypeSize) -> CGFloat {
+            fittedSize(size, offered: band).height + TouchLayoutEditorChrome.spacing
+                + fittedSizeControl(size, offered: band, selection: nil).height
+        }
+        XCTAssertGreaterThan(height(.large, nil), parts(.large) + 10, "no hint at the default text size")
+        XCTAssertEqual(height(.accessibility5, nil), parts(.accessibility5), accuracy: 2,
+                       "the hint was kept at the largest text size, where it does not fit")
+        XCTAssertLessThanOrEqual(height(.accessibility5, nil),
+                                 TouchLayoutEditorChrome.availableHeight(in: phone.safeArea, insets: phone.insets) + 0.5)
+    }
+
+    /// The chrome's own layout is the canvas's: the same frames for the
+    /// same window, moved to the safe area's origin.
+    func testTheChromeMeasuresAgainstTheCanvasLayout() {
+        for window in Self.windows {
+            let bounds = CGRect(x: 0, y: 0,
+                                width: window.safeArea.width + window.insets.left + window.insets.right,
+                                height: window.safeArea.height + window.insets.top + window.insets.bottom)
+            let canvas = TouchLayoutEditorCanvas(overrides: .none)
+            canvas.frame = bounds
+            let expected = TouchOverlayLayout(bounds: bounds, safeAreaInsets: window.insets, hudReserve: 0,
+                                              pictureRect: TouchOverlayLayout.predictedPictureRect(in: bounds))
+            let frames = TouchLayoutEditorChrome.defaultFrames(in: window.safeArea, insets: window.insets)
+            for (control, frame) in zip(TouchOverlayControl.allCases, frames) {
+                XCTAssertEqual(frame, expected.defaultFrame(for: control)
+                    .offsetBy(dx: -window.insets.left, dy: -window.insets.top), "\(window.name) \(control.rawValue)")
+            }
         }
     }
 }

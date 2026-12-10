@@ -235,4 +235,52 @@ final class TouchLayoutEditorCanvasTests: XCTestCase {
             $0.accessibilityIdentifier == TouchLayoutEditorCanvas.identifier(for: control)
         }?.layer.borderColor
     }
+
+    // MARK: Overlapping buttons (review of #648)
+
+    /// FIRE at its largest where it stands reaches past the centre of the
+    /// previous-weapon button, which is drawn on top of it, here and in
+    /// play. A touch on that button takes that button, not FIRE under it.
+    func testTheButtonDrawnOnTopTakesTheTouch() {
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides.setDiameter(160, for: .fire)
+        let view = canvas(overrides: overrides)
+        let fire = view.frame(for: .fire)
+        let prev = center(view.frame(for: .weaponPrev))
+        XCTAssertLessThan(hypot(prev.x - fire.midX, prev.y - fire.midY), fire.width / 2 - 1,
+                          "the premise: the weapon button's centre is inside FIRE")
+
+        XCTAssertTrue(view.beginDrag(at: prev))
+        view.continueDrag(to: CGPoint(x: prev.x - 200, y: prev.y - 100))
+        view.endDrag()
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.selection, .weaponPrev)
+        XCTAssertEqual(view.frame(for: .fire), fire, "FIRE moved under a touch on the button over it")
+        XCTAssertNotNil(view.overrides[.weaponPrev])
+        XCTAssertNil(view.overrides[.fire])
+
+        // Where only FIRE is, FIRE is still what is touched.
+        XCTAssertTrue(view.beginDrag(at: CGPoint(x: fire.midX - 40, y: fire.midY + 30)))
+        view.endDrag()
+        XCTAssertEqual(view.selection, .fire)
+    }
+
+    /// The editor stacks its buttons as the session does and leaves them
+    /// that way: a dragged button is not brought to the front, because in
+    /// play it will not be, and what the editor shows on top must be what
+    /// takes the touch there.
+    func testButtonsAreStackedInTheSessionsOrderAndStayThatWay() {
+        XCTAssertEqual(Set(TouchOverlayControl.drawOrder), Set(TouchOverlayControl.allCases))
+        XCTAssertEqual(TouchOverlayControl.drawOrder.count, TouchOverlayControl.allCases.count)
+        let view = canvas()
+        func stacked() -> [String] {
+            view.subviews.compactMap { ($0 as? OverlayButton)?.accessibilityIdentifier }
+        }
+        let expected = TouchOverlayControl.drawOrder.map(TouchLayoutEditorCanvas.identifier(for:))
+        XCTAssertEqual(stacked(), expected)
+        view.beginDrag(at: center(view.frame(for: .fire)))
+        view.continueDrag(to: CGPoint(x: 300, y: 200))
+        view.endDrag()
+        XCTAssertEqual(stacked(), expected)
+    }
 }

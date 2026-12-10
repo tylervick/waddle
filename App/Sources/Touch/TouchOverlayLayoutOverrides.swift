@@ -33,9 +33,9 @@ struct TouchOverlayLayoutOverrides: Equatable {
     private(set) var diameters: [TouchOverlayControl: CGFloat]
 
     /// The smallest and largest a button can be made, in reference points.
-    /// 44 is the smallest target Apple's guidelines call hittable, and
-    /// `TouchOverlayLayout` holds a resized button to it on screen as well,
-    /// in a window small enough to scale the controls down. 160 is roughly
+    /// 44 is the smallest target Apple's guidelines call hittable;
+    /// `TouchOverlayLayout.minimumDiameter(for:)` is the floor on screen,
+    /// where the scale is under 1 on a phone. 160 is roughly
     /// twice FIRE, the largest default: past it one button covers most of a
     /// phone's thumb arc.
     static let diameterRange: ClosedRange<CGFloat> = 44...160

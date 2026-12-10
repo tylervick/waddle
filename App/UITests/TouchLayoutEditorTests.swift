@@ -197,6 +197,36 @@ final class TouchLayoutEditorTests: XCTestCase {
         XCTAssertLessThan(useAfter.width, useBefore.width - 8, "USE did not shrink")
         XCTAssertEqual(editorFire.frame.width, fireAfter.width, accuracy: 0.5,
                        "resizing USE changed FIRE")
+
+        // A button that is drawn under 44 pt untouched, as the 48 pt ones
+        // are on a phone, does not grow when its slider is taken to the
+        // bottom (review of #648: it went from 42.7 pt to 44 pt and read
+        // 92%). On an iPad it starts over 44 pt and shrinks.
+        let editorWeaponPrev = app.buttons["layoutEditor.weaponPrevButton"]
+        let prevBefore = editorWeaponPrev.frame
+        origin.withOffset(CGVector(dx: prevBefore.midX, dy: prevBefore.midY)).tap()
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        // Up first: where 48 is near the bottom of the slider (3% along on
+        // an iPad), a drag straight to the bottom is too short to count as
+        // one, and the slider does not move.
+        slider.adjust(toNormalizedSliderPosition: 0.5)
+        XCTAssertGreaterThan(editorWeaponPrev.frame.width, prevBefore.width + 8,
+                             "the slider is not the previous-weapon button's")
+        slider.adjust(toNormalizedSliderPosition: 0)
+        let prevAfter = editorWeaponPrev.frame
+        XCTAssertLessThanOrEqual(prevAfter.width, prevBefore.width + 0.01,
+                                 "sliding to the smallest size made the button bigger: \(prevBefore) to \(prevAfter)")
+        // To within the two reference points `adjust` stops short of the
+        // end by on an iPad (69.7 pt where the bottom is 66.7).
+        XCTAssertEqual(prevAfter.width, min(prevBefore.width, max(prevBefore.width * range.min / 48, 44)),
+                       accuracy: 4)
+        if prevBefore.width < 44 {
+            let menu = app.buttons["layoutEditorSizeMenu"]
+            XCTAssertTrue(menu.label.contains("100%"), "the label does not say what is drawn: \(menu.label)")
+        }
+
+        // Back to USE, so the screenshot shows the one that was shrunk.
+        origin.withOffset(CGVector(dx: useAfter.midX, dy: useAfter.midY)).tap()
         let editorWeaponNext = app.buttons["layoutEditor.weaponNextButton"].frame
         attachScreenshot(named: "editor-mid-resize")
 

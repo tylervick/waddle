@@ -280,6 +280,8 @@ final class TouchOverlayView: UIView {
         addButton("≡", control: .menu) { [weak self] down in
             self?.gamepad.setButton(.start, down: down)
         }
+        assert(buttons.map(\.accessibilityIdentifier) == TouchOverlayControl.drawOrder.map(\.rawValue),
+               "TouchOverlayControl.drawOrder must list the buttons in the order they are added")
         installWeaponSelector()
 
         // Always on -- independent of debugHUDEnabled below, which is

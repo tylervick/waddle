@@ -82,7 +82,9 @@ final class TouchLayoutEditorCanvas: UIView {
         statusBarLabel.isUserInteractionEnabled = false
         statusBarBand.addSubview(statusBarLabel)
 
-        for control in TouchOverlayControl.allCases {
+        // Stacked as the session stacks them, and left that way: a dragged
+        // button is not brought to the front, because in play it will not be.
+        for control in TouchOverlayControl.drawOrder {
             let button = OverlayButton(title: Self.titles[control] ?? control.rawValue,
                                        size: control.baseDiameter) { _ in }
             button.isUserInteractionEnabled = false // the canvas owns the drag
@@ -126,17 +128,22 @@ final class TouchLayoutEditorCanvas: UIView {
     /// Starts a drag if `point` is inside a button's drawn circle (the same
     /// inscribed-circle rule `OverlayButton.point(inside:)` applies in the
     /// session, so a square corner is a miss here too). Returns whether it did.
+    ///
+    /// Where buttons overlap, the one drawn on top takes the touch, as it
+    /// does in play. It used to be whichever came first in `allCases`, which
+    /// is the bottom one: FIRE enlarged where it stands reaches past the
+    /// centre of the weapon button drawn over it, and a touch on that
+    /// button dragged FIRE.
     @discardableResult
     func beginDrag(at point: CGPoint) -> Bool {
         guard drag == nil else { return false }
-        for control in TouchOverlayControl.allCases {
+        for control in TouchOverlayControl.drawOrder.reversed() {
             guard let button = buttons[control] else { continue }
             let frame = button.frame
             let radius = min(frame.width, frame.height) / 2
             let dx = point.x - frame.midX, dy = point.y - frame.midY
             if dx * dx + dy * dy <= radius * radius {
                 drag = (control, CGPoint(x: dx, y: dy))
-                bringSubviewToFront(button)
                 select(control)
                 return true
             }
