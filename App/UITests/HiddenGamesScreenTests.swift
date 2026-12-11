@@ -80,7 +80,11 @@ final class HiddenGamesScreenTests: XCTestCase {
         // Settings list itself: on an iPad it is a side panel, and swiping
         // the app starts at the window's centre, on the shelf (issue #519).
         // The Sound section (#611) put the row below the fold there too.
-        let settingsList = app.collectionViews.containing(.button, identifier: "touchSchemePicker").firstMatch
+        // By its own identifier, not by its first row: one swipe can leave
+        // the row hanging off the window's bottom edge, the first row is by
+        // then out of the lazy list, and a list found by it is not found for
+        // the second swipe (run 48721814092).
+        let settingsList = app.collectionViews["settingsList"]
         scrollTo(app.buttons["hiddenGamesButton"], in: app, swiping: settingsList, maxSwipes: 10)
         app.buttons["hiddenGamesButton"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "hiddenGamesScreen").firstMatch

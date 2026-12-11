@@ -137,7 +137,9 @@ extension PlayTabTests {
         // to have built that row yet, so it is scrolled to.
         let firstRow = app.buttons["touchSchemePicker"]
         XCTAssertTrue(firstRow.waitForExistence(timeout: 10), "Settings never opened")
-        let settingsList = app.collectionViews.containing(.button, identifier: "touchSchemePicker").firstMatch
+        // The list by its own identifier: found by its first row, it is
+        // not found once a swipe has taken that row out of the lazy list.
+        let settingsList = app.collectionViews["settingsList"]
         scrollTo(app.buttons["filesButton"], in: app, swiping: settingsList)
         app.buttons["filesButton"].tap()
         let files = app.descendants(matching: .any).matching(identifier: "filesScreen").firstMatch
