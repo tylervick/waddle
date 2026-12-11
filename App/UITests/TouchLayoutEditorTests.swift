@@ -39,6 +39,24 @@ final class TouchLayoutEditorTests: XCTestCase {
                       "the layout editor never showed FIRE")
     }
 
+    /// Drags a slider's thumb to `position` (0 to 1 along its track) and
+    /// keeps the touch down there before letting go.
+    ///
+    /// Not `adjust(toNormalizedSliderPosition:)`, which lifts the touch the
+    /// instant it arrives. The thumb follows a touch, it is not placed by
+    /// it, and the slider keeps the value the thumb had reached at the lift:
+    /// on a loaded runner a drag from half way to the bottom left the size
+    /// at 62 of 44 to 160, a button bigger than it started (run
+    /// 48691802759), and on an idle Mac the same call ended anywhere from
+    /// 44 to 50. Held, the thumb reaches the touch: 44 every time
+    /// (docs/learnings/xcuitest-slider-adjust-lifts-before-the-thumb-arrives.md).
+    @MainActor
+    private func slide(_ slider: XCUIElement, to position: CGFloat) {
+        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: slider.normalizedSliderPosition, dy: 0.5))
+        let target = slider.coordinate(withNormalizedOffset: CGVector(dx: position, dy: 0.5))
+        thumb.press(forDuration: 0.25, thenDragTo: target, withVelocity: .default, thenHoldForDuration: 0.5)
+    }
+
     @MainActor
     func testDraggedButtonSurvivesRelaunchAndResetRestoresIt() throws {
         var app = launchClean()
@@ -175,7 +193,7 @@ final class TouchLayoutEditorTests: XCTestCase {
         from.press(forDuration: 0.3, thenDragTo: from.withOffset(
             CGVector(dx: -1.5 * fireBefore.width, dy: -2.8 * fireBefore.width)))
         XCTAssertTrue(slider.waitForExistence(timeout: 5), "dragging FIRE did not offer its size")
-        slider.adjust(toNormalizedSliderPosition: 1)
+        slide(slider, to: 1)
 
         let fireAfter = editorFire.frame
         let range = (min: 44.0, max: 160.0), base = (fire: 84.0, use: 64.0)
@@ -186,7 +204,7 @@ final class TouchLayoutEditorTests: XCTestCase {
         // A tap selects USE where it stands, and the slider is now USE's.
         origin.withOffset(CGVector(dx: useBefore.midX, dy: useBefore.midY)).tap()
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
-        slider.adjust(toNormalizedSliderPosition: 0)
+        slide(slider, to: 0)
         let useAfter = editorUse.frame
         // The smallest size is the range's, scaled as the default is, and
         // never under 44 pt on screen: on a phone narrower than the layout's
@@ -209,17 +227,15 @@ final class TouchLayoutEditorTests: XCTestCase {
         // Up first: where 48 is near the bottom of the slider (3% along on
         // an iPad), a drag straight to the bottom is too short to count as
         // one, and the slider does not move.
-        slider.adjust(toNormalizedSliderPosition: 0.5)
+        slide(slider, to: 0.5)
         XCTAssertGreaterThan(editorWeaponPrev.frame.width, prevBefore.width + 8,
                              "the slider is not the previous-weapon button's")
-        slider.adjust(toNormalizedSliderPosition: 0)
+        slide(slider, to: 0)
         let prevAfter = editorWeaponPrev.frame
         XCTAssertLessThanOrEqual(prevAfter.width, prevBefore.width + 0.01,
                                  "sliding to the smallest size made the button bigger: \(prevBefore) to \(prevAfter)")
-        // To within the two reference points `adjust` stops short of the
-        // end by on an iPad (69.7 pt where the bottom is 66.7).
         XCTAssertEqual(prevAfter.width, min(prevBefore.width, max(prevBefore.width * range.min / 48, 44)),
-                       accuracy: 4)
+                       accuracy: 0.5, "the previous-weapon button is not at the smallest size")
         if prevBefore.width < 44 {
             let menu = app.buttons["layoutEditorSizeMenu"]
             XCTAssertTrue(menu.label.contains("100%"), "the label does not say what is drawn: \(menu.label)")
