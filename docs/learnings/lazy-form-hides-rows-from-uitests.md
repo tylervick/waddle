@@ -39,3 +39,27 @@ built. The fix was a height cap (`PlayableDetailLayout`), not a presentation
 fix — and `ShelfHeroLayout` already existed, having been written for the same
 defect one screen over, where a `LazyVGrid` hid the whole library behind an
 oversized hero.
+
+## The same laziness unfinds a list that is found by one of its rows
+
+A scroll container located through a row it holds,
+`app.collectionViews.containing(.button, identifier: "touchSchemePicker").firstMatch`,
+is found only while that row is built. XCUITest resolves the query again for
+every action, so the first swipe works and, once it has scrolled the row out of
+the lazy list, the next one fails with `Failed to swipe up CollectionView ...:
+No matches found for first query match sequence: Descendants matching type
+CollectionView -> Elements containing elements matching type Button with
+identifier 'touchSchemePicker'` while the list is on screen and correct.
+
+It hides for a long time, because it takes a second swipe.
+`HiddenGamesScreenTests.testTheNameSitsAboveRestoreAtAnAccessibilityTextSize`
+reached its row in one swipe on every run until 48721814092 (2026-12-11, the
+iPhone's first shard on `main`), where that swipe travelled a little less, left
+`hiddenGamesButton` in the tree but hanging off the window's bottom edge, and
+`scrollTo` rightly swiped again.
+
+Give the list its own identifier and find it by that:
+`app.collectionViews["settingsList"]`, as `gamePage` and `aboutView` already
+were. Where a test must find a container by a child, settle the container's
+frame once before the first drag and drag by coordinate, as
+`DuoLayoutSweepTests.bringIntoView` does.

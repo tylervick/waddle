@@ -130,6 +130,10 @@ struct PlayerSettingsView: View {
             .onAppear(perform: refreshMusic)
             .onChange(of: shown.path) { refreshMusic() }
             .waddleScrollSurface()
+            // The list by its own name, for a UI test that scrolls it. Found
+            // by a row it holds, it stops being found once that row has
+            // scrolled away (docs/learnings/lazy-form-hides-rows-from-uitests.md).
+            .accessibilityIdentifier("settingsList")
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
