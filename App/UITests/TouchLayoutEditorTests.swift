@@ -315,6 +315,121 @@ final class TouchLayoutEditorTests: XCTestCase {
         app.buttons["layoutEditorDoneButton"].tap()
     }
 
+    /// Issue #649: turning the device with the editor open keeps what has
+    /// been changed and not yet saved, a place and a size. It used to put
+    /// every button back as the saved layout has it, without a word, and
+    /// Done then saved that. Cancel after a turn still discards, and Done
+    /// after one saves.
+    ///
+    /// The drag is in FIRE's own widths, not points, so that it is a real
+    /// move on an iPad too and leaves FIRE room to grow
+    /// (docs/learnings/ui-test-geometry-must-come-from-the-device.md).
+    @MainActor
+    func testUnsavedChangesSurviveTurningTheDevice() throws {
+        // Before any turn, so that a failure sideways cannot leave the
+        // simulator there for the next test (issue #382).
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        let app = launchClean()
+        addTeardownBlock {
+            let cleanup = XCUIApplication()
+            cleanup.provideFreedoom()
+            cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+            cleanup.launch()
+            cleanup.terminate()
+        }
+
+        openLayoutEditor(app)
+        let editorFire = app.buttons["layoutEditor.fireButton"]
+        let before = editorFire.frame
+        let move = CGVector(dx: -1.5 * before.width, dy: -2.8 * before.width)
+
+        // Moved and resized, turned and turned back, then abandoned.
+        let abandoned = try changeFireAndTurnThereAndBack(by: move, in: app)
+        app.buttons["layoutEditorCancelButton"].tap()
+        XCTAssertTrue(app.buttons["editLayoutButton"].waitForExistence(timeout: 5))
+        app.buttons["editLayoutButton"].tap()
+        XCTAssertTrue(editorFire.waitForExistence(timeout: 10))
+        XCTAssertEqual(editorFire.frame.midX, before.midX, accuracy: 4, "Cancel after a turn kept the drag")
+        XCTAssertEqual(editorFire.frame.midY, before.midY, accuracy: 4, "Cancel after a turn kept the drag")
+        XCTAssertEqual(editorFire.frame.width, before.width, accuracy: 0.5, "Cancel after a turn kept the size")
+        XCTAssertFalse(app.sliders["layoutEditorSizeSlider"].exists,
+                       "an editor opened again still has the last one's button selected")
+
+        // The same again, and saved.
+        let saved = try changeFireAndTurnThereAndBack(by: move, in: app)
+        XCTAssertEqual(saved.midX, abandoned.midX, accuracy: 24)
+        app.buttons["layoutEditorDoneButton"].tap()
+        XCTAssertTrue(app.buttons["editLayoutButton"].waitForExistence(timeout: 5))
+        app.buttons["editLayoutButton"].tap()
+        XCTAssertTrue(editorFire.waitForExistence(timeout: 10))
+        let reopened = editorFire.frame
+        XCTAssertEqual(reopened.midX, saved.midX, accuracy: 24,
+                       "Done after a turn did not save the drag: \(reopened) vs \(saved)")
+        XCTAssertEqual(reopened.midY, saved.midY, accuracy: 24,
+                       "Done after a turn did not save the drag: \(reopened) vs \(saved)")
+        XCTAssertEqual(reopened.width, saved.width, accuracy: 1,
+                       "Done after a turn did not save the size: \(reopened) vs \(saved)")
+        app.buttons["layoutEditorCancelButton"].tap()
+    }
+
+    /// Drags FIRE by `move` in the open editor and makes it as big as the
+    /// slider goes, turns the device to landscape and back to portrait, and
+    /// checks FIRE is where and as big as that left it and not back as the
+    /// saved layout has it. Returns FIRE's frame.
+    @MainActor
+    private func changeFireAndTurnThereAndBack(by move: CGVector, in app: XCUIApplication) throws -> CGRect {
+        let editorFire = app.buttons["layoutEditor.fireButton"]
+        let before = editorFire.frame
+        let from = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: before.midX, dy: before.midY))
+        from.press(forDuration: 0.3, thenDragTo: from.withOffset(move))
+        XCTAssertEqual(editorFire.frame.midX, before.midX + move.dx, accuracy: 24,
+                       "FIRE did not follow the drag horizontally")
+        XCTAssertEqual(editorFire.frame.midY, before.midY + move.dy, accuracy: 24,
+                       "FIRE did not follow the drag vertically")
+        // The drag selected FIRE, which is what offers its size.
+        let slider = app.sliders["layoutEditorSizeSlider"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 5), "dragging FIRE did not offer its size")
+        slide(slider, to: 1)
+        let after = editorFire.frame
+        XCTAssertGreaterThan(after.width, before.width * 1.5, "FIRE did not grow: \(after) from \(before)")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try requireTurn(toLandscape: true, in: app)
+        XCTAssertTrue(editorFire.exists, "the editor did not survive the turn to landscape")
+        attachScreenshot(named: "editor-turned-to-landscape")
+        XCUIDevice.shared.orientation = .portrait
+        try requireTurn(toLandscape: false, in: app)
+
+        XCTAssertTrue(editorFire.waitForExistence(timeout: 5), "the editor did not survive the turn back")
+        let back = editorFire.frame
+        XCTAssertEqual(back.midX, after.midX, accuracy: 24,
+                       "turning the device moved FIRE from where it was dragged: \(back) vs \(after), from \(before)")
+        XCTAssertEqual(back.midY, after.midY, accuracy: 24,
+                       "turning the device moved FIRE from where it was dragged: \(back) vs \(after), from \(before)")
+        XCTAssertEqual(back.width, after.width, accuracy: 1,
+                       "turning the device changed FIRE's size: \(back) vs \(after), from \(before)")
+        XCTAssertTrue(slider.waitForExistence(timeout: 5), "FIRE is no longer the button selected after the turns")
+        return back
+    }
+
+    /// Waits until the interface has turned, and a moment more for the
+    /// editor to settle in the new shape. A simulator whose interface never
+    /// turns (docs/learnings/simulator-test-hazards.md) cannot run this.
+    @MainActor
+    private func requireTurn(toLandscape landscape: Bool, in app: XCUIApplication) throws {
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            let window = app.windows.firstMatch.frame
+            if landscape == (window.width > window.height) {
+                Thread.sleep(forTimeInterval: 2)
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        throw XCTSkip("the interface never turned; this simulator cannot test a turn")
+    }
+
     @MainActor
     private func attachScreenshot(named name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

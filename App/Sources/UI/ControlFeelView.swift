@@ -65,7 +65,7 @@ struct ControlFeelView: View {
                 // session's exact bounds for its geometry to be the
                 // overlay's (TouchLayoutEditorView).
                 Button {
-                    shown.showLayoutEditor = true
+                    shown.openLayoutEditor()
                 } label: {
                     Label("Edit Layout…", systemImage: "hand.draw")
                 }
@@ -91,8 +91,8 @@ struct ControlFeelView: View {
         .navigationTitle("Control Feel")
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: host.presented({ shown.showLayoutEditor },
-                                                     dismiss: { shown.showLayoutEditor = false })) {
-            TouchLayoutEditorView()
+                                                     dismiss: { shown.closeLayoutEditor() })) {
+            TouchLayoutEditorView(draft: shown.layoutEditorDraft)
         }
     }
 
