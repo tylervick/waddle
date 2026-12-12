@@ -23,4 +23,18 @@ the one that shows.
 The checks: `PlayTabTests.testPlayOnAGamesPageSaysAFileIsMissingOnThePage`
 and route 3 of `testAFreedoomGameWithoutItsFileOffersTheDownloadOnEveryLaunchRoute`.
 
-**Provenance:** issue #505, pull request #565, 2026-11-29.
+The page's copy must read its state live, too. `navigationDestination`'s
+closure is not run again when something it read changes, so a value handed
+to the modifier there (a snapshot of an `@Observable` model's property, read
+in the closure) goes stale: the offer came up on the page once, and after a
+download had started or ended under the page, Play showed nothing until the
+pop, exactly as above. Give the modifier the model, or a `Binding` over
+`@State`, and let it read in its own `body`. The same staleness is in an
+alert's `isPresented` setter: it runs a moment after the button's action,
+with whatever the body captured, so "clear the prompt if it is still mine"
+decided there cleared the prompt the action had just put in its place. That
+rule belongs in the model (`GetFreedoom.offerClosed`). The check:
+`PlayTabTests.testPlayOnAGamesPageOffersFreedoomAgainAfterAFailedDownload`.
+
+**Provenance:** issue #505, pull request #565, 2026-11-29; the stale copy,
+issue #567, review of pull request #656, 2026-12-12.
