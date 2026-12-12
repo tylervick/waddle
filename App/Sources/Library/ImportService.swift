@@ -38,8 +38,26 @@ struct ImportOutcome: Equatable {
     /// Names registered as an add-on (never a game). Subset of `imported`.
     var addOns: [String] = []
     /// Names registered as a map set that had no base when the import ended
-    /// (#569). Subset of `imported`.
+    /// (#569; `ImportService.settle(_:)`). Subset of `imported`.
     var unpaired: [String] = []
+    /// A map set an import registered, and which of `games` and `unpaired`
+    /// its name is in. What `ImportService.settle(_:)` reads the library
+    /// for, so the two lists can be decided again once more has arrived.
+    ///
+    /// Two are equal when they say the same of the same name: `fileID` is a
+    /// row's id in one library, and two libraries given the same files
+    /// report equal outcomes.
+    struct MapSet: Equatable {
+        var name: String
+        var fileID: UUID
+        var unpaired: Bool
+
+        static func == (lhs: MapSet, rhs: MapSet) -> Bool {
+            lhs.name == rhs.name && lhs.unpaired == rhs.unpaired
+        }
+    }
+    /// Every map set in `imported`, in the order registered.
+    var mapSets: [MapSet] = []
     /// Games an imported IWAD took off the app's Freedoom
     /// (`LibraryService.switchMapSetsOffFreedoom`, issue #575). Not a subset
     /// of `imported`: these games were in the library already.
@@ -92,6 +110,7 @@ struct ImportOutcome: Equatable {
         games += other.games
         addOns += other.addOns
         unpaired += other.unpaired
+        mapSets += other.mapSets
         switched += other.switched
         keptForSaves += other.keptForSaves
         keptForSession += other.keptForSession
@@ -342,12 +361,11 @@ final class ImportService {
     @discardableResult
     func importFiles(_ requests: [ImportRequest], from route: ImportRoute) async -> ImportOutcome {
         var outcome = ImportOutcome()
-        var mapSets: [RegisteredMapSet] = []
         for request in requests {
             guard !Task.isCancelled else { break }
-            await importRequest(request, from: route, into: &outcome, mapSets: &mapSets)
+            await importRequest(request, from: route, into: &outcome)
         }
-        settle(mapSets, in: &outcome)
+        settle(&outcome)
         usage.recordImport(outcome)
         notices.post(outcome: outcome, quarantines: route.quarantinesRejects)
         NotificationCenter.default.post(name: .libraryDidChange, object: nil)
@@ -387,8 +405,7 @@ final class ImportService {
     }
 
     private func importRequest(_ request: ImportRequest, from route: ImportRoute,
-                               into outcome: inout ImportOutcome,
-                               mapSets: inout [RegisteredMapSet]) async {
+                               into outcome: inout ImportOutcome) async {
         // One request at a time across every caller, not just within one
         // call: the find-copy-register sequence below awaits in the middle,
         // and two routes importing the same bytes at once (an Open In whose
@@ -412,7 +429,7 @@ final class ImportService {
 
         let name = request.suggestedFilename ?? url.lastPathComponent
         guard route.quarantinesRejects else {
-            await importOneAsync(url: url, name: name, into: &outcome, mapSets: &mapSets)
+            await importOneAsync(url: url, name: name, into: &outcome)
             return
         }
         // A single candidate (e.g. a zip) can fan out into many inner
@@ -427,7 +444,7 @@ final class ImportService {
         // "SAME.wad" — because the second candidate's rejection landed
         // on an already-present key and the diff saw nothing "new".)
         var local = ImportOutcome()
-        await importOneAsync(url: url, name: name, into: &local, mapSets: &mapSets)
+        await importOneAsync(url: url, name: name, into: &local)
         if local.rejected.isEmpty {
             // Nothing about this candidate failed (a clean import, a
             // pure duplicate, or both) — the content now lives in the
@@ -480,25 +497,18 @@ final class ImportService {
         try? FileManager.default.moveItem(at: url, to: failedDir.appendingPathComponent(candidate))
     }
 
-    /// A map set one import registered, under the name its outcome lists it
-    /// by: what `settle(_:in:)` reads the library for when the import ends.
-    private struct RegisteredMapSet {
-        let name: String
-        let fileID: UUID
-    }
-
     /// Which of spec §3.5's three outcomes a freshly registered file is. For
     /// a map set this is only what is true so far: a base registered later
     /// in the same import can pair it (`LibraryService.pairWaitingMapSets`),
-    /// so it is also noted in `mapSets` for `settle(_:in:)` to decide again.
-    private func categorize(_ wad: WADFile, as name: String, into outcome: inout ImportOutcome,
-                            mapSets: inout [RegisteredMapSet]) {
+    /// so it is also noted in `mapSets` for `settle(_:)` to decide again.
+    private func categorize(_ wad: WADFile, as name: String, into outcome: inout ImportOutcome) {
         switch wad.role {
         case .base:
             outcome.games.append(name)
         case .mapSet:
-            if isUnpaired(mapSetID: wad.id) { outcome.unpaired.append(name) } else { outcome.games.append(name) }
-            mapSets.append(RegisteredMapSet(name: name, fileID: wad.id))
+            let unpaired = isUnpaired(mapSetID: wad.id)
+            if unpaired { outcome.unpaired.append(name) } else { outcome.games.append(name) }
+            outcome.mapSets.append(ImportOutcome.MapSet(name: name, fileID: wad.id, unpaired: unpaired))
         case .addOn:
             outcome.addOns.append(name)
         }
@@ -510,26 +520,35 @@ final class ImportService {
         return game.baseID == nil
     }
 
-    /// Decides each map set's outcome from the library as it is when the
-    /// import ends (#569), whatever order its files were registered in: a
-    /// map set registered before a base of its family in the same import
-    /// was unpaired then and is a game now. `games` keeps the order the
-    /// files were imported in.
-    private func settle(_ mapSets: [RegisteredMapSet], in outcome: inout ImportOutcome) {
+    /// Decides each map set's outcome from the library as it is now (#569),
+    /// whatever order the files were registered in: a map set registered
+    /// before a base of its family was unpaired then and is a game now.
+    /// Only a map set whose state changed moves, and only out of the list
+    /// its own record says it is in, so a name it shares with another entry
+    /// (an IWAD "doom2.WAD" beside a map set "doom2.wad") moves nothing of
+    /// that entry's. `games` and `unpaired` keep the order of `imported`.
+    ///
+    /// `importFiles` does this for its own outcome. Internal for
+    /// `settleMerged(_:)` and for tests.
+    func settle(_ outcome: inout ImportOutcome) {
         var moved = false
-        for mapSet in mapSets {
+        for index in outcome.mapSets.indices {
+            let mapSet = outcome.mapSets[index]
             let unpaired = isUnpaired(mapSetID: mapSet.fileID)
-            let from = unpaired ? \ImportOutcome.games : \ImportOutcome.unpaired
+            guard unpaired != mapSet.unpaired else { continue }
+            let from = mapSet.unpaired ? \ImportOutcome.unpaired : \ImportOutcome.games
             let to = unpaired ? \ImportOutcome.unpaired : \ImportOutcome.games
-            guard let index = outcome[keyPath: from].firstIndex(of: mapSet.name) else { continue }
-            outcome[keyPath: from].remove(at: index)
-            outcome[keyPath: to].append(mapSet.name)
-            moved = true
+            if let listed = outcome[keyPath: from].firstIndex(of: mapSet.name) {
+                outcome[keyPath: from].remove(at: listed)
+                outcome[keyPath: to].append(mapSet.name)
+                moved = true
+            }
+            outcome.mapSets[index].unpaired = unpaired
         }
         guard moved else { return }
+        let position = Dictionary(outcome.imported.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         func inImportOrder(_ names: [String]) -> [String] {
-            let position = Dictionary(outcome.imported.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
-            return names.enumerated().sorted {
+            names.enumerated().sorted {
                 (position[$0.element] ?? .max, $0.offset) < (position[$1.element] ?? .max, $1.offset)
             }.map(\.element)
         }
@@ -537,13 +556,23 @@ final class ImportService {
         outcome.unpaired = inImportOrder(outcome.unpaired)
     }
 
+    /// Settles an outcome merged from several imports, each already counted
+    /// and settled on its own (`LinkImport`'s batch of links, #569): a base
+    /// one link brought pairs a map set an earlier link left waiting, which
+    /// that link's own outcome could not know. The usage count of games is
+    /// corrected by what changed, so the batch counts as one import would.
+    func settleMerged(_ outcome: inout ImportOutcome) {
+        let counted = outcome.games.count
+        settle(&outcome)
+        usage.recordGamesSettled(outcome.games.count - counted)
+    }
+
     // MARK: The import path
 
     /// Imports one file under `name` — its own filename, or the one its
     /// source suggested. Dispatches on the type `ImportFileType.resolve`
     /// settles from the name, the URL, then the content.
-    private func importOneAsync(url: URL, name: String, into outcome: inout ImportOutcome,
-                                mapSets: inout [RegisteredMapSet]) async {
+    private func importOneAsync(url: URL, name: String, into outcome: inout ImportOutcome) async {
         // Every route's name, and every zip member's, is made safe here
         // before it is stored, shown or used as a key.
         let name = ImportFilename.sanitized(name)
@@ -607,7 +636,7 @@ final class ImportService {
                     return
                 }
                 for file in extraction.files {
-                    await importOneAsync(url: file.url, name: file.name, into: &outcome, mapSets: &mapSets)
+                    await importOneAsync(url: file.url, name: file.name, into: &outcome)
                 }
             } catch let refusal as ZipExtractor.Refusal {
                 // A whole archive refused by a cap or as a pk3: the player
@@ -636,7 +665,7 @@ final class ImportService {
             }
             await storeAndRegisterAsync(url: url, name: name, kind: WADKind.deh.rawValue,
                                         family: GameFamily.unknown.rawValue, sha1: sha1,
-                                        hasMaps: false, into: &outcome, mapSets: &mapSets)
+                                        hasMaps: false, into: &outcome)
         case .wad:
             // A WAD recognised by its header under a name that does not say
             // so (a download's "download") is stored as a .wad: the store,
@@ -679,15 +708,14 @@ final class ImportService {
                 outcome.rejected[name] = reason
             case .ready(let kind, let family, let sha1, let hasMaps):
                 await storeAndRegisterAsync(url: url, name: name, kind: kind, family: family,
-                                            sha1: sha1, hasMaps: hasMaps, into: &outcome, mapSets: &mapSets)
+                                            sha1: sha1, hasMaps: hasMaps, into: &outcome)
             }
         }
     }
 
     private func storeAndRegisterAsync(url: URL, name: String, kind: String, family: String,
                                        sha1: String, hasMaps: Bool,
-                                       into outcome: inout ImportOutcome,
-                                       mapSets: inout [RegisteredMapSet]) async {
+                                       into outcome: inout ImportOutcome) async {
         // Check the library's sha1 index before touching the store: a single
         // indexed DB lookup on Main, before ever touching the (potentially
         // huge) file again for a copy.
@@ -715,7 +743,7 @@ final class ImportService {
                 if existing.role == .mapSet, (try? library.gamesUsing(fileID: existing.id))?.isEmpty == true {
                     try? library.adoptMapSet(existing)
                 }
-                categorize(existing, as: displayName, into: &outcome, mapSets: &mapSets)
+                categorize(existing, as: displayName, into: &outcome)
             } catch {
                 outcome.rejected[name] = "Could not copy file into the library."
             }
@@ -733,7 +761,7 @@ final class ImportService {
             outcome.keptForSession += bases.keptForSession
             let displayName = (stored.filename as NSString).deletingPathExtension
             outcome.imported.append(displayName)
-            categorize(wad, as: displayName, into: &outcome, mapSets: &mapSets)
+            categorize(wad, as: displayName, into: &outcome)
         } catch {
             outcome.rejected[name] = "Could not copy file into the library."
         }

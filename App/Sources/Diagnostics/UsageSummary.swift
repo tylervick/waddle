@@ -404,6 +404,13 @@ final class UsageStore: @unchecked Sendable {
         }
     }
 
+    /// Corrects the games counted for imports whose merged outcome was
+    /// decided again (`ImportService.settleMerged`): `change` more, or fewer.
+    func recordGamesSettled(_ change: Int) {
+        guard change != 0 else { return }
+        update { $0.gamesCreated = max(0, $0.gamesCreated + change) }
+    }
+
     func recordGameCreated() {
         update { $0.gamesCreated += 1 }
     }

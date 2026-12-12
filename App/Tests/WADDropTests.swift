@@ -15,6 +15,7 @@ final class WADDropTests: XCTestCase {
         let library: LibraryService
         let importer: ImportService
         let notices: ImportNotices
+        let usage: UsageStore
     }
 
     override func setUpWithError() throws {
@@ -39,7 +40,7 @@ final class WADDropTests: XCTestCase {
         let usage = UsageStore(directory: tmp.appendingPathComponent(UUID().uuidString, isDirectory: true))
         return Stack(library: library,
                      importer: ImportService(library: library, store: store, notices: notices, usage: usage),
-                     notices: notices)
+                     notices: notices, usage: usage)
     }
 
     private func write(_ name: String, _ data: Data) throws -> URL {
@@ -572,6 +573,56 @@ final class WADDropTests: XCTestCase {
         XCTAssertGreaterThan(received, 0, "its progress is shown")
         XCTAssertEqual(expected, 100_000)
         links.cancel()
+    }
+
+    /// Two links in one batch, a map set and then the base of its family
+    /// (#569): each link is its own import, so the first one's outcome says
+    /// the map set has no base, and the second pairs it. The batch's one
+    /// notice and the usage count go by the library as the batch leaves it.
+    func testABatchOfAMapSetLinkThenItsBaseLinkReportsBothAsGames() async throws {
+        let mapSet = "https://files.example/sunlust"
+        let base = "https://files.example/doom2"
+        serveWAD(at: mapSet, named: "sunlust.wad", lumps: ["MAP01", "THINGS"])
+        StubURLProtocol.set(.respond(status: 200, headers: [
+            "Content-Type": "application/octet-stream",
+            "Content-Disposition": #"attachment; filename="doom2.wad""#,
+        ], body: makeWAD(magic: "IWAD", lumps: ["MAP01"])), for: base)
+        // No seed: the only base is the one the second link brings.
+        let stack = try makeStack()
+        let links = linkImport(for: stack)
+
+        let finished = expectation(description: "the batch has ended")
+        links.enqueue([URL(string: mapSet)!, URL(string: base)!]) { finished.fulfill() }
+        await fulfillment(of: [finished], timeout: 20)
+
+        let game = try XCTUnwrap(try stack.library.games().first { $0.name == "sunlust" })
+        let doom2 = try XCTUnwrap(try stack.library.allWADs().first { $0.filename == "doom2.wad" })
+        XCTAssertEqual(game.baseID, doom2.id, "precondition: the second link's base paired it")
+        XCTAssertEqual(stack.notices.current, "Added sunlust, doom2")
+        XCTAssertEqual(stack.usage.summary().gamesCreated, 2)
+        XCTAssertEqual(stack.usage.summary().wadsImported, 2)
+    }
+
+    /// The same batch with a base of another family: the map set ends it
+    /// with no base, and the batch's notice still says so.
+    func testABatchOfAMapSetLinkThenABaseOfAnotherFamilyStillReportsItUnpaired() async throws {
+        let mapSet = "https://files.example/sunlust"
+        let base = "https://files.example/doom"
+        serveWAD(at: mapSet, named: "sunlust.wad", lumps: ["MAP01", "THINGS"])
+        StubURLProtocol.set(.respond(status: 200, headers: [
+            "Content-Type": "application/octet-stream",
+            "Content-Disposition": #"attachment; filename="doom.wad""#,
+        ], body: makeWAD(magic: "IWAD", lumps: ["E1M1", "E2M1", "E3M1"])), for: base)
+        let stack = try makeStack()
+        let links = linkImport(for: stack)
+
+        let finished = expectation(description: "the batch has ended")
+        links.enqueue([URL(string: mapSet)!, URL(string: base)!]) { finished.fulfill() }
+        await fulfillment(of: [finished], timeout: 20)
+
+        XCTAssertEqual(stack.notices.current,
+                       "Added doom · No base game found for sunlust. Choose one on its page.")
+        XCTAssertEqual(stack.usage.summary().gamesCreated, 1)
     }
 
     /// Cancel while a link is being added to the library: the import cannot

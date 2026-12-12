@@ -278,6 +278,9 @@ final class LinkImport {
     /// has already said how it ended.
     private func tellBatch() {
         guard batchIsCompound else { return }
+        // Each link was its own import, settled before the next arrived: a
+        // base a later one brought has paired the map sets before it (#569).
+        importer.settleMerged(&batch)
         let parts = [ImportNotices.summary(of: batch),
                      batchOverCap > 0 ? WADDrop.tooManyLinksNotice(extra: batchOverCap) : nil].compactMap { $0 }
         if !parts.isEmpty { notices.post(message: parts.joined(separator: " · ")) }
