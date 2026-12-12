@@ -84,6 +84,15 @@
 # the one used is recorded. A template this Xcode does not list is refused
 # before anything is built.
 #
+# --instrument <name> records that one instrument on Instruments' Blank
+# template instead of a template (it cannot be combined with --template).
+# It exists for the Power Profiler: with Xcode 27.1 the 'Power Profiler'
+# template makes xctrace crash while it saves the trace (SIGTRAP in its
+# Network Connections modeller, issue #612's first battery runs), and the
+# trace it leaves cannot be opened. --instrument 'Power Profiler' records the
+# same power tables without that instrument. A recording xctrace died on is
+# refused whichever way it was asked for.
+#
 # --simulator-plumbing-check runs the identical pipeline against a simulator
 # so the launch seam, the workload and the capture can be exercised without
 # hardware. Its output directory, conditions.json and a NOT-A-MEASUREMENT.txt
@@ -94,7 +103,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
-DEVICE="" TEMPLATE="" RUNS=2 WAD="freedoom2.wad" DEMO="demo1" MODE="playdemo"
+DEVICE="" TEMPLATE="" INSTRUMENT="" RUNS=2 WAD="freedoom2.wad" DEMO="demo1" MODE="playdemo"
 TIME_LIMIT="" OUT="" PLUMBING=0 SIGNING_MODE="distribution"
 MUSIC="eas" SOUNDFONT="" FL_EFFECTS="off" REUSE_SOUNDFONT=0 NEW_CONFIG=0
 # Prints the introductory usage text to stdout.
@@ -107,10 +116,11 @@ while [ $# -gt 0 ]; do
     --simulator-plumbing-check) PLUMBING=1; shift ;;
     --reuse-soundfont) REUSE_SOUNDFONT=1; shift ;;
     --new-config) NEW_CONFIG=1; shift ;;
-    --device|--template|--runs|--wad|--demo|--mode|--time-limit|--output-dir|--signing|--music|--soundfont|--fl-effects)
+    --device|--template|--instrument|--runs|--wad|--demo|--mode|--time-limit|--output-dir|--signing|--music|--soundfont|--fl-effects)
       [ $# -ge 2 ] || die "$1 needs a value."
       case "$1" in
         --device) DEVICE="$2" ;; --template) TEMPLATE="$2" ;; --runs) RUNS="$2" ;;
+        --instrument) INSTRUMENT="$2" ;;
         --wad) WAD="$2" ;; --demo) DEMO="$2" ;; --mode) MODE="$2" ;;
         --time-limit) TIME_LIMIT="$2" ;; --output-dir) OUT="$2" ;;
         --signing) SIGNING_MODE="$2" ;;
@@ -176,6 +186,13 @@ case "$MUSIC" in
   *) die "--music must be eas or fluidsynth, got '$MUSIC'." ;;
 esac
 
+# One instrument on the Blank template, or a template: never both, since
+# conditions.json has to name what was recorded in one word.
+if [ -n "$INSTRUMENT" ]; then
+  [ -z "$TEMPLATE" ] || die "--instrument records one instrument on the Blank template;" \
+                            "it cannot be combined with --template '$TEMPLATE'."
+  TEMPLATE="Blank"
+fi
 if [ -z "$TEMPLATE" ]; then
   if [ "$PLUMBING" = 1 ]; then TEMPLATE="Time Profiler"; else TEMPLATE="Processor Trace"; fi
 fi
@@ -333,12 +350,26 @@ if xcrun xctrace list templates > "$TMP/templates.txt" 2>&1; then :; else
   cat "$TMP/templates.txt" >&2
   die "xcrun xctrace could not list its templates."
 fi
-grep -Fxq "$TEMPLATE" "$TMP/templates.txt" \
-  || die "this Xcode has no Instruments template named '$TEMPLATE'." \
-         "see: xcrun xctrace list templates"
+if [ -n "$INSTRUMENT" ]; then
+  if xcrun xctrace list instruments > "$TMP/instruments.txt" 2>&1; then :; else
+    cat "$TMP/instruments.txt" >&2
+    die "xcrun xctrace could not list its instruments."
+  fi
+  grep -Fxq "$INSTRUMENT" "$TMP/instruments.txt" \
+    || die "this Xcode has no instrument named '$INSTRUMENT'." \
+           "see: xcrun xctrace list instruments"
+  RECORD_WITH=(--instrument "$INSTRUMENT")
+  RECORDING="$INSTRUMENT instrument"
+else
+  grep -Fxq "$TEMPLATE" "$TMP/templates.txt" \
+    || die "this Xcode has no Instruments template named '$TEMPLATE'." \
+           "see: xcrun xctrace list templates"
+  RECORD_WITH=(--template "$TEMPLATE")
+  RECORDING="$TEMPLATE"
+fi
 
 if [ "$PLUMBING" = 1 ]; then SDK_DIR=Release-iphonesimulator; else SDK_DIR=Release-iphoneos; fi
-SLUG="$(printf '%s' "$TEMPLATE" | tr 'A-Z ' 'a-z-')"
+SLUG="$(printf '%s' "${INSTRUMENT:-$TEMPLATE}" | tr 'A-Z ' 'a-z-')"
 if [ -z "$OUT" ]; then
   OUT="$ROOT/build/profiles/$(date -u +%Y%m%dT%H%M%SZ)-$SLUG"
   if [ "$PLUMBING" = 1 ]; then OUT="$ROOT/build/profiles/PLUMBING-NOT-A-MEASUREMENT-$(date -u +%Y%m%dT%H%M%SZ)"; fi
@@ -355,6 +386,7 @@ write_conditions() {
   # Values travel as environment, not interpolated into the program: a device
   # name is whatever its owner typed, quotes and backslashes included.
   P_PLUMBING="$PLUMBING" P_NOTE="$NOTE" P_TEMPLATE="$TEMPLATE" P_NAME="$DEV_NAME" \
+  P_INSTRUMENT="$INSTRUMENT" \
   P_MODEL="$DEV_MODEL" P_PRODUCT="$DEV_PRODUCT" P_REALITY="$REALITY" \
   P_OS="$OS_VERSION" P_BUILD="$OS_BUILD" P_UDID="$UDID" P_COMMIT="$COMMIT" \
   P_DIRTY="$DIRTY" P_FP="$ENGINE_FP" P_WAD="$WAD" P_WAD_SHA="$WAD_SHA" \
@@ -377,6 +409,8 @@ json.dump({
     "note": e["P_NOTE"],
     "recorded_utc": e["P_NOW"],
     "template": e["P_TEMPLATE"],
+    # The one instrument recorded on the Blank template, or null: a template.
+    "instrument": e["P_INSTRUMENT"] or None,
     "configuration": "Release",
     "signing": e["P_SIGNING"],
     "device": {"name": e["P_NAME"], "model": e["P_MODEL"],
@@ -413,7 +447,7 @@ if [ "$PLUMBING" = 1 ]; then
   echo "*** $NOTE ***"
 fi
 write_conditions
-echo "profile-session: $TEMPLATE, $RUNS runs, Release, $WAD $DEMO ($MAP, -$MODE)"
+echo "profile-session: $RECORDING, $RUNS runs, Release, $WAD $DEMO ($MAP, -$MODE)"
 echo "profile-session: music $MIDI_PLAYER, FluidSynth effects $FL_EFFECTS"
 echo "profile-session: $DEV_NAME -- $DEV_MODEL ($DEV_PRODUCT), $OS_VERSION ($OS_BUILD), $REALITY"
 echo "profile-session: app $COMMIT, output $OUT"
@@ -614,13 +648,22 @@ while [ "$n" -le "$RUNS" ]; do
   status=0
   # xctrace's status is recorded, not trusted: it exits non-zero for a target
   # that ends itself, which is how every run here ends. The trace is the proof.
-  xcrun xctrace record --template "$TEMPLATE" --device "$UDID" \
+  xcrun xctrace record "${RECORD_WITH[@]}" --device "$UDID" \
     --time-limit "$TIME_LIMIT" --output "$trace" --run-name "run-$n" --no-prompt \
     --env "WADDLE_PROFILE_GAME=$GAME" --env "WADDLE_PROFILE_DEMO=$DEMO" \
     --env "WADDLE_PROFILE_MODE=$MODE" --env "WADDLE_PROFILE_RUN=$RUN_LABEL-$n" \
     --launch -- "$BUNDLE_ID" > "$OUT/run-$n.xctrace.log" 2>&1 || status=$?
   seconds="$(( $(date +%s) - started ))"
   [ -d "$trace" ] || die "run $n left no trace (xctrace exit $status); see $OUT/run-$n.xctrace.log"
+  # Above 128 the shell is reporting a signal: xctrace itself died, as it
+  # does saving a 'Power Profiler' template recording with Xcode 27.1. It
+  # leaves a .trace folder that nothing can open, which the check above
+  # would take for a recording.
+  if [ "$status" -gt 128 ]; then
+    die "run $n: xctrace itself died (signal $(( status - 128 ))), so $trace is not a" \
+        "complete recording; see $OUT/run-$n.xctrace.log. For the Power Profiler," \
+        "record with --instrument 'Power Profiler' instead of --template."
+  fi
   # The table of contents names the schemas a later `xctrace export --xpath`
   # can pull numbers from. Welcome when it works, never a reason to fail.
   toc=""
