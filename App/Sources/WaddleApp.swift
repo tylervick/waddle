@@ -11,6 +11,7 @@ struct WaddleApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isAdopting = false
     @State private var adoptionQueued = false
+    @State private var foregroundReturn = ForegroundReturn()
 
     init() {
         // The canvas boots this app only as a host for #Preview content; its
@@ -275,7 +276,9 @@ struct WaddleApp: App {
                         } else {
                             ImportNotices.shared.withdrawHeld()
                         }
-                        guard oldPhase == .background, newPhase == .active else { return }
+                        // Not `oldPhase == .background`: the way back passes
+                        // through `.inactive` (`ForegroundReturn`).
+                        guard foregroundReturn.isReturn(to: newPhase) else { return }
                         // And files removed or put back in the store there,
                         // which no event reported while the app was suspended.
                         library.storeMayHaveChangedOnDisk()
