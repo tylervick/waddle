@@ -21,6 +21,13 @@ worst buffer while the song plays and at each song's start (budget B2
 reads the first), underruns, the SoundFont load, the time to the first level
 frame and the memory footprint.
 
+A trace with no time-profile table but the Power Profiler instrument's
+tables (profile-session.sh --instrument 'Power Profiler', issue #612's
+battery runs) gets the power summary instead: the system's power level in
+battery percent per hour, the app's CPU, GPU, display and networking power
+impact, CPU instructions, the thermal and charging state, and the phone's
+memory size from the trace's table of contents, then the session report.
+
 Attribution is by symbol name, so a Release build with symbols (the one
 profile-session.sh makes) is assumed; an unsymbolicated trace shows up as
 "other". The phase table is Woof!'s: extend PHASES when the engine grows a
@@ -39,6 +46,150 @@ else:
     REPORT = os.path.join(os.path.dirname(_src), _stem + ".session.json")
     if not os.path.exists(REPORT):
         REPORT = None
+BUFFER_FRAMES = 4096          # i_oalmusic.c's BUFFER_SAMPLES
+
+def print_session_report():
+    """Prints the run's session report (music counters, memory), or that there is none."""
+    import json
+    if REPORT is None:
+        print("\n== session report: none beside the trace (run-N.session.json)")
+        return
+    r = json.load(open(REPORT))
+    m, mem = r.get("music", {}), r.get("memory", {})
+    def mb(v):
+        return "n/a" if v is None else f"{v/1e6:.1f} MB"
+    def msn(v):
+        return "never" if v is None else f"{v/1e6:.1f} ms"
+    print(f"\n== session report ({os.path.basename(REPORT)}, run {r.get('run')}, exit {r.get('exit_code')})")
+    print(f"  music: {r.get('music_state', '')}")
+    # Frames are at the stream's own rate (EAS 22,050 Hz, FluidSynth 44,100), so
+    # the engine reports how long they play.
+    audio_s = m.get("audio_ns", 0) / 1e9
+    rate = m.get("sample_rate") or 0
+    synth = m.get("synth_ns", 0)
+    if audio_s > 0:
+        print(f"  synth: {synth/1e6:.0f} ms for {audio_s:.1f} s of audio"
+              f" = {synth/1e6/audio_s:.1f} ms per 1 s of audio")
+    else:
+        print(f"  synth: {synth/1e6:.0f} ms, no audio rendered")
+    # Two worsts: refills while the song plays (what can run the queue dry, and
+    # what budget B2 is read against), and the four fills at each song's start,
+    # made before the source plays, where dynamic sample loading reads samples.
+    for label, key in (("worst buffer, playing (B2)", "worst_buffer_ns"),
+                       ("worst buffer, song-start prefill", "worst_prefill_buffer_ns")):
+        worst = m.get(key)
+        if worst is None:
+            print(f"  {label}: not in this report")
+        elif rate:
+            buffer_ms = 1000 * BUFFER_FRAMES / rate
+            print(f"  {label}: {worst/1e6:.2f} ms of the {buffer_ms:.1f} ms a {BUFFER_FRAMES}-frame buffer"
+                  f" plays at {rate} Hz ({100*worst/1e6/buffer_ms:.0f}%)")
+        else:
+            print(f"  {label}: {worst/1e6:.2f} ms")
+    print(f"  buffers {m.get('buffers_rendered', 0)}, underruns {m.get('underruns', 0)}")
+    print(f"  SoundFont load: {msn(m.get('soundfont_load_ns'))} ({m.get('soundfont_loads', 0)} this session)")
+    print(f"  WoofIOS_Run to first level frame: {msn(r.get('run_to_first_level_frame_ns'))}")
+    avail = mem.get("os_proc_available_memory_at_session_start")
+    peak = mem.get("peak_phys_footprint")
+    print(f"  memory: available at session start {mb(avail)} (0 on a simulator), footprint at start"
+          f" {mb(mem.get('phys_footprint_at_session_start'))}, at end {mb(mem.get('phys_footprint_at_session_end'))},"
+          f" peak {mb(peak)}")
+    if avail and peak is not None:
+        print(f"  peak footprint / available at session start: {100*peak/avail:.0f}%")
+def power_summary(src):
+    """Prints the Power Profiler instrument's tables for the trace at src."""
+    import xml.etree.ElementTree as ET
+
+    def table(schema):
+        """Returns the table's rows as lists of (tag, text, fmt), refs resolved."""
+        out = tempfile.NamedTemporaryFile(suffix=".xml", delete=False)
+        out.close()
+        subprocess.run(["xcrun", "xctrace", "export", "--input", src, "--xpath",
+                        '/trace-toc/run[@number="1"]/data/table[@schema="%s"]' % schema,
+                        "--output", out.name], check=True, capture_output=True)
+        ids, rows = {}, []
+        for row in ET.parse(out.name).getroot().iter("row"):
+            cells = []
+            for el in row:
+                if el.get("ref") is not None:
+                    el = ids[el.get("ref")]
+                elif el.get("id") is not None:
+                    ids[el.get("id")] = el
+                cells.append((el.tag, el.text, el.get("fmt")))
+            rows.append(cells)
+        os.unlink(out.name)
+        return rows
+
+    def weighted(pairs):
+        """Time-weighted mean and the largest value of (value, duration) pairs."""
+        pairs = [(v, d) for v, d in pairs if d > 0]
+        span = sum(d for _, d in pairs)
+        if not span:
+            return None, None, 0.0
+        return sum(v * d for v, d in pairs) / span, max(v for v, _ in pairs), span / 1e9
+
+    dev = TOC.find(".//target/device")
+    if dev is not None:
+        mem = int(dev.get("memory-size") or 0)
+        print(f"device: {dev.get('model')}, {dev.get('os-version')}, memory size {mem} bytes"
+              f" ({mem / 2**30:.1f} GiB)")
+    proc = TOC.find(".//target/process")
+    if proc is not None:
+        print(f"process: {proc.get('name')}, {proc.get('termination-reason')}")
+    dur = TOC.findtext(".//summary/duration")
+    print(f"trace: {float(dur or 0):.1f} s, template {TOC.findtext('.//summary/template-name')},"
+          f" ended: {TOC.findtext('.//summary/end-reason')}")
+
+    # start, duration, power usage (% of battery per hour), brightness x2
+    level = table("SystemPowerLevel")
+    mean, peak, span = weighted([(float(r[2][1]), int(r[1][1])) for r in level if r[2][0] != "sentinel"])
+    print("\n== system power level (whole phone, battery percent per hour)")
+    if mean is None:
+        print("  no rows")
+    else:
+        print(f"  time-weighted mean {mean:.1f} %/hr, highest interval {peak:.1f} %/hr,"
+              f" over {span:.1f} s in {len(level)} intervals")
+        bright = sorted({r[3][2] for r in level if r[3][0] != "sentinel"})
+        print(f"  display brightness: {', '.join(bright)}")
+
+    # start, duration, process, name, cpu, display, instructions, gpu, networking, ...
+    impact = table("ProcessSubsystemPowerImpact")
+    print("\n== app power impact by subsystem (Instruments' unitless score, time-weighted mean; highest interval)")
+    for label, col in (("CPU", 4), ("display", 5), ("GPU", 7), ("networking", 8)):
+        mean, peak, span = weighted([(float(r[col][1]), int(r[1][1])) for r in impact
+                                     if r[col][0] != "sentinel"])
+        if mean is None:
+            print(f"  {label:<11} no rows")
+        else:
+            print(f"  {label:<11} {mean:6.2f}  (highest {peak:.1f}, over {span:.1f} s)")
+    instr = sum(int(r[6][1]) for r in impact if r[6][0] != "sentinel")
+    print(f"  CPU instructions: {instr / 1e9:.2f} billion")
+
+    for title, schema, col in (("thermal state", "SystemThermalState", 2),):
+        rows = table(schema)
+        print(f"\n== {title}")
+        for r in rows:
+            print(f"  {r[col][1]} for {int(r[1][1]) / 1e9:.1f} s")
+        if not rows:
+            print("  no rows")
+    charging = table("DeviceChargingState")
+    print("\n== charging")
+    if charging:
+        print(f"  charging for {sum(int(r[1][1]) for r in charging) / 1e9:.1f} s of the trace")
+    else:
+        print("  no charging intervals: the phone ran on its battery for the whole trace")
+
+
+if _src.endswith(".trace"):
+    import xml.etree.ElementTree as _ET
+    TOC = _ET.fromstring(subprocess.run(
+        ["xcrun", "xctrace", "export", "--input", _src, "--toc"],
+        check=True, capture_output=True).stdout)
+    _schemas = {t.get("schema") for t in TOC.iter("table")}
+    if "time-profile" not in _schemas and "SystemPowerLevel" in _schemas:
+        power_summary(_src)
+        print_session_report()
+        sys.exit(0)
 if _src.endswith(".trace"):
     _tmp = tempfile.NamedTemporaryFile(suffix=".time-profile.xml", delete=False)
     _tmp.close()
@@ -199,7 +350,6 @@ for tname, wn in per_thread.most_common(6):
         print(f"       {ms(w2):7.0f} ms  {sym[:90]}")
 
 # ---- the music (issue #612)
-BUFFER_FRAMES = 4096          # i_oalmusic.c's BUFFER_SAMPLES
 music_threads = [t for t in per_thread if "WoofMusic" in t]
 music_cpu = sum(per_thread[t] for t in music_threads)
 print("\n== music thread (WoofMusic: I_FillStream, the synth)")
@@ -209,49 +359,4 @@ if music_threads:
 else:
     print("  no thread named WoofMusic in this trace (an engine from before issue #612?)")
 
-if REPORT is None:
-    print("\n== session report: none beside the trace (run-N.session.json)")
-    sys.exit(0)
-import json
-r = json.load(open(REPORT))
-m, mem = r.get("music", {}), r.get("memory", {})
-def mb(v):
-    return "n/a" if v is None else f"{v/1e6:.1f} MB"
-def msn(v):
-    return "never" if v is None else f"{v/1e6:.1f} ms"
-print(f"\n== session report ({os.path.basename(REPORT)}, run {r.get('run')}, exit {r.get('exit_code')})")
-print(f"  music: {r.get('music_state', '')}")
-# Frames are at the stream's own rate (EAS 22,050 Hz, FluidSynth 44,100), so
-# the engine reports how long they play.
-audio_s = m.get("audio_ns", 0) / 1e9
-rate = m.get("sample_rate") or 0
-synth = m.get("synth_ns", 0)
-if audio_s > 0:
-    print(f"  synth: {synth/1e6:.0f} ms for {audio_s:.1f} s of audio"
-          f" = {synth/1e6/audio_s:.1f} ms per 1 s of audio")
-else:
-    print(f"  synth: {synth/1e6:.0f} ms, no audio rendered")
-# Two worsts: refills while the song plays (what can run the queue dry, and
-# what budget B2 is read against), and the four fills at each song's start,
-# made before the source plays, where dynamic sample loading reads samples.
-for label, key in (("worst buffer, playing (B2)", "worst_buffer_ns"),
-                   ("worst buffer, song-start prefill", "worst_prefill_buffer_ns")):
-    worst = m.get(key)
-    if worst is None:
-        print(f"  {label}: not in this report")
-    elif rate:
-        buffer_ms = 1000 * BUFFER_FRAMES / rate
-        print(f"  {label}: {worst/1e6:.2f} ms of the {buffer_ms:.1f} ms a {BUFFER_FRAMES}-frame buffer"
-              f" plays at {rate} Hz ({100*worst/1e6/buffer_ms:.0f}%)")
-    else:
-        print(f"  {label}: {worst/1e6:.2f} ms")
-print(f"  buffers {m.get('buffers_rendered', 0)}, underruns {m.get('underruns', 0)}")
-print(f"  SoundFont load: {msn(m.get('soundfont_load_ns'))} ({m.get('soundfont_loads', 0)} this session)")
-print(f"  WoofIOS_Run to first level frame: {msn(r.get('run_to_first_level_frame_ns'))}")
-avail = mem.get("os_proc_available_memory_at_session_start")
-peak = mem.get("peak_phys_footprint")
-print(f"  memory: available at session start {mb(avail)} (0 on a simulator), footprint at start"
-      f" {mb(mem.get('phys_footprint_at_session_start'))}, at end {mb(mem.get('phys_footprint_at_session_end'))},"
-      f" peak {mb(peak)}")
-if avail and peak is not None:
-    print(f"  peak footprint / available at session start: {100*peak/avail:.0f}%")
+print_session_report()
