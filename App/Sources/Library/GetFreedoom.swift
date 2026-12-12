@@ -123,8 +123,20 @@ final class GetFreedoom {
         prompt = isBlocked ? .waiting(game) : .offer(game)
     }
 
-    func dismissPrompt() {
-        prompt = nil
+    /// The offer's alert has closed. Clears the offer and nothing else: the
+    /// alert closes after **Get** has run, and when Get found the queue
+    /// taken and put `.waiting` in the offer's place, that closing must not
+    /// take the notice with it. The view cannot be trusted to know which
+    /// prompt it is closing (its alert closes with the prompt it was built
+    /// with, a moment after the prompt has changed), so the rule is here
+    /// (review of pull request 656).
+    func offerClosed() {
+        if case .offer = prompt { prompt = nil }
+    }
+
+    /// The `.waiting` notice's alert has closed. Clears only the notice.
+    func noticeClosed() {
+        if case .waiting = prompt { prompt = nil }
     }
 
     /// **Get** on the offer: starts the tile's download, and puts the tile

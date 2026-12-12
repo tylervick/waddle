@@ -205,6 +205,52 @@ final class PlayTabTests: XCTestCase {
         XCTAssertTrue(phase1.exists && phase2.exists, "a game left the shelf")
     }
 
+    /// On a game's pushed page the offer comes back after a download has
+    /// started and ended under the page: Play, Get, the download fails, Play
+    /// again. The page's alert once showed a prompt handed to it when the
+    /// page was pushed, which the download made stale, so the second Play
+    /// showed nothing and the offer came up on the return to the shelf
+    /// (review of pull request 656; the trap in
+    /// `docs/learnings/an-alert-under-a-pushed-page-waits-for-the-pop.md`).
+    @MainActor
+    func testPlayOnAGamesPageOffersFreedoomAgainAfterAFailedDownload() throws {
+        let app = XCUIApplication()
+        app.provideFreedoom()
+        app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+        app.launchEnvironment["WADDLE_TEST_FREEDOOM_FILES_MISSING"] = "1"
+        app.launchEnvironment["WADDLE_TEST_NETWORK"] = "offline"
+        app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "3"
+        app.launch()
+
+        openGamePage(app, tile: "playFreedoom1")
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5), "the game's page has no Play button")
+        let offer = app.alerts["Get Freedoom?"]
+        play.tap()
+        XCTAssertTrue(offer.waitForExistence(timeout: 5), "Play on the game's page did not offer the download")
+        offer.buttons["freedoomOfferGet"].firstMatch.tap()
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
+
+        // The download fails at once, offline, with the page still up. While
+        // it runs Play offers nothing, so Play is tried until it has ended.
+        var offeredAgain = false
+        let deadline = Date().addingTimeInterval(20)
+        while !offeredAgain, Date() < deadline {
+            play.tap()
+            offeredAgain = offer.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(offeredAgain, "Play on the game's page offered nothing after the download failed")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "gamePage").firstMatch.exists,
+                      "the offer is not on the game's page")
+        offer.buttons["Cancel"].tap()
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
+
+        // Nothing was left waiting for the return to the shelf.
+        returnToShelf(app)
+        XCTAssertFalse(offer.waitForExistence(timeout: 3), "an offer came up on the shelf, detached from any tap")
+        XCTAssertEqual(app.staticTexts["getFreedoomFailure"].label, "You're offline")
+    }
+
     /// What the shelf draws follows the files when they arrive, with nobody
     /// touching it: the "Needs download" badges go, the labels stop saying
     /// it, and the Get Freedoom tile leaves. After a real download the tile

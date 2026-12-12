@@ -433,7 +433,12 @@ final class GetFreedoomTests: XCTestCase {
         XCTAssertFalse(model.acceptOffer(), "Get started beside a pasted link's download")
         XCTAssertEqual(model.prompt, .waiting(phase1), "accepting the offer did nothing, and said nothing")
         XCTAssertTrue(library.isGetFreedoomHidden, "the tile came back for a download that did not start")
-        model.dismissPrompt()
+        // The offer's alert closes a moment after Get has run. That closes
+        // the offer, which is already gone, and not the notice in its place
+        // (review of pull request 656: it did, and Get again said nothing).
+        model.offerClosed()
+        XCTAssertEqual(model.prompt, .waiting(phase1), "the offer closing took the notice with it")
+        model.noticeClosed()
         XCTAssertNil(model.prompt)
 
         // A try at the game now is answered with the wait, not the offer.
@@ -445,7 +450,8 @@ final class GetFreedoomTests: XCTestCase {
                        "Freedoom Phase 1 needs Freedoom, which is not on this device. Getting it waits for the download from a link to finish.")
         XCTAssertEqual(shared.current?.absoluteString, pasted, "the link's download was disturbed")
         XCTAssertFalse(StubURLProtocol.requestedURLs.contains(link), "Freedoom was fetched beside the link")
-        model.dismissPrompt()
+        model.noticeClosed()
+        XCTAssertNil(model.prompt)
 
         shared.cancel()
         await fulfillment(of: [pastedEnded], timeout: 10)
@@ -453,6 +459,11 @@ final class GetFreedoomTests: XCTestCase {
         // The queue is free: the offer, and Get starts the tile's download.
         model.prompt(for: phase1)
         XCTAssertEqual(model.prompt, .offer(phase1))
+        model.noticeClosed()
+        XCTAssertEqual(model.prompt, .offer(phase1), "the notice closing took the offer with it")
+        model.offerClosed()
+        XCTAssertNil(model.prompt, "Cancel left the offer up")
+        model.prompt(for: phase1)
         let tileEnded = expectation(description: "the tile's download ended")
         XCTAssertTrue(model.acceptOffer { tileEnded.fulfill() }, "Get did not start on a free queue")
         XCTAssertNil(model.prompt)
