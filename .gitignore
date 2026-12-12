@@ -34,3 +34,6 @@ TestResults*.xcresult
 Design/explorations/2026-*/
 Design/explorations/references/*
 !Design/explorations/references/ref-01-doom-duck-512.png
+
+# Python bytecode: one was committed by accident with #643.
+__pycache__/

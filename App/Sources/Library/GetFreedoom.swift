@@ -100,6 +100,70 @@ final class GetFreedoom {
     /// waits for the queue to empty.
     var isBlocked: Bool { link.isBusy && !ownsDownload }
 
+    /// What a game that cannot start without Freedoom is answered with
+    /// when the player tries to start it (#505, #567).
+    enum Prompt: Equatable {
+        /// "Get Freedoom?", with the size, then Get or Cancel.
+        case offer(Game)
+        /// Another link's download holds the queue, so Get could start
+        /// nothing: the player is told that it waits, as the tile's dimmed
+        /// Get says, and is offered nothing to tap but OK.
+        case waiting(Game)
+    }
+
+    /// The prompt on screen, if any. The shelf shows it as an alert.
+    private(set) var prompt: Prompt?
+
+    /// Answers a try at starting `game`, which needs the download: the
+    /// offer, or, while another link's download is running, why there is
+    /// none yet. Nothing while the tile's own download is already running:
+    /// there is nothing more to offer.
+    func prompt(for game: Game) {
+        guard !ownsDownload else { return }
+        prompt = isBlocked ? .waiting(game) : .offer(game)
+    }
+
+    /// The offer's alert has closed. Clears the offer and nothing else: the
+    /// alert closes after **Get** has run, and when Get found the queue
+    /// taken and put `.waiting` in the offer's place, that closing must not
+    /// take the notice with it. The view cannot be trusted to know which
+    /// prompt it is closing (its alert closes with the prompt it was built
+    /// with, a moment after the prompt has changed), so the rule is here
+    /// (review of pull request 656).
+    func offerClosed() {
+        if case .offer = prompt { prompt = nil }
+    }
+
+    /// The `.waiting` notice's alert has closed. Clears only the notice.
+    func noticeClosed() {
+        if case .waiting = prompt { prompt = nil }
+    }
+
+    /// **Get** on the offer: starts the tile's download, and puts the tile
+    /// on the shelf if the player had hidden it, since its progress, Cancel
+    /// and failure states are the download's only face. Returns whether the
+    /// download started. Should a link's download have started while the
+    /// offer was up, nothing can start, and the offer is replaced by
+    /// `.waiting` rather than closing as if the tap had worked (#567).
+    @discardableResult
+    func acceptOffer(onFinish: @escaping @MainActor () -> Void = {}) -> Bool {
+        guard case .offer(let game) = prompt else { return false }
+        prompt = nil
+        guard !isBlocked else {
+            prompt = .waiting(game)
+            return false
+        }
+        library.restoreGetFreedoom()
+        return get(onFinish: onFinish)
+    }
+
+    /// The `.waiting` prompt's words: the offer's first sentence, then the
+    /// tile's own reason for a dimmed Get.
+    nonisolated static let waitingTitle = "Freedoom Has to Wait"
+    static func waitingMessage(for game: Game) -> String {
+        "\(game.name) needs Freedoom, which is not on this device. Getting it waits for the download from a link to finish."
+    }
+
     /// Starts the download. `onFinish` runs once it has ended, however it
     /// ended. A failure's full reason goes to the import banner, in the
     /// tile's own words (`bannerMessage`); the tile keeps a short one.

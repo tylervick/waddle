@@ -103,7 +103,8 @@ PY
   "simctl get_app_container "*)
     [ -z "${STUB_COPY_FAIL:-}" ] || { echo "simctl: no such app" >&2; exit 1; }
     mkdir -p "$STUB_CONTAINER"; echo "$STUB_CONTAINER"; exit 0 ;;
-  "xctrace list templates") printf '== Standard Templates ==\nProcessor Trace\nTime Profiler\n'; exit 0 ;;
+  "xctrace list templates") printf '== Standard Templates ==\nProcessor Trace\nTime Profiler\nPower Profiler\n'; exit 0 ;;
+  "xctrace list instruments") printf 'Power Profiler\nTime Profiler\n'; exit 0 ;;
   "xctrace record "*)
     fs="$STUB_PHONE_FS" label=""
     while [ $# -gt 0 ]; do
@@ -121,7 +122,8 @@ PY
         "$label" "$played" > "$fs/Library/Caches/profile-session.json"
     fi
     # Non-zero on purpose: a target that ends itself makes xctrace do this.
-    exit 54 ;;
+    # $STUB_XCTRACE_EXIT above 128 is xctrace dying on a signal instead.
+    exit "${STUB_XCTRACE_EXIT:-54}" ;;
   "xctrace export "*)
     [ -z "${STUB_EXPORT_FAIL:-}" ] || exit 1
     exit 0 ;;
@@ -163,7 +165,7 @@ run() {
       STUB_PHONE_FS="$TMP/phone" STUB_SIM="$SIM" STUB_PLAYED="${PLAYED:-}" \
       STUB_NO_REPORT="${NO_REPORT:-}" STUB_COPY_TO_FAIL="${COPY_TO_FAIL:-}" \
       STUB_COPY_FROM_FAIL="${COPY_FROM_FAIL:-}" STUB_LIST_FAIL="${LIST_FAIL:-}" \
-      STUB_LIST_EMPTY="${LIST_EMPTY:-}" \
+      STUB_LIST_EMPTY="${LIST_EMPTY:-}" STUB_XCTRACE_EXIT="${XCTRACE_EXIT:-}" \
       "$REPO/Scripts/profile-session.sh" --output-dir "$TMP/o" "$@" > "$TMP/out" 2>&1 || RC=$?
 }
 refused() {  # label, expected message; nothing may have been built or recorded
@@ -235,13 +237,21 @@ run --signing development
 [ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "--signing development exited $RC"; }
 build="$(grep '^xcodebuild' "$CALLS")"
 for want in "-configuration Release" "CODE_SIGN_STYLE=Automatic" "CODE_SIGN_IDENTITY=Apple Development" \
-            "PROVISIONING_PROFILE_SPECIFIER=" "DEVELOPMENT_TEAM=STUBTEAM1"; do
+            "PROVISIONING_PROFILE_SPECIFIER=" "DEVELOPMENT_TEAM=STUBTEAM1" \
+            "-allowProvisioningUpdates" "-allowProvisioningDeviceRegistration"; do
   case "$build" in *"$want"*) ;; *) fail "development build command lacks: $want" ;; esac
 done
 [ "$(json signing)" = "development" ] || fail "conditions.json signing is '$(json signing)', wanted development"
 run
 [ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "default run after --signing exited $RC"; }
 case "$(grep '^xcodebuild' "$CALLS")" in *CODE_SIGN_STYLE*) fail "the default build overrides signing" ;; esac
+# Registering a phone changes the developer account for a year. Only the
+# development build for a phone may: the distribution build's profile lists
+# no devices, and a simulator is not one. Without the flag a phone new to the
+# team stops the build ("isn't registered in your developer account").
+case "$(grep '^xcodebuild' "$CALLS")" in
+  *allowProvisioningDeviceRegistration*) fail "the distribution build may register a device" ;;
+esac
 [ "$(json signing)" = "distribution" ] || fail "conditions.json signing default is '$(json signing)', wanted distribution"
 pass "--signing development swaps in automatic development signing and is recorded"
 
@@ -266,6 +276,35 @@ run --template "Time Profiler" --runs 3 --mode timedemo
   || fail "expected 3 Time Profiler timedemo recordings"
 [ "$(json template)" = "Time Profiler" ] || fail "the template used was not recorded"
 pass "--template, --runs and --mode reach xctrace and the record"
+
+# 11b. --instrument: one instrument on the Blank template, for the Power
+#      Profiler, whose template makes Xcode 27.1's xctrace crash as it saves
+#      (issue #612). xctrace must be given --instrument and no --template, and
+#      conditions.json must say which it was: a trace recorded this way holds
+#      different tables from the template's.
+run --instrument "Power Profiler" --template "Time Profiler"
+refused "--instrument with --template is refused" "cannot be combined with --template"
+run --instrument "Battery Wizard"
+refused "an unknown instrument is refused" "no instrument named"
+run --instrument "Power Profiler"
+[ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "--instrument run exited $RC"; }
+[ "$(grep -c "xctrace record --instrument Power Profiler --device $PHONE " "$CALLS")" = 2 ] \
+  || { cat "$CALLS" >&2; fail "expected 2 recordings of the Power Profiler instrument"; }
+if grep -q "xctrace record .*--template" "$CALLS"; then fail "an --instrument recording also named a template"; fi
+[ "$(json instrument)" = "Power Profiler" ] || fail "the instrument used was not recorded"
+[ "$(json template)" = "Blank" ] || fail "an --instrument run's template is '$(json template)', wanted Blank"
+run --template "Time Profiler"
+[ "$(json instrument)" = "None" ] || fail "a template run names an instrument: '$(json instrument)'"
+pass "--instrument records one instrument on the Blank template and says so"
+
+# 11c. xctrace dying on a signal leaves a .trace folder that cannot be
+#      opened. Both battery runs of issue #612 were first recorded as done
+#      that way (exit 133, SIGTRAP), so such a run is refused by name.
+XCTRACE_EXIT=133 run --template "Power Profiler"
+[ "$RC" -ne 0 ] && grep -q "run 1: xctrace itself died (signal 5)" "$TMP/out" \
+  || { cat "$TMP/out" >&2; fail "a recording xctrace crashed on was accepted"; }
+[ "$(grep -c 'xctrace record' "$CALLS")" = 1 ] || fail "recording went on after xctrace crashed"
+pass "a recording xctrace crashed on is refused"
 
 # 12. A recording that leaves no trace fails the run instead of being counted.
 NO_TRACE=1 run
@@ -311,6 +350,15 @@ if grep -q "allowProvisioningUpdates" "$CALLS"; then fail "plumbing build asked 
 cmp -s "$REPO/App/Resources/GameData/freedoom2.wad" "$TMP/container/Documents/freedoom2.wad" \
   || fail "plumbing did not put the IWAD in the simulator app's Documents"
 pass "the plumbing check runs the pipeline on a simulator and says it is not a measurement"
+
+# 13a. A simulator is not a device the developer account can hold: a
+#      development-signed plumbing run must never ask to register one.
+run --simulator-plumbing-check --device "$SIM" --signing development
+[ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "development-signed plumbing run exited $RC"; }
+if grep -q "allowProvisioningDeviceRegistration" "$CALLS"; then
+  fail "a simulator build asked to register a device"
+fi
+pass "a development-signed simulator build never asks to register a device"
 
 # 13b. The app bundles no game (#505): a run that could not hand the app
 #      its IWAD records nothing.
