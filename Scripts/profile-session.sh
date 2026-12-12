@@ -58,6 +58,9 @@
 # Development identity through automatic signing. The code is identical and
 # the signature is not part of a frame time, but it is recorded in
 # conditions.json as "signing" so a trace never has to be guessed at.
+# On a phone the team's development profile does not list yet, that build
+# registers the phone in the developer account (it cannot be removed until
+# the membership year renews); the distribution build never does.
 #
 # The workload is a demo lump out of a Freedoom IWAD, played back
 # through App/Sources/ProfileHarness.swift: recorded input driving a
@@ -434,6 +437,15 @@ if [ "$SIGNING_MODE" = development ]; then
   [ -n "$TEAM" ] || die "--signing development needs DEVELOPMENT_TEAM in App/project.yml."
   SIGNING+=(CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development"
             PROVISIONING_PROFILE_SPECIFIER= DEVELOPMENT_TEAM="$TEAM")
+  # A development profile lists the phones it may run on, and
+  # -allowProvisioningUpdates alone does not add one: on a phone the team has
+  # never built for, the build stops at "Device ... isn't registered in your
+  # developer account" (issue #612's first device run). This lets xcodebuild
+  # register the destination phone, and only that one. A registration lasts
+  # until the membership year renews, so it is confined to a development-
+  # signed build for a phone: never the simulator, never the distribution
+  # build, whose App Store profile names no devices.
+  if [ "$PLUMBING" = 0 ]; then SIGNING+=(-allowProvisioningDeviceRegistration); fi
 fi
 if xcodebuild -project "$ROOT/App/Waddle.xcodeproj" -scheme Waddle \
      -configuration Release -destination "id=$UDID" -derivedDataPath "$DERIVED" \

@@ -235,13 +235,21 @@ run --signing development
 [ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "--signing development exited $RC"; }
 build="$(grep '^xcodebuild' "$CALLS")"
 for want in "-configuration Release" "CODE_SIGN_STYLE=Automatic" "CODE_SIGN_IDENTITY=Apple Development" \
-            "PROVISIONING_PROFILE_SPECIFIER=" "DEVELOPMENT_TEAM=STUBTEAM1"; do
+            "PROVISIONING_PROFILE_SPECIFIER=" "DEVELOPMENT_TEAM=STUBTEAM1" \
+            "-allowProvisioningUpdates" "-allowProvisioningDeviceRegistration"; do
   case "$build" in *"$want"*) ;; *) fail "development build command lacks: $want" ;; esac
 done
 [ "$(json signing)" = "development" ] || fail "conditions.json signing is '$(json signing)', wanted development"
 run
 [ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "default run after --signing exited $RC"; }
 case "$(grep '^xcodebuild' "$CALLS")" in *CODE_SIGN_STYLE*) fail "the default build overrides signing" ;; esac
+# Registering a phone changes the developer account for a year. Only the
+# development build for a phone may: the distribution build's profile lists
+# no devices, and a simulator is not one. Without the flag a phone new to the
+# team stops the build ("isn't registered in your developer account").
+case "$(grep '^xcodebuild' "$CALLS")" in
+  *allowProvisioningDeviceRegistration*) fail "the distribution build may register a device" ;;
+esac
 [ "$(json signing)" = "distribution" ] || fail "conditions.json signing default is '$(json signing)', wanted distribution"
 pass "--signing development swaps in automatic development signing and is recorded"
 
@@ -311,6 +319,15 @@ if grep -q "allowProvisioningUpdates" "$CALLS"; then fail "plumbing build asked 
 cmp -s "$REPO/App/Resources/GameData/freedoom2.wad" "$TMP/container/Documents/freedoom2.wad" \
   || fail "plumbing did not put the IWAD in the simulator app's Documents"
 pass "the plumbing check runs the pipeline on a simulator and says it is not a measurement"
+
+# 13a. A simulator is not a device the developer account can hold: a
+#      development-signed plumbing run must never ask to register one.
+run --simulator-plumbing-check --device "$SIM" --signing development
+[ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "development-signed plumbing run exited $RC"; }
+if grep -q "allowProvisioningDeviceRegistration" "$CALLS"; then
+  fail "a simulator build asked to register a device"
+fi
+pass "a development-signed simulator build never asks to register a device"
 
 # 13b. The app bundles no game (#505): a run that could not hand the app
 #      its IWAD records nothing.
