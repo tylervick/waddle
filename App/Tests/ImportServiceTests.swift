@@ -324,6 +324,80 @@ final class ImportServiceTests: XCTestCase {
         XCTAssertTrue(outcome.games.isEmpty)
     }
 
+    // MARK: a map set registered before its base in one import (#569)
+
+    /// The map set is registered first, with no base to pair with, and the
+    /// base registered next pairs it (#565). The outcome is decided from the
+    /// library as the import leaves it: a game, in the order imported.
+    func testAMapSetImportedJustBeforeItsBaseInOneImportIsReportedAsAGame() async throws {
+        // No seed: the only base is the one in this import.
+        let outcome = await importer.importFiles(
+            at: [try write("sunlust.wad", makeWAD(magic: "PWAD", lumps: ["MAP01", "THINGS"])),
+                 try write("doom2.wad", makeWAD(magic: "IWAD", lumps: ["MAP01"]))], from: .picker)
+
+        let game = try XCTUnwrap(try library.games().first { $0.name == "sunlust" })
+        let doom2 = try XCTUnwrap(try library.allWADs().first { $0.filename == "doom2.wad" })
+        XCTAssertEqual(game.baseID, doom2.id, "precondition: the base that arrived second paired it")
+        XCTAssertEqual(outcome.unpaired, [])
+        XCTAssertEqual(outcome.games, ["sunlust", "doom2"])
+        XCTAssertEqual(ImportNotices.summary(of: outcome), "Added sunlust, doom2")
+    }
+
+    /// The same import with a base of another family: the map set ends it
+    /// with no base, and the notice still says so.
+    func testAMapSetImportedJustBeforeABaseOfAnotherFamilyIsStillReportedUnpaired() async throws {
+        let outcome = await importer.importFiles(
+            at: [try write("sunlust.wad", makeWAD(magic: "PWAD", lumps: ["MAP01", "THINGS"])),
+                 try write("doom.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "E2M1", "E3M1"]))], from: .picker)
+
+        let game = try XCTUnwrap(try library.games().first { $0.name == "sunlust" })
+        XCTAssertNil(game.baseID, "precondition: a Doom base does not pair a Doom II map set")
+        XCTAssertEqual(outcome.unpaired, ["sunlust"])
+        XCTAssertEqual(outcome.games, ["doom"])
+        XCTAssertEqual(ImportNotices.summary(of: outcome),
+                       "Added doom · No base game found for sunlust. Choose one on its page.")
+    }
+
+    /// Two files can share a display name: on a case-sensitive volume an
+    /// IWAD "doom2.WAD" and a map set "doom2.wad" are both "doom2". A map
+    /// set that is where it belongs must not take the other entry's name
+    /// with it. The outcome is built by hand, since the simulator's volume
+    /// cannot hold both files.
+    func testSettlingLeavesAnEntryThatSharesAMapSetsNameWhereItIs() async throws {
+        // A map set with no base, so the library says "unpaired" of it.
+        _ = await importer.importFiles(
+            at: [try write("orphan.wad", makeWAD(magic: "PWAD", lumps: ["MAP01"]))], from: .picker)
+        let orphan = try XCTUnwrap(try library.allWADs().first { $0.filename == "orphan.wad" })
+        var outcome = ImportOutcome()
+        outcome.imported = ["doom2", "doom2"]
+        outcome.games = ["doom2"]       // the IWAD
+        outcome.unpaired = ["doom2"]    // the map set, rightly
+        outcome.mapSets = [ImportOutcome.MapSet(name: "doom2", fileID: orphan.id, unpaired: true)]
+
+        importer.settle(&outcome)
+
+        XCTAssertEqual(outcome.games, ["doom2"], "the IWAD's name stays among the games")
+        XCTAssertEqual(outcome.unpaired, ["doom2"])
+    }
+
+    /// A map set whose state did change moves out of the list its record
+    /// names, and the record follows it, so settling twice moves it once.
+    func testSettlingMovesAMapSetOnceWhenItsBaseHasArrived() async throws {
+        let first = await importer.importFiles(
+            at: [try write("sunlust.wad", makeWAD(magic: "PWAD", lumps: ["MAP01", "THINGS"]))], from: .picker)
+        XCTAssertEqual(first.unpaired, ["sunlust"], "precondition")
+        var merged = first
+        merged.merge(await importer.importFiles(
+            at: [try write("doom2.wad", makeWAD(magic: "IWAD", lumps: ["MAP01"]))], from: .picker))
+        XCTAssertEqual(merged.unpaired, ["sunlust"], "precondition: merging alone does not decide again")
+
+        importer.settle(&merged)
+        importer.settle(&merged)
+
+        XCTAssertEqual(merged.games, ["sunlust", "doom2"])
+        XCTAssertEqual(merged.unpaired, [])
+    }
+
     func testImportReportsAnIWADAsAGame() async throws {
         let iwad = try write("mygame.wad", makeWAD(magic: "IWAD", lumps: ["E1M1", "THINGS"]))
         let outcome = await importer.importFiles(at: [iwad], from: .picker)
