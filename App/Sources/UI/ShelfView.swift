@@ -52,9 +52,6 @@ struct ShelfView: View {
     @State private var dropTargeted = false
     /// The item whose tap opened the Continue / New Game / Details sheet.
     @State private var actionItem: Game?
-    /// The game whose launch is offering the Get Freedoom download (#505):
-    /// its Freedoom file is not on this device, so it cannot start.
-    @State private var freedoomOffer: Game?
     /// Where the game a shelf dialog is about (`anchoredGame`) is drawn: its
     /// tile, or the hero when the hero is its game. Both of the shelf's
     /// dialogs about one game, its actions and its Delete, are anchored here
@@ -1213,21 +1210,19 @@ struct ShelfView: View {
     /// Offers the Get Freedoom download for a game that cannot start without
     /// it. The offer names the size before anything downloads (App Review
     /// guideline 4.2.3(ii), as the Get tile does); while the tile's own
-    /// download is already running there is nothing more to offer.
+    /// download is already running there is nothing more to offer, and
+    /// while another link's is, the player is told that Get waits for it
+    /// (#567). `GetFreedoom.prompt(for:)` decides which.
     private func offerFreedoom(for game: Game) {
-        guard !getFreedoom.ownsDownload else { return }
-        freedoomOffer = game
+        getFreedoom.prompt(for: game)
     }
 
-    /// Starts the same download the Get Freedoom tile starts, and puts the
-    /// tile on the shelf if the player had hidden it: its progress, Cancel
-    /// and failure states are the download's only face, and the player has
-    /// just asked for Freedoom. The download restores the missing rows under
-    /// their own ids, so the game then plays, with its saves.
+    /// Starts the same download the Get Freedoom tile starts
+    /// (`GetFreedoom.acceptOffer`). The download restores the missing rows
+    /// under their own ids, so the game then plays, with its saves.
     private func getFreedoomForGame() {
-        library.restoreGetFreedoom()
+        getFreedoom.acceptOffer { refresh() }
         refresh()
-        getFreedoom.get { refresh() }
     }
 
     /// The offer's alert. It hangs in two places, each up only in its own
@@ -1236,10 +1231,9 @@ struct ShelfView: View {
     /// pushed page, so Play on the page did nothing at all (found by
     /// `PlayTabTests.testAFreedoomGameWithoutItsFileOffersTheDownloadOnEveryLaunchRoute`).
     private func freedoomOfferAlert(whilePagePushed: Bool) -> FreedoomOfferAlert {
-        FreedoomOfferAlert(offer: Binding(
-            get: { (pageGame != nil) == whilePagePushed ? freedoomOffer : nil },
-            set: { if $0 == nil, (pageGame != nil) == whilePagePushed { freedoomOffer = nil } }
-        ), onGet: getFreedoomForGame)
+        FreedoomOfferAlert(prompt: (pageGame != nil) == whilePagePushed ? getFreedoom.prompt : nil,
+                           onGet: getFreedoomForGame,
+                           onDismiss: { getFreedoom.dismissPrompt() })
     }
 
     /// The alert for a session that failed or could not start, hung in the
@@ -1568,21 +1562,46 @@ enum ShelfActionPopover {
 }
 
 /// "Get Freedoom?" for a game that cannot start without it (#505): the size
-/// before anything downloads, then Get or Cancel.
+/// before anything downloads, then Get or Cancel. While another link's
+/// download holds the queue (#567) it is instead the reason Get has to wait,
+/// and OK: a Get that could start nothing is not offered.
+///
+/// Two alerts, each up for its own case of the one prompt. Each closes only
+/// its own case, so that Get, when it finds the queue taken after all and
+/// turns the offer into the wait, is not undone by the offer closing.
 private struct FreedoomOfferAlert: ViewModifier {
-    @Binding var offer: Game?
+    let prompt: GetFreedoom.Prompt?
     let onGet: () -> Void
+    let onDismiss: () -> Void
+
+    private var offered: Game? {
+        if case .offer(let game) = prompt { return game }
+        return nil
+    }
+
+    private var waiting: Game? {
+        if case .waiting(let game) = prompt { return game }
+        return nil
+    }
 
     func body(content: Content) -> some View {
-        content.alert("Get Freedoom?", isPresented: Binding(
-            get: { offer != nil }, set: { if !$0 { offer = nil } }
-        ), presenting: offer) { _ in
-            Button("Get") { onGet() }
-                .accessibilityIdentifier("freedoomOfferGet")
-            Button("Cancel", role: .cancel) {}
-        } message: { game in
-            Text(ShelfView.freedoomOfferMessage(for: game))
-        }
+        content
+            .alert("Get Freedoom?", isPresented: Binding(
+                get: { offered != nil }, set: { if !$0, offered != nil { onDismiss() } }
+            ), presenting: offered) { _ in
+                Button("Get") { onGet() }
+                    .accessibilityIdentifier("freedoomOfferGet")
+                Button("Cancel", role: .cancel) {}
+            } message: { game in
+                Text(ShelfView.freedoomOfferMessage(for: game))
+            }
+            .alert(GetFreedoom.waitingTitle, isPresented: Binding(
+                get: { waiting != nil }, set: { if !$0, waiting != nil { onDismiss() } }
+            ), presenting: waiting) { _ in
+                Button("OK") {}
+            } message: { game in
+                Text(GetFreedoom.waitingMessage(for: game))
+            }
     }
 }
 

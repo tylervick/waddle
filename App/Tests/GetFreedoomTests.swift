@@ -407,6 +407,64 @@ final class GetFreedoomTests: XCTestCase {
         await fulfillment(of: [tileEnded], timeout: 10)
     }
 
+    /// #567: with a link's download running, a game that needs Freedoom is
+    /// not offered a **Get** that could start nothing. The player is told
+    /// that it waits, in the tile's words; and an offer already up when the
+    /// link's download began turns into the same notice when accepted,
+    /// instead of closing as if the tap had worked. Once the queue is free
+    /// the offer is made, and accepting it starts the download.
+    func testAGameNeedingFreedoomIsToldToWaitWhileALinkDownloads() async throws {
+        try hideThenRelease([])
+        library.hideGetFreedoom()
+        let phase1 = try XCTUnwrap(try library.games().first { $0.name == "Freedoom Phase 1" })
+        let pasted = "https://files.example/big.wad"
+        StubURLProtocol.set(.stall(headers: ["Content-Type": "application/octet-stream"],
+                                   firstChunk: Data(repeating: 0x50, count: 16)), for: pasted)
+        StubURLProtocol.set(.stall(headers: ["Content-Type": "application/zip"],
+                                   firstChunk: Data(repeating: 0x50, count: 16)), for: link)
+        let shared = linkImport()
+        let model = getFreedoom(link: shared)
+
+        // The offer is up, and then a link's download starts under it.
+        model.prompt(for: phase1)
+        XCTAssertEqual(model.prompt, .offer(phase1))
+        let pastedEnded = expectation(description: "the pasted download ended")
+        XCTAssertTrue(shared.start(pasted) { pastedEnded.fulfill() })
+        XCTAssertFalse(model.acceptOffer(), "Get started beside a pasted link's download")
+        XCTAssertEqual(model.prompt, .waiting(phase1), "accepting the offer did nothing, and said nothing")
+        XCTAssertTrue(library.isGetFreedoomHidden, "the tile came back for a download that did not start")
+        model.dismissPrompt()
+        XCTAssertNil(model.prompt)
+
+        // A try at the game now is answered with the wait, not the offer.
+        model.prompt(for: phase1)
+        XCTAssertEqual(model.prompt, .waiting(phase1), "Get was offered while it could start nothing")
+        XCTAssertFalse(model.acceptOffer(), "the wait is not an offer to accept")
+        XCTAssertEqual(model.prompt, .waiting(phase1))
+        XCTAssertEqual(GetFreedoom.waitingMessage(for: phase1),
+                       "Freedoom Phase 1 needs Freedoom, which is not on this device. Getting it waits for the download from a link to finish.")
+        XCTAssertEqual(shared.current?.absoluteString, pasted, "the link's download was disturbed")
+        XCTAssertFalse(StubURLProtocol.requestedURLs.contains(link), "Freedoom was fetched beside the link")
+        model.dismissPrompt()
+
+        shared.cancel()
+        await fulfillment(of: [pastedEnded], timeout: 10)
+
+        // The queue is free: the offer, and Get starts the tile's download.
+        model.prompt(for: phase1)
+        XCTAssertEqual(model.prompt, .offer(phase1))
+        let tileEnded = expectation(description: "the tile's download ended")
+        XCTAssertTrue(model.acceptOffer { tileEnded.fulfill() }, "Get did not start on a free queue")
+        XCTAssertNil(model.prompt)
+        XCTAssertTrue(model.ownsDownload)
+        XCTAssertFalse(library.isGetFreedoomHidden, "the download has no tile to show it")
+        // While it runs there is nothing more to offer.
+        model.prompt(for: phase1)
+        XCTAssertNil(model.prompt)
+        model.cancel()
+        await fulfillment(of: [tileEnded], timeout: 10)
+    }
+
     /// A link dropped while the tile downloads waits in #555's queue
     /// behind it, never beside it; the tile's Cancel is the queue's, so it
     /// drops that link too, and the dropped link is never fetched.
