@@ -12,8 +12,8 @@ was changed for the miss; its follow-up is issue #652.
 | B1 | Synth CPU, effects off, ≤ 100 ms per 1 s of audio | 36.6, 36.8 ms (and 36.2, 36.4 in the battery runs) | **pass** |
 | B2 | Worst buffer while playing ≤ 23 ms, 0 underruns, effects on and off | off: 6.74, 6.64 ms; on: 7.71, 7.35, 7.61 ms; 0 underruns in all eight FluidR3_GM runs | **pass** |
 | B3 | Synth CPU, effects on, ≤ 150 ms per 1 s | 44.4, 39.5, 43.5 ms | **pass** |
-| B4 | Peak footprint growth over EAS: FluidR3_GM ≤ 100 MB, TimGM6mb ≤ 30 MB | FluidR3_GM +157, +93 MB (Time Profiler pair), +159, +32 MB (battery pair); TimGM6mb +45, +45 MB | **miss** (FluidR3_GM marginal and noisy, TimGM6mb clear) → #652 |
-| B5 | Load: cold adds ≤ 1.0 s to `WoofIOS_Run` → first level frame; warm ≤ 0.3 s | warm: +0.01 to +0.22 s over EAS; the SoundFont load itself is 22–47 ms | warm **pass**; cold **not measured** |
+| B4 | Peak footprint growth over EAS: FluidR3_GM ≤ 100 MB, TimGM6mb ≤ 30 MB | FluidR3_GM +157, +94 MB (Time Profiler pair), +159, +32 MB (battery pair); TimGM6mb +45, +45 MB | **miss** (FluidR3_GM marginal and noisy, TimGM6mb clear) → #652 |
+| B5 | Load: cold adds ≤ 1.0 s to `WoofIOS_Run` → first level frame; warm ≤ 0.3 s | the SoundFont load itself, the only part of the launch FluidSynth adds, is 22–47 ms; first-frame time against EAS is +0.01 to +0.22 s when runs are paired by recording and position, a range that depends on the pairing | warm **pass**; cold **not measured** |
 | B6 | 500 MB generated SoundFont on the oldest iPhone that runs iOS 26 | on this phone, which is not the oldest: both runs finished, peak 678.6 and 676.2 MB, 19 % of the 3 512 MB available | **open**: not the oldest phone, and no level change was exercised |
 | B7 | Battery, reported for the owner to judge | whole phone 7.2, 5.6 %/hr with FluidR3_GM against 6.9, 5.8 %/hr with EAS; app CPU instructions +21 % | reported, no budget |
 
@@ -85,19 +85,28 @@ not differ between EAS and FluidSynth.
   peaked at 137–139 MB under Time Profiler and at 166 and 232 MB under the
   Power Profiler instrument, with the same workload. FluidR3_GM's eight
   peaks range from 231 to 325 MB. Paired by recording, its growth is +157
-  and +93 MB, then +159 and +32 MB: over the 100 MB budget in two of four.
+  and +94 MB, then +159 and +32 MB: over the 100 MB budget in two of four.
   The footprint at session end is steadier and smaller: about +26 to +93 MB
   over EAS. TimGM6mb's two runs agree with each other (+45 MB) and are over
-  its 30 MB budget. Why a first run after an install peaks higher was not
-  established.
+  its 30 MB budget. The run-to-run variation has no consistent direction:
+  FluidR3_GM's first run peaked higher than its second in both pairs (295.7
+  then 230.8, 325.2 then 263.8 MB), while EAS under the Power Profiler
+  instrument (166.3 then 231.6 MB) and the first effects-on recording
+  (233.0 then 242.6 MB) went the other way. Its cause was not established.
 - **What the miss costs here: nothing.** The app had 3 512 MB available at
   session start, and the largest FluidR3_GM peak is 9 % of it. The miss
   matters on a phone with less memory, which is what B6 is for.
-- **Load (B5, warm).** The first run after each install takes about a
-  second longer to reach the first level frame whatever the music (EAS
-  2574 ms, FluidR3_GM 2760 ms), so like is compared with like: first runs
-  differ by +134 and +186 ms, second runs by +12 to +219 ms. A 500 MB
-  SoundFont loads in 191–304 ms.
+- **Load (B5, warm).** The warm pass rests on the measured SoundFont load:
+  22–47 ms for FluidR3_GM, against a 300 ms budget. The time to the first
+  level frame is too uneven to carry it. Six of the eight first runs of a
+  recording took about a second longer than the second run, whatever the
+  music (EAS 2574 ms, FluidR3_GM 2760 ms under the Power Profiler
+  instrument), but the Time Profiler first runs of EAS (1458 ms) and
+  FluidR3_GM (1592 ms) did not. So the difference from EAS depends on
+  which runs are paired: by recording and position it is +134 and +219 ms
+  (Time Profiler), +186 and +12 ms (battery runs), all under 300 ms, while
+  pairing a slow first run with a fast one would give a second either way.
+  A 500 MB SoundFont loads in 191–304 ms.
 - **Battery (B7).** Whole-phone power is the same within run-to-run spread
   (EAS 6.9 and 5.8, FluidR3_GM 7.2 and 5.6 %/hr): the first run of each pair
   is the higher one, more than the synth changes anything. The app executes
