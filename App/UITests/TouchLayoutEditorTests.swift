@@ -39,22 +39,71 @@ final class TouchLayoutEditorTests: XCTestCase {
                       "the layout editor never showed FIRE")
     }
 
-    /// Drags a slider's thumb to `position` (0 to 1 along its track) and
-    /// keeps the touch down there before letting go.
+    /// Moves a slider to `position` (0 to 1 along its track) and returns once
+    /// the slider itself says it is there: exactly, at either end, and within
+    /// a tenth of the track anywhere between.
     ///
-    /// Not `adjust(toNormalizedSliderPosition:)`, which lifts the touch the
-    /// instant it arrives. The thumb follows a touch, it is not placed by
-    /// it, and the slider keeps the value the thumb had reached at the lift:
-    /// on a loaded runner a drag from half way to the bottom left the size
-    /// at 62 of 44 to 160, a button bigger than it started (run
-    /// 48691802759), and on an idle Mac the same call ended anywhere from
-    /// 44 to 50. Held, the thumb reaches the touch: 44 every time
-    /// (docs/learnings/xcuitest-slider-adjust-lifts-before-the-thumb-arrives.md).
+    /// A drag is tried, the slider is read, and the drag is repeated from
+    /// where the thumb stopped until the reading is right. One drag aimed at
+    /// the spot is not enough, held at its end or not: on the iOS 27
+    /// simulator the thumb does not travel the distance the touch does. The
+    /// same 60 pt drag moved it 22 pt, 59 pt or 93 pt depending on nothing
+    /// but the speed of the touch, and how fast a synthesized touch arrives
+    /// is the runner's load. A drag from FIRE's default to the track's end
+    /// needs the thumb to travel 0.87 of the touch; on `main`'s iPad leg it
+    /// travelled 0.75 and FIRE stopped at 149 of 160, with the touch held on
+    /// the end of the track the whole time (run 48951260817).
+    ///
+    /// So an end is aimed past, by half the track where the window has the
+    /// room: the thumb stops at the end however much further the touch goes.
+    /// And nothing is believed until it is read back
+    /// (docs/learnings/xcuitest-slider-drag-distance-is-not-thumb-travel.md).
     @MainActor
-    private func slide(_ slider: XCUIElement, to position: CGFloat) {
-        let thumb = slider.coordinate(withNormalizedOffset: CGVector(dx: slider.normalizedSliderPosition, dy: 0.5))
-        let target = slider.coordinate(withNormalizedOffset: CGVector(dx: position, dy: 0.5))
-        thumb.press(forDuration: 0.25, thenDragTo: target, withVelocity: .default, thenHoldForDuration: 0.5)
+    private func slide(_ slider: XCUIElement, to position: CGFloat,
+                       file: StaticString = #filePath, line: UInt = #line) {
+        let app = XCUIApplication()
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let atAnEnd = position <= 0 || position >= 1
+        let tolerance: CGFloat = atAnEnd ? 0.001 : 0.1
+        var readings: [CGFloat] = []
+        for _ in 0..<8 {
+            let now = settledPosition(of: slider)
+            readings.append(now)
+            if abs(now - position) <= tolerance { return }
+
+            let frame = slider.frame, window = app.frame
+            // The thumb's centre stops half a thumb short of each end of the
+            // frame, and a drag begun on the frame's very edge, where
+            // position 1 is, closed the editor instead of moving the thumb.
+            // Half the frame's height is near enough to half a thumb.
+            let inset = min(frame.height, frame.width) / 2
+            let travel = frame.width - 2 * inset
+            let thumb = frame.minX + inset + now * travel
+            var target = thumb + (position - now) * travel
+            if position >= 1 { target = min(frame.maxX + frame.width / 2, window.maxX - 2) }
+            if position <= 0 { target = max(frame.minX - frame.width / 2, window.minX + 2) }
+            origin.withOffset(CGVector(dx: thumb, dy: frame.midY))
+                .press(forDuration: 0.25, thenDragTo: origin.withOffset(CGVector(dx: target, dy: frame.midY)))
+        }
+        let last = settledPosition(of: slider)
+        if abs(last - position) <= tolerance { return }
+        XCTFail("the slider never reached \(position): it read \(readings + [last]) after each of eight drags",
+                file: file, line: line)
+    }
+
+    /// The slider's position once two readings in a row agree. The thumb
+    /// goes on moving for a moment after a touch lifts (on that run, from
+    /// 163% to 177% over 0.4 s), and a reading taken while it does is not
+    /// where the slider ends up.
+    @MainActor
+    private func settledPosition(of slider: XCUIElement) -> CGFloat {
+        var last = slider.normalizedSliderPosition
+        for _ in 0..<20 {
+            let next = slider.normalizedSliderPosition
+            if next == last { return next }
+            last = next
+        }
+        return last
     }
 
     @MainActor
@@ -224,9 +273,9 @@ final class TouchLayoutEditorTests: XCTestCase {
         let prevBefore = editorWeaponPrev.frame
         origin.withOffset(CGVector(dx: prevBefore.midX, dy: prevBefore.midY)).tap()
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
-        // Up first: where 48 is near the bottom of the slider (3% along on
-        // an iPad), a drag straight to the bottom is too short to count as
-        // one, and the slider does not move.
+        // Up first: 48 is near the bottom of the slider already (3% along
+        // on an iPad), and the way down has to be far enough to show that
+        // this slider is this button's.
         slide(slider, to: 0.5)
         XCTAssertGreaterThan(editorWeaponPrev.frame.width, prevBefore.width + 8,
                              "the slider is not the previous-weapon button's")
