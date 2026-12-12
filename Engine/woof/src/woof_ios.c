@@ -806,6 +806,32 @@ const char *WoofIOS_DebugAutoUseState(void)
     return buf;
 }
 
+const char *WoofIOS_DebugArrayDelete(int count, int index, int n)
+{
+    static char buf[128];
+    buf[0] = '\0';
+    if (count < 1 || count > 32 || index < 0 || n < 1 || index > count - n)
+    {
+        snprintf(buf, sizeof(buf), "bad");
+        return buf;
+    }
+
+    int *v = NULL;
+    for (int i = 0; i < count; i++)
+    {
+        array_push(v, i);
+    }
+    array_delete_n(v, index, n);
+
+    int len = 0;
+    for (int i = 0; i < array_size(v) && len < (int)sizeof(buf); i++)
+    {
+        len += snprintf(buf + len, sizeof(buf) - len, i ? ",%d" : "%d", v[i]);
+    }
+    array_free(v);
+    return buf;
+}
+
 bool WoofIOS_IsAutomapActive(void)
 {
     extern boolean automapactive; // am_map.h

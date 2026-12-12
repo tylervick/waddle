@@ -326,6 +326,23 @@ Current patches:
   loads a 64x64 `STDISK` over Freedoom. **Drop this entry when a Woof pin
   contains `ae2e5b3e`**: the merge then takes upstream's identical lines.
 
+- `src/m_array.c` — issue #597, a backport of upstream `beceb3c6` ("fix
+  array_delete", fabiangreffrath/woof#3077, 2026-12-01, for
+  fabiangreffrath/woof#3075 "Wrong key bindings being cleared"), which
+  postdates the pin. `M_ArrayDelete` moved the tail down from element `n`
+  instead of element `i + n`, so `array_delete(v, i)` removed the right
+  element only for `i == 0` (and for the last of two): deleting index 2 of
+  `[0, 1, 2, 3, 4]` left `[0, 1, 1, 2]`. Nothing was read or written outside
+  the array; the wrong elements survived. Its callers are `InputRemove`
+  (m_input.c: unbinding the second of three inputs on an action unbound the
+  third), `P_UnArchiveDirtyArrays` (p_dirty.c) and `JS_CloseOptions`
+  (m_json.c). The `memmove` is now upstream's three lines verbatim and not
+  under `WOOF_IOS`. `EngineArrayDeleteTests` runs the engine's function
+  through `WoofIOS_DebugArrayDelete` (woof_ios.c, iOS-only; the app reaches
+  it through `EngineArrayProbe`) for a first, middle and last index.
+  **Drop this entry when a Woof pin contains `beceb3c6`**: the merge then
+  takes upstream's identical lines. The seam and its test can stay.
+
 - `src/r_data.c`, `src/r_data.h`, `src/p_switch.c`, `src/p_spec.h`,
   `src/kf_file.c`, `src/kf_legacy.c`, `src/p_saveg.c` — issue #594: a save
   names every floor, ceiling and wall picture by its number in the flat and

@@ -320,6 +320,14 @@ void WoofIOS_SetAutoUse(bool enabled);
 // (counted at the press, reset at session start).
 const char *WoofIOS_DebugAutoUseState(void);
 
+// Debug/test telemetry only (issue #597): builds the array 0, 1, ..., count-1
+// with array_push, runs the engine's own array_delete_n(v, index, n) on it
+// (M_ArrayDelete, m_array.c; n = 1 is array_delete) and returns what is left,
+// in order, as "0,1,3" -- "" when nothing is left, "bad" when count is not in
+// 1...32 or index and n do not name elements of the array. Touches no engine
+// state and needs no session, so a unit test can call it at any time.
+const char *WoofIOS_DebugArrayDelete(int count, int index, int n);
+
 // True while the engine's automap is up (doomstat's `automapactive`), so the
 // overlay can route free-area touches to the map instead of the sticks.
 bool WoofIOS_IsAutomapActive(void);
