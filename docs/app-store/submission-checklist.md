@@ -210,7 +210,10 @@ still works locally and is unchanged by CI — with no environment set it
 produces exactly the command lines it always did, using the automatic-signing
 `App/ExportOptions.plist`. Then `Scripts/upload.sh`. Note `App/project.yml`
 no longer tracks the build number, so set `CURRENT_PROJECT_VERSION` yourself
-and pick a value above the highest already in App Store Connect.
+and pick a value above the highest already in App Store Connect. It needs
+the engine's build trees under `Vendor/build` (`mise run bootstrap` leaves
+them): it runs `Scripts/check-bundled-notices.sh --require-build` before
+archiving and refuses a tree it cannot check.
 - [ ] Export compliance never prompts at upload:
       `ITSAppUsesNonExemptEncryption = NO` is baked into the Info.plist
       via `App/project.yml`. (Rationale in §9 of metadata.md: the one

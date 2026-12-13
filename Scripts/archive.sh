@@ -58,6 +58,15 @@ if [ -n "${ASC_KEY_PATH:-}" ] && [ -z "${EXPORT_OPTIONS_PLIST:-}" ]; then
 fi
 
 "$ROOT/Scripts/check-engine-fresh.sh"
+# Every file compiled into the engine this archive links, and every woof.pk3
+# entry, must be covered by a shipped licence notice (issues #614, #633).
+# Here and not in testflight.yml, so the local fallback release is held to it
+# too, and before the archive, so a gap costs seconds and not a signed build.
+# --require-build: an archive is made from build trees (the release job
+# builds cold; `mise run bootstrap` leaves them locally), so a missing tree is
+# a failure here, never the `skip -` a cache-restored CI leg prints.
+# BUNDLED_NOTICES_TREE is the guard's test hook; a release checks this tree.
+env -u BUNDLED_NOTICES_TREE "$ROOT/Scripts/check-bundled-notices.sh" --require-build
 
 cd "$ROOT/App" && xcodegen generate && cd "$ROOT"
 # -allowProvisioningUpdates is deliberately NOT here. On the archive step

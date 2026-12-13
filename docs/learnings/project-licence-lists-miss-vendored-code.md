@@ -117,6 +117,14 @@ shipped library, and every entry of woof.pk3 mapped back to
   other pull request woof.pk3 is checked (it comes with the engine cache) and
   the compiled half runs only where the engine or a dependency was rebuilt;
   the weekly cold build runs everything with `--require-build`.
+- **A warm leg's `skip -` is not a verdict on the release.** Until issue #633
+  the TestFlight job built every library from source and uploaded the result
+  without running the check on those trees: on the 1.6 release commit all
+  three CI legs printed `skip - no iphoneos build tree`, and the soonest full
+  check was the next Monday's cold build, after the upload.
+  `Scripts/archive.sh` now runs it with `--require-build` before it archives,
+  so the release job and a local fallback release are both held to it
+  (`Scripts/test-release-args.sh`, cases 7a to 7d).
 - **A holder row is a prefix, not a file.** `holder Engine/woof/ ceski`
   passes a future file by ceski anywhere under Woof, though ceski also
   holds MIT code there. Only the family check would then catch a non-GPL
