@@ -591,6 +591,53 @@ printf '/* Copyright (c) 2020 Foo Authors\n * Permission to use, copy, modify, a
 out="$(check "$TMP/c22d" 2>&1)" || fail "a grant of another shape was reported as unread: $out"
 pass "a grant that opens like ISC but is neither ISC nor 0BSD fails as unread, whatever its row says"
 
+# 22e. Issue #665: a comment leader the reader does not know (m4's `dnl`)
+#      stayed in the joined text -- "...this software for any dnl purpose" --
+#      so an ISC grant behind it matched no rule and passed, read as
+#      nothing. The leader is learned from the grant's own line. The same
+#      leader between "person or" and "organization" made Boost read as MIT.
+expect_family c22e1 isc 'dnl Copyright 2001 Bar Person
+dnl Permission to use, copy, modify, and/or distribute this software for any
+dnl purpose with or without fee is hereby granted, provided that the above
+dnl copyright notice and this permission notice appear in all copies.'
+expect_family c22e2 boost 'dnl Copyright 2001 Bar Person
+dnl Permission is hereby granted, free of charge, to any person or
+dnl organization obtaining a copy of the software and accompanying
+dnl documentation covered by this license (the "Software") to use'
+# A leader the grant's own line does not show (a block comment whose later
+# lines start with `|`) cannot be learned. The grant is still seen, and
+# fails as unread, whatever its row claims: before, it passed.
+make_tree "$TMP/c22e3"
+cat > "$TMP/c22e3/Vendor/src/foo/foo.c" <<'EOF'
+/* Copyright (c) 2020 Foo Authors
+   Permission to use, copy, modify, and/or distribute this software for any
+ | purpose with or without fee is hereby granted, provided that the above
+ | copyright notice and this permission notice appear in all copies.
+ */
+EOF
+if out="$(check "$TMP/c22e3" 2>&1)"; then fail "an ISC grant behind an unknown comment leader passed unread"; fi
+echo "$out" | grep -q 'Vendor/src/foo/foo.c: a permission grant that is neither ISC nor 0BSD, which this check cannot name: "Permission to use, copy, modify, and/or distribute this software for any | purpose' || fail "the grant behind an unknown leader was not reported: $out"
+pass "a grant behind a comment leader the reader does not know is read, or fails as unread"
+
+# 22f. 0BSD is the grant ending in a full stop, and nothing less: the same
+#      "with or without fee" grant going on to a condition that is not ISC's
+#      is neither. Case 22c's text says "without fee" and so never reached
+#      the 0BSD rule; a rule without its full stop read this one as 0BSD,
+#      and the none:0bsd row passed it (issue #665).
+make_tree "$TMP/c22f"
+cat > "$TMP/c22f/Vendor/src/foo/foo.c" <<'EOF'
+/* Copyright (c) 2020 Foo Authors
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that this entire
+ * notice is included in all copies of any software which is or includes a
+ * copy or modification of this software.
+ */
+EOF
+echo "path${TAB}Vendor/src/foo/foo.c${TAB}file:FOO-MIT,none:0bsd,none:isc,none:notice${TAB}claims it owes nothing" >> "$TMP/c22f/Scripts/bundled-notices.tsv"
+if out="$(check "$TMP/c22f" 2>&1)"; then fail "a with-or-without-fee grant with a condition passed as 0BSD"; fi
+echo "$out" | grep -q 'Vendor/src/foo/foo.c: a permission grant that is neither ISC nor 0BSD, which this check cannot name: "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that this entire notice' || fail "the conditional grant was not reported as unread: $out"
+pass "a with-or-without-fee grant that goes on to a condition is not 0BSD"
+
 # 17. LIVE: the real manifest against the real notices file, the real
 #     licence files and the real woof.pk3 assets, without a build tree.
 #     Copies only those, so a build tree on this machine does not leak in and

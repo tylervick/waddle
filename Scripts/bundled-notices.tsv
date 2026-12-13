@@ -53,9 +53,13 @@
 #     its place; <note> says how that was established. If upstream deleted
 #     the files and left the credit, <real globs> is the word "none" and the
 #     glob is dropped; never point a row at some other file to get past the
-#     check, which would bind this licence to that file. The row is stale,
-#     and fails, once the README glob matches a file again or leaves the
-#     README, or if its own globs match nothing.
+#     check, which would bind this licence to that file. "none" is a
+#     reviewed claim: the check cannot tell deleted files from moved or
+#     renamed ones, so a wrong "none" leaves the real files to the GPL
+#     default with nothing failing. <note> must say how the deletion was
+#     established (the upstream commit), and the reviewer checks it. The
+#     row is stale, and fails, once the README glob matches a file again or
+#     leaves the README, or if its own globs match nothing.
 #
 # A new failure here usually means a pin moved and brought code with it.
 # Read the new file's licence, add its notice to BUNDLED-COMPONENTS.txt
