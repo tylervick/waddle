@@ -17,9 +17,12 @@
 // on "Timed out while evaluating UI query". See
 // docs/learnings/os-log-mirror-blocks-the-app-under-test.md.
 //
-// With the variable set to NO the app writes none of that to the pty. The
-// lines are not lost: they are in the simulator's log, which every CI run
-// uploads. What the engine prints still goes to standard output and error as
+// With the variable set to NO the app writes none of that to the pty.
+// XCTest's lines are not lost: they are logged at the default level and are
+// in the simulator's log, which every CI run uploads. A debug-level line (the
+// app has one, in WADDrop.swift) was printed by the mirror and may not be
+// kept in that log; that is not verified, and the switch below is how to see
+// it. What the engine prints still goes to standard output and error as
 // before.
 //
 // It is done by replacing -[XCUIApplication launch], in +load, rather than

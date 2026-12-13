@@ -48,27 +48,61 @@ launch environment first, unless the test set the variable itself. It is
 Objective-C so that nothing has to register it: a Swift principal class
 would be named in `App/project.yml`, and a change there makes a TestFlight
 build due. The app then writes none of XCTest's logging to the pty:
-872 bytes for one test against 506,576. The lines are still in the
-simulator's log, which every run uploads. `TEST_RUNNER_WADDLE_UITEST_KEEP_OS_LOG_MIRROR=1`
+872 bytes for one test against 506,576. `TEST_RUNNER_WADDLE_UITEST_KEEP_OS_LOG_MIRROR=1`
 in `xcodebuild`'s environment brings the mirror back for a run.
 
-**The executable check:** `App/UITests/TargetAppLogMirrorTests.swift`.
+**What is still in the simulator's log, and what may not be.** XCTest's lines
+are logged at the default level and are still in the `simulator-log`
+artifact with the mirror off: the first test of run 49123330619's iPad shard
+1, made with this change, has 30,275 default-level lines from the app in
+that archive, 28,835 of them XCTest's, and 18 at info. It has none at debug
+level, because the app logged none: its one `log.debug`
+(`App/Sources/UI/WADDrop.swift`, DEBUG builds, on a drop) did not fire. The
+mirror did print debug-level lines to standard error, and a collected log
+archive does not usually keep them from an app (the same window holds 793
+debug lines, all from other processes). So whether that one line survives
+anywhere with the mirror off is **not verified**; to read it, run with the
+variable above.
+
+**The executable check:** `App/UITests/TargetAppLogMirrorTests.swift`. Know
+its limit: it reads back the launch environment the *runner* holds, so it
+shows the hook ran and set the variable. It does not show the app's mirror
+is off. If a later Xcode stops honouring `NO`, or renames the variable, it
+stays green; the sign then is the size of
+`StandardOutputAndStandardError-com.tylervick.waddle.txt` in a result
+bundle's diagnostics (hundreds of megabytes a shard with the mirror, about a
+kilobyte a launch without). No stronger test was added: the app's copy of
+its output exists only after the run, and seeing the mirror from inside the
+app would mean a change under `App/Sources`.
 
 Locally, with `xcodebuild` stopped for 3 s of every 3.03 s through one
 `GamePageTests` test, the test took 98.7 and 92.7 s with the mirror and 27.8
-and 30.8 s without (16 to 19 s unpaused, either way). The 10 s that remain are
-the runner's own dealings with `xcodebuild`, which this does not touch.
+and 30.8 s without (16 to 19 s unpaused, either way). Those four timings were
+taken with an earlier form of the hook, a Swift principal class; the byte
+count and the check's pass and fail were repeated with the Objective-C one
+(874 bytes), the paused runs were not. Why about 10 s of slowdown remains
+with the mirror off was not measured. The runner's own traffic with
+`xcodebuild` is the guess.
 
 Things that do not work, so nobody tries them twice:
 
 - **The scheme's Test action.** `OS_ACTIVITY_DT_MODE: "NO"` under `test:
   environmentVariables:` in `project.yml` never reaches the app. `xcodebuild`
-  consumes it and gives the *runner* `IDE_DISABLED_OS_ACTIVITY_DT_MODE=1` and
-  `CFLOG_FORCE_DISABLE_STDERR=1`; the app's copy of its output was still
-  506,172 bytes. Only `UITargetAppEnvironmentVariables` in the `.xctestrun`
-  or the test's `launchEnvironment` reaches the app.
-- **The scheme's Run action** would reach it, and would also take `os_log`
-  out of the console for anyone running the app from Xcode.
+  consumes it: the `.xctestrun` built from that scheme has, under the
+  runner's `EnvironmentVariables`, `IDE_DISABLED_OS_ACTIVITY_DT_MODE=1` and
+  `CFLOG_FORCE_DISABLE_STDERR=1` where it had `OS_ACTIVITY_DT_MODE=YES`, and
+  nothing new under `UITargetAppEnvironmentVariables` (read from the file,
+  2026-12-13, Xcode 27.1; issue #669 names only the first). The app's copy
+  of its output was still 506,172 bytes. Adding the variable to
+  `UITargetAppEnvironmentVariables` by hand, or to the test's
+  `launchEnvironment`, does reach the app.
+
+Not tried:
+
+- **The scheme's Run action.** Its variables are where
+  `UITargetAppEnvironmentVariables` comes from, so it would probably reach
+  the app, and probably also take `os_log` out of the console for anyone
+  running the app from Xcode. Neither was tested.
 
 The burst itself is not waited out, as PosterBoard's renders are
 (`ui-test-launch-flakes-and-the-wallpaper-gallery.md`): that would add ten

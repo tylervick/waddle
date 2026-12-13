@@ -6,6 +6,13 @@ import XCTest
 /// These read the environment the launch was given, from the runner. They
 /// fail when run with `WADDLE_UITEST_KEEP_OS_LOG_MIRROR=1`, which is the
 /// switch that leaves the mirror on.
+///
+/// Their limit: this is the runner's own copy of the environment, so they
+/// show the hook ran and set the variable, not that the app's mirror is off.
+/// If a later Xcode stops honouring `NO` or renames the variable they stay
+/// green. The sign then is the size of the app's
+/// `StandardOutputAndStandardError` file in a result bundle; see
+/// docs/learnings/os-log-mirror-blocks-the-app-under-test.md.
 final class TargetAppLogMirrorTests: XCTestCase {
     private let variable = "OS_ACTIVITY_DT_MODE"
 
