@@ -493,11 +493,14 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     # the grant line gave away (later lines starting `|`, `| |` or `|word`),
     # the `\n"` and `"` of a C string literal, an HTML <br>. Twelve is short
     # of the "and documentation" and "and its documentation" that set the
-    # other grants apart, which stay with the other rules.
+    # other grants apart, which stay with the other rules. The words are
+    # looked for after the "Permission to use," that set the rule off, not
+    # after the first "permission to use" in any case: "You have permission
+    # to use it: Permission to use, copy..." hid its grant behind the first
+    # (second review of PR #667).
     function opens(s,   t, w, n, i, at) {
-        t = tolower(s); gsub(/[^a-z]+/, "", t)
-        at = index(t, "permissiontouse"); if (!at) return 0
-        t = substr(t, at + 15)
+        at = index(s, "Permission to use,"); if (!at) return 0
+        t = tolower(substr(s, at + 18)); gsub(/[^a-z]+/, "", t)
         n = split("copy modify distribute this software for any purpose", w, " ")
         for (i = 1; i <= n; i++) {
             at = index(t, w[i]); if (!at || at > 13) return 0

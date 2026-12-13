@@ -675,6 +675,35 @@ expect_unread c22h5 '/* Copyright (c) 2020 Foo Authors
  ~~~~~~~~~~~~~~~~~~~~ notice appear in all copies. */'
 pass "an ISC grant with anything left between its words at a line break fails as unread"
 
+# 22i. The opening is looked for after the "Permission to use," that set
+#      the rule off. Looked for after the first "permission to use" in any
+#      case, a grant line with those words twice was neither read nor
+#      reported, though it was read before the opening was loosened (second
+#      review of PR #667).
+expect_family c22i isc 'Copyright 2001 Bar Person
+You have permission to use it: Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.'
+pass "an earlier \"permission to use\" on the grant's line does not hide the grant"
+
+# 22j. The bound on stray letters, at its edge. Twelve wedged at a break
+#      (a leader the grant line does not show) are still seen, and the grant
+#      fails as unread: a smaller bound would pass it as nothing. Thirteen
+#      between "software" and "for" are a different grant ("this software
+#      and its manuals for any purpose", the shape of case 22d's) and stay
+#      with the other rules: a larger bound would report it as an unread
+#      ISC grant, and at sixteen "and documentation" before the ISC
+#      condition would be read as ISC.
+expect_unread c22j1 '/* Copyright (c) 2020 Foo Authors
+   Permission to use, copy, modify, and/or distribute this software for any
+ LicenceNotes| purpose with or without fee is hereby granted, provided that
+ LicenceNotes| the above copyright notice and this permission notice appear
+ LicenceNotes| in all copies. */'
+make_tree "$TMP/c22j2"
+printf '/* Copyright (c) 2020 Foo Authors\n * Permission to use, copy, modify, and distribute this software and its\n * manuals for any purpose and without fee is hereby granted. */\n' > "$TMP/c22j2/Vendor/src/foo/foo.c"
+out="$(check "$TMP/c22j2" 2>&1)" || fail "a grant 13 letters away from the ISC opening was reported as unread: $out"
+pass "twelve stray letters at a break are still seen as the grant; thirteen are another grant"
+
 # 22f. 0BSD is the grant ending in a full stop, and nothing less: the same
 #      "with or without fee" grant going on to a condition that is not ISC's
 #      is neither. Case 22c's text says "without fee" and so never reached
