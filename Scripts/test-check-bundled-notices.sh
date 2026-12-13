@@ -591,6 +591,138 @@ printf '/* Copyright (c) 2020 Foo Authors\n * Permission to use, copy, modify, a
 out="$(check "$TMP/c22d" 2>&1)" || fail "a grant of another shape was reported as unread: $out"
 pass "a grant that opens like ISC but is neither ISC nor 0BSD fails as unread, whatever its row says"
 
+# 22e. Issue #665: a comment leader the reader does not know (m4's `dnl`)
+#      stayed in the joined text -- "...this software for any dnl purpose" --
+#      so an ISC grant behind it matched no rule and passed, read as
+#      nothing. The leader is learned from the grant's own line. The same
+#      leader between "person or" and "organization" made Boost read as MIT.
+expect_family c22e1 isc 'dnl Copyright 2001 Bar Person
+dnl Permission to use, copy, modify, and/or distribute this software for any
+dnl purpose with or without fee is hereby granted, provided that the above
+dnl copyright notice and this permission notice appear in all copies.'
+expect_family c22e2 boost 'dnl Copyright 2001 Bar Person
+dnl Permission is hereby granted, free of charge, to any person or
+dnl organization obtaining a copy of the software and accompanying
+dnl documentation covered by this license (the "Software") to use'
+# A leader the grant's own line does not show (a block comment whose later
+# lines start with `|`) cannot be learned. The grant is still seen, and
+# fails as unread, whatever its row claims: before, it passed.
+make_tree "$TMP/c22e3"
+cat > "$TMP/c22e3/Vendor/src/foo/foo.c" <<'EOF'
+/* Copyright (c) 2020 Foo Authors
+   Permission to use, copy, modify, and/or distribute this software for any
+ | purpose with or without fee is hereby granted, provided that the above
+ | copyright notice and this permission notice appear in all copies.
+ */
+EOF
+if out="$(check "$TMP/c22e3" 2>&1)"; then fail "an ISC grant behind an unknown comment leader passed unread"; fi
+echo "$out" | grep -q 'Vendor/src/foo/foo.c: a permission grant that is neither ISC nor 0BSD, which this check cannot name: "Permission to use, copy, modify, and/or distribute this software for any | purpose' || fail "the grant behind an unknown leader was not reported: $out"
+pass "a grant behind a comment leader the reader does not know is read, or fails as unread"
+
+# 22g. The learned leader is dropped only as a whole word. As a bare prefix
+#      (the first version, review of PR #667) a one-letter leader ate licence
+#      words on lines it does not lead: behind an `o` bullet "obtaining"
+#      became "btaining" and Boost read as MIT; behind `t`, "this software"
+#      became "his software" and an ISC grant was neither read nor reported.
+#      Both were read correctly before the leader was learned at all.
+expect_family c22g1 boost '  Copyright 2001 Bar Person
+  o Permission is hereby granted, free of charge, to any person or organization
+    obtaining a copy of the software and accompanying documentation covered by
+    this license (the "Software") to use, reproduce, display, distribute'
+expect_family c22g2 isc 'Copyright 2001 Bar Person
+t Permission to use, copy, modify, and/or distribute
+this software for any purpose with or without fee is hereby granted,
+provided that the above copyright notice and this permission notice
+appear in all copies.'
+pass "a learned leader is dropped only as a whole word, never as the start of a licence word"
+
+# 22h. What a line break can leave between two words of the grant, beyond
+#      the one space-separated stray word case 22e covers: a two-token
+#      leader, a leader glued to the word, the `\n"` and `"` of a C string
+#      literal (a program that prints its licence), an HTML line break. Each
+#      is ISC that cannot be read as ISC, passed as nothing, and must fail as
+#      unread whatever its row claims (review of PR #667).
+expect_unread() { # name file-body
+    make_tree "$TMP/$1"
+    printf '%s\n' "$2" > "$TMP/$1/Vendor/src/foo/foo.c"
+    echo "path${TAB}Vendor/src/foo/foo.c${TAB}file:FOO-MIT,none:0bsd,none:isc,none:notice${TAB}claims it owes nothing" >> "$TMP/$1/Scripts/bundled-notices.tsv"
+    if out="$(check "$TMP/$1" 2>&1)"; then fail "an ISC grant broken up at its line breaks passed unread ($1)"; fi
+    echo "$out" | grep -q 'Vendor/src/foo/foo.c: a permission grant that is neither ISC nor 0BSD, which this check cannot name: "Permission to use, copy, modify, and/or distribute this software for any' || fail "the broken-up grant was not reported ($1): $out"
+}
+expect_unread c22h1 '/* Copyright (c) 2020 Foo Authors
+   Permission to use, copy, modify, and/or distribute this software for any
+ | | purpose with or without fee is hereby granted, provided that the above
+ | | copyright notice and this permission notice appear in all copies. */'
+expect_unread c22h2 '/* Copyright (c) 2020 Foo Authors
+   Permission to use, copy, modify, and/or distribute this software for any
+ |purpose with or without fee is hereby granted, provided that the above
+ |copyright notice and this permission notice appear in all copies. */'
+expect_unread c22h3 '/* Copyright (c) 2020 Foo Authors */
+static const char licence[] =
+    "Permission to use, copy, modify, and/or distribute this software for any\n"
+    "purpose with or without fee is hereby granted, provided that the above\n"
+    "copyright notice and this permission notice appear in all copies.\n";'
+expect_unread c22h4 '/* Copyright (c) 2020 Foo Authors
+<p>Permission to use, copy, modify, and/or distribute this software for any<br>
+purpose with or without fee is hereby granted, provided that the above<br>
+copyright notice and this permission notice appear in all copies.</p> */'
+# However long the leader, as long as it has no letters: the opening is
+# judged on letters alone, not on how many characters lie between words.
+expect_unread c22h5 '/* Copyright (c) 2020 Foo Authors
+   Permission to use, copy, modify, and/or distribute this software for any
+ ~~~~~~~~~~~~~~~~~~~~ purpose with or without fee is hereby granted, provided
+ ~~~~~~~~~~~~~~~~~~~~ that the above copyright notice and this permission
+ ~~~~~~~~~~~~~~~~~~~~ notice appear in all copies. */'
+pass "an ISC grant with anything left between its words at a line break fails as unread"
+
+# 22i. The opening is looked for after the "Permission to use," that set
+#      the rule off. Looked for after the first "permission to use" in any
+#      case, a grant line with those words twice was neither read nor
+#      reported, though it was read before the opening was loosened (second
+#      review of PR #667).
+expect_family c22i isc 'Copyright 2001 Bar Person
+You have permission to use it: Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.'
+pass "an earlier \"permission to use\" on the grant's line does not hide the grant"
+
+# 22j. The bound on stray letters, at its edge. Twelve wedged at a break
+#      (a leader the grant line does not show) are still seen, and the grant
+#      fails as unread: a smaller bound would pass it as nothing. Thirteen
+#      between "software" and "for" are a different grant ("this software
+#      and its manuals for any purpose", the shape of case 22d's) and stay
+#      with the other rules: a larger bound would report it as an unread
+#      ISC grant, and at sixteen "and documentation" before the ISC
+#      condition would be read as ISC.
+expect_unread c22j1 '/* Copyright (c) 2020 Foo Authors
+   Permission to use, copy, modify, and/or distribute this software for any
+ LicenceNotes| purpose with or without fee is hereby granted, provided that
+ LicenceNotes| the above copyright notice and this permission notice appear
+ LicenceNotes| in all copies. */'
+make_tree "$TMP/c22j2"
+printf '/* Copyright (c) 2020 Foo Authors\n * Permission to use, copy, modify, and distribute this software and its\n * manuals for any purpose and without fee is hereby granted. */\n' > "$TMP/c22j2/Vendor/src/foo/foo.c"
+out="$(check "$TMP/c22j2" 2>&1)" || fail "a grant 13 letters away from the ISC opening was reported as unread: $out"
+pass "twelve stray letters at a break are still seen as the grant; thirteen are another grant"
+
+# 22f. 0BSD is the grant ending in a full stop, and nothing less: the same
+#      "with or without fee" grant going on to a condition that is not ISC's
+#      is neither. Case 22c's text says "without fee" and so never reached
+#      the 0BSD rule; a rule without its full stop read this one as 0BSD,
+#      and the none:0bsd row passed it (issue #665).
+make_tree "$TMP/c22f"
+cat > "$TMP/c22f/Vendor/src/foo/foo.c" <<'EOF'
+/* Copyright (c) 2020 Foo Authors
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that this entire
+ * notice is included in all copies of any software which is or includes a
+ * copy or modification of this software.
+ */
+EOF
+echo "path${TAB}Vendor/src/foo/foo.c${TAB}file:FOO-MIT,none:0bsd,none:isc,none:notice${TAB}claims it owes nothing" >> "$TMP/c22f/Scripts/bundled-notices.tsv"
+if out="$(check "$TMP/c22f" 2>&1)"; then fail "a with-or-without-fee grant with a condition passed as 0BSD"; fi
+echo "$out" | grep -q 'Vendor/src/foo/foo.c: a permission grant that is neither ISC nor 0BSD, which this check cannot name: "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that this entire notice' || fail "the conditional grant was not reported as unread: $out"
+pass "a with-or-without-fee grant that goes on to a condition is not 0BSD"
+
 # 17. LIVE: the real manifest against the real notices file, the real
 #     licence files and the real woof.pk3 assets, without a build tree.
 #     Copies only those, so a build tree on this machine does not leak in and

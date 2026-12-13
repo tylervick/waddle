@@ -198,7 +198,10 @@ done < <(sort -u "$WORK/files-used")
 # and never ships -- or have a `legalese` row saying where its files are;
 # those globs are read in its place. A row may say `none` instead, for a
 # credit whose files upstream deleted and left in the README: the glob is
-# then dropped. A row whose README glob is gone, or matches again, or whose
+# then dropped. That the files are gone, not moved or renamed, is the
+# reviewer's to confirm: the check cannot tell, and `none` beside a deleted
+# path row passes (issue #665; the learning file says why no rule here can
+# close that). A row whose README glob is gone, or matches again, or whose
 # own globs match nothing, is stale and fails too. The stanzas stay in the
 # README's order, because the last one that matches a file is the one that
 # applies. This needs only the checkout, so it runs with or without
@@ -466,6 +469,45 @@ shopt -u nocasematch
 if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copyright="$WORK/copyright-lines" -v marks="$WORK/marks" -v unread="$WORK/unread" '
     function mark(fam) { print FILENAME "\t" fam > marks }
     function unleader(l) { gsub(/^[[:space:]\/*#;!-]+/, "", l); return l }
+    # unleader() knows the comment leaders of C, shell, Lisp and Fortran. A
+    # licence text also sits behind others (m4 `dnl`, a batch file REM), and
+    # a leader left in the middle of the joined text hid the grant from every
+    # rule below (issue #665). So the leader is also learned from the grant
+    # itself: whatever stands before the grant on its own line is dropped
+    # from the start of each line joined to it -- only as a whole word, with
+    # white space or the end of the line after it. Without that a one-letter
+    # leader (an `o` bullet) ate the first letter of "obtaining" and of
+    # "this software", and a grant main read was read as a weaker licence or
+    # as nothing (review of PR #667).
+    function leadof(l, at) { l = substr(l, 1, at - 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", l); return l }
+    function joined(l, lead,   n) {
+        sub(/^[[:space:]]+/, "", l); n = length(lead)
+        if (n > 0 && index(l, lead) == 1 && (length(l) == n || substr(l, n + 1, 1) ~ /[[:space:]]/)) l = substr(l, n + 1)
+        return unleader(l)
+    }
+    # Whether a joined text opens the way ISC and 0BSD do: "Permission to
+    # use, copy, modify, and/or distribute this software for any purpose".
+    # Judged on its letters alone, with up to 12 stray ones allowed before
+    # each word, so that what a line break leaves between two words does not
+    # take the grant out of the rule: a leader that neither unleader() nor
+    # the grant line gave away (later lines starting `|`, `| |` or `|word`),
+    # the `\n"` and `"` of a C string literal, an HTML <br>. Twelve is short
+    # of the "and documentation" and "and its documentation" that set the
+    # other grants apart, which stay with the other rules. The words are
+    # looked for after the "Permission to use," that set the rule off, not
+    # after the first "permission to use" in any case: "You have permission
+    # to use it: Permission to use, copy..." hid its grant behind the first
+    # (second review of PR #667).
+    function opens(s,   t, w, n, i, at) {
+        at = index(s, "Permission to use,"); if (!at) return 0
+        t = tolower(substr(s, at + 18)); gsub(/[^a-z]+/, "", t)
+        n = split("copy modify distribute this software for any purpose", w, " ")
+        for (i = 1; i <= n; i++) {
+            at = index(t, w[i]); if (!at || at > 13) return 0
+            t = substr(t, at + length(w[i]))
+        }
+        return 1
+    }
     # A "Permission to use, copy, modify, and/or distribute this software for
     # any purpose" grant, joined with the lines after it. Only two texts are
     # named: ISC, by its whole condition, and 0BSD, by the grant ending in a
@@ -476,9 +518,15 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     # requires its notice under one that requires nothing. Grants that open
     # differently ("...this software and its documentation for", the fdlibm
     # "...this software is freely granted") are left to the other rules.
+    # The opening is judged by opens(), loosely; the two licences below are
+    # matched exactly. So a grant with something still wedged between its
+    # words matches neither and fails as unread, which is the point: it used
+    # to pass, read as nothing. Not covered: a text whose "Permission to
+    # use," is itself broken across lines, or with more than 12 letters
+    # wedged at a break, is not seen at all.
     function flushuse() {
         gsub(/[[:space:]]+/, " ", use)
-        if (use ~ /Permission to use, copy, modify, and(\/or)? distribute this software for any purpose/) {
+        if (opens(use)) {
             if (use ~ /for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies/) print usefile "\tisc" > marks
             else if (use ~ /for any purpose with or without fee is hereby granted\./) print usefile "\t0bsd" > marks
             else print usefile "\t" substr(use, index(use, "Permission to use"), 170) > unread
@@ -539,10 +587,10 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     # under the BSD 3-Clause license" above its holders.
     # The Boost licence opens like the MIT one and is its own family; the
     # two are told apart by what follows, read with the next two lines.
-    freen > 0 { free = free " " unleader($0); if (--freen == 0) flushfree() }
-    /Permission is hereby granted, free of charge/ {
+    freen > 0 { free = free " " joined($0, freelead); if (--freen == 0) flushfree() }
+    match($0, /Permission is hereby granted, free of charge/) {
         if (freen > 0) flushfree()
-        free = $0; freefile = FILENAME; freen = 2
+        free = $0; freefile = FILENAME; freen = 2; freelead = leadof($0, RSTART)
     }
     /MIT [Ll]icen[cs]e/ { mark("mit") }
     /Boost Software License/ { mark("boost") }
@@ -550,10 +598,10 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     # wraps differently from file to file -- before "software for", or with
     # the condition five lines down -- so it is picked up at "Permission to
     # use," and read with the eight lines after it, comment leaders dropped.
-    usen > 0 { use = use " " unleader($0); if (--usen == 0) flushuse() }
-    /Permission to use,/ {
+    usen > 0 { use = use " " joined($0, uselead); if (--usen == 0) flushuse() }
+    match($0, /Permission to use,/) {
         if (usen > 0) flushuse()
-        use = $0; usefile = FILENAME; usen = 8
+        use = $0; usefile = FILENAME; usen = 8; uselead = leadof($0, RSTART)
     }
     /ISC [Ll]icen[cs]e/ { mark("isc") }
     /0BSD|Zero[- ]Clause BSD|BSD Zero Clause/ { mark("0bsd") }
@@ -583,7 +631,7 @@ touch "$WORK/copyright-lines" "$WORK/marks" "$WORK/unread"
 
 # A grant the reader could not name is a failure, never a guess.
 while IFS='	' read -r f text; do
-    err "$f: a permission grant that is neither ISC nor 0BSD, which this check cannot name: \"$text\"; read the licence and teach Scripts/check-bundled-notices.sh its family"
+    err "$f: a permission grant that is neither ISC nor 0BSD, which this check cannot name: \"$text\"; read the licence and teach Scripts/check-bundled-notices.sh its family (or, if it is ISC or 0BSD broken up by a comment leader, that leader)"
 done < <(sort -u "$WORK/unread")
 
 # 3. Every copyright line names a holder known for its path.

@@ -136,6 +136,33 @@ shipped library, and every entry of woof.pk3 mapped back to
   fails as unread. The check runs before a release; it should stop on a
   licence it cannot name. A wording that opens some other way and matches no
   rule is still caught only by the holder check.
+- **Joining lines only works if every comment leader is dropped.** The
+  reader stripped the leaders of C, shell, Lisp and Fortran. Behind m4's
+  `dnl` the joined text read "...this software for any dnl purpose", which
+  matched not even the rule that reports an unread grant, so an ISC file
+  passed as nothing (issue #665; no shipped file has one). A list of leaders
+  is never complete, so the leader is now also learned from the grant's own
+  line -- whatever stands before "Permission" there. It is dropped from a
+  later line only as a whole word: the first version dropped it as a bare
+  prefix, so an `o` bullet turned "obtaining" into "btaining" and Boost into
+  MIT, and a `t` turned "this software" into a grant read as nothing, both
+  texts the check had read correctly before (review of PR #667).
+  A leader that cannot be learned (later lines starting `|`, `| |` or
+  `|word`), a C string literal's `\n"` and an HTML `<br>` are met another
+  way: whether a text *opens* like ISC is judged on its letters alone, with
+  up to 12 stray ones allowed before each word, while the two licences are
+  still matched exactly. Such a grant therefore fails as unread instead of
+  passing. Still not seen at all: a text whose "Permission to use," is
+  itself split across lines, or with more than 12 letters wedged at a break
+  (12 keeps "and its documentation", which marks a different licence, out).
+  The MIT and Boost reader has no such net: behind a leader it cannot learn,
+  Boost reads as MIT, the stricter of the two.
+- **A test text that differs in two places pins neither.** The case for the
+  AT&T grant says "without fee" where ISC and 0BSD say "with or without
+  fee", so it never reached the 0BSD rule, and that rule's full stop --
+  the whole difference between "granted." and "granted, provided that..."
+  -- could be deleted with the suite green (issue #665). Its own case now
+  uses the "with or without fee" grant with a condition that is not ISC's.
 
 ## What it does not cover
 
@@ -163,6 +190,19 @@ shipped library, and every entry of woof.pk3 mapped back to
 - A file that states no licence and no holder -- a generated table, or
   `textscreen/fonts/normal.h`, generated from a CC BY-SA font -- is known only
   through its row.
+- **A `legalese` row saying `none` is a reviewed claim.** It says upstream
+  deleted the files a README glob credits. The check verifies only that the
+  glob matches nothing; it cannot tell deleted from moved or renamed, so a
+  wrong `none` together with a deleted path row leaves the real files to the
+  GPL default and passes (issue #665). No rule on names closes this without
+  refusing true rows: requiring that no file elsewhere under `Engine/woof/`
+  has the glob's file name would have caught `base/all-all/sm*.png` (the
+  files are in `graphics/`), but would also refuse `none` for that glob once
+  those are gone, because `base/id1.wad/sm*.png` are different files with
+  the same names; and it would not catch a rename such as `sbardef.lmp` to
+  `sbardef.json` at all. The manifest has no `none` row today. A pull
+  request that adds one must name the upstream commit that deleted the
+  files in the row's note, and the reviewer checks it.
 - Whether a notice is reproduced *correctly* is a reviewer's job: the check
   only knows a section exists.
 - ZIPFoundation is a Swift package, not part of the engine, and is outside
