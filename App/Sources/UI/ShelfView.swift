@@ -242,7 +242,8 @@ struct ShelfView: View {
                          onPlay: { play($0, mode: $1) },
                          onChanged: refresh,
                          onClose: { pageGame = nil },
-                         presentation: panelModel.gamePagePresentation(for: game))
+                         presentation: panelModel.gamePagePresentation(for: game),
+                         getFreedoom: getFreedoom)
                 .environment(\.panelHost, panelModel.columnHost)
                 .onDisappear { if pageGame == nil { panelModel.pageClosed(game) } }
                 .modifier(freedoomOfferAlert(whilePagePushed: true))
@@ -273,12 +274,14 @@ struct ShelfView: View {
                 .environment(\.panelHost, panelModel.columnHost)
         }
         // The panel's content is built at the root, but starting a session
-        // and reloading the shelf are this view's. Closing the panel
+        // and reloading the shelf are this view's, and so is the Get
+        // Freedoom download a game's page shows (issue #568). Closing the panel
         // refreshes for the same reason dismissing the Settings sheet does:
         // Files and Hidden Games under it can change what the shelf shows.
         .onAppear {
             panelModel.play = { play($0, mode: $1) }
             panelModel.changed = { refresh() }
+            panelModel.getFreedoom = getFreedoom
         }
         .onChange(of: panelModel.panel) { _, panel in
             if panel == nil { refresh() }
