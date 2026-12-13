@@ -157,7 +157,8 @@ sys.exit(0 if kind == "Bot" or login.endswith("[bot]") else 1)
 }
 
 # First usable sentence of a pull request's body, from a pr_fetch response on
-# stdin. Best-effort decoration: an empty or unusable body returns non-zero
+# stdin. Best-effort decoration: an empty or unusable body, or one whose
+# summary is not a prose paragraph at its top (issue #632), returns non-zero
 # and the caller keeps the visible text it already has.
 pr_summary() { # reads the pr_fetch response on stdin
     python3 -c '
@@ -181,6 +182,20 @@ import json, re, sys
 # character floor saw). The nine keywords and the reference forms are
 # GitHub"s own; a body that is nothing but the closing line still ends on
 # the subject, as before.
+#
+# WHERE the paragraph sits decides whether it is the summary at all (issue
+# #632). A body is a summary followed by sections for the reviewer -- review
+# rounds, tests, verification -- and a paragraph inside one of those is not
+# about the change: build 355 shipped "No tests pinned the old behaviour, so
+# none were changed." as its only app bullet, because that body"s summary was
+# a LIST under "## What changed" and the test note was the first prose
+# anywhere. So a paragraph counts only in one of two places: before the
+# body"s first heading, or as the very first thing under that first heading
+# ("## What" and then the summary, the shape about one body in five here
+# has). Closing-reference lines are transparent to both. Once anything else
+# has come under the first heading -- a list, a table, code, a quote, an
+# image -- or a second heading of any level has been reached, nothing later
+# is taken and the caller keeps the subject, which names the change.
 try:
     doc = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     body = doc.get("body") or ""
@@ -194,17 +209,30 @@ CLOSING = re.compile(
 paragraphs = []
 para = []
 in_code = False
+headings = 0     # headings passed so far
+sectioned = False  # under the first heading, something other than prose came
 for raw in body.splitlines() + [""]:
     line = raw.strip()
-    if line.startswith("```") or line.startswith("~~~"):
-        in_code = not in_code
+    fence = line.startswith("```") or line.startswith("~~~")
+    if in_code and not fence:
         continue
-    if in_code:
-        continue
-    if not line or line[0] in "#-*+>|!" or re.match(r"\d+[.)] ", line):
+    if fence or not line or line[0] in "#-*+>|!" or re.match(r"\d+[.)] ", line):
         if para:
-            paragraphs.append(" ".join(para))
+            # Judged where the paragraph ENDS, which is where it began: any
+            # line that changes headings or sectioned also ends a paragraph,
+            # and the paragraph is judged BEFORE that line counts. A code
+            # fence straight after the summary, with no blank line between,
+            # must not make the summary section text.
+            if headings == 0 or (headings == 1 and not sectioned):
+                paragraphs.append(" ".join(para))
             para = []
+        if fence:
+            in_code = not in_code
+            sectioned = sectioned or headings > 0
+        elif re.match(r"#{1,6}(\s|$)", line):
+            headings += 1
+        elif line:
+            sectioned = sectioned or headings > 0
         continue
     para.append(line)
 text = ""
