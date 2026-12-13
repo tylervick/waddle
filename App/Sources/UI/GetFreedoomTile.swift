@@ -152,7 +152,11 @@ struct GetFreedoomTile: View {
 
     /// The line under the title: the size before the tap, then how far the
     /// download has got, then what is happening to it.
-    private var subtitle: String {
+    private var subtitle: String { Self.subtitle(for: state) }
+
+    /// Shared with a game's page (`FreedoomDownloadActions`), which shows
+    /// the same download in the same words.
+    static func subtitle(for state: GetFreedoom.State) -> String {
         switch state {
         case .offered:
             return "Free · \(FreedoomRelease.sizeText)"
@@ -160,7 +164,7 @@ struct GetFreedoomTile: View {
             let total = expected.flatMap { $0 > 0 ? $0 : nil } ?? FreedoomRelease.byteCount
             // "9.7 of 24.1 MB": one unit, so the line stays short enough to
             // sit beside the ring in a phone's two-column tile.
-            return "\(Self.megabytes(received, unit: false)) of \(Self.megabytes(total, unit: true))"
+            return "\(megabytes(received, unit: false)) of \(megabytes(total, unit: true))"
         case .importing:
             return "Adding…"
         }
@@ -207,7 +211,7 @@ struct GetFreedoomTile: View {
         }
     }
 
-    private static func fraction(_ received: Int64, _ expected: Int64?) -> Double {
+    static func fraction(_ received: Int64, _ expected: Int64?) -> Double {
         let total = expected.flatMap { $0 > 0 ? $0 : nil } ?? FreedoomRelease.byteCount
         return min(1, max(0, Double(received) / Double(total)))
     }
@@ -224,7 +228,7 @@ struct GetFreedoomTile: View {
 
 /// A download's progress round a stop square, the shape the system uses for
 /// a download that a tap cancels.
-private struct ProgressRing: View {
+struct ProgressRing: View {
     let fraction: Double
     @ScaledMetric(relativeTo: .subheadline) private var scaledSide: CGFloat = 30
     static let side: CGFloat = 30
