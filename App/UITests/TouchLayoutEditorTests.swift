@@ -111,6 +111,7 @@ final class TouchLayoutEditorTests: XCTestCase {
         var app = launchClean()
         addTeardownBlock {
             // Wipe the persisted layout whatever happened above.
+            EngineSessionControl.endIfRunning()
             let cleanup = XCUIApplication()
             cleanup.provideFreedoom()
             cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
@@ -180,6 +181,7 @@ final class TouchLayoutEditorTests: XCTestCase {
     func testCancelDiscardsTheDrag() throws {
         let app = launchClean()
         addTeardownBlock {
+            EngineSessionControl.endIfRunning()
             let cleanup = XCUIApplication()
             cleanup.provideFreedoom()
             cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
@@ -217,6 +219,7 @@ final class TouchLayoutEditorTests: XCTestCase {
     func testResizedButtonsSurviveRelaunchAndAreHitAtTheirNewSize() throws {
         var app = launchClean()
         addTeardownBlock {
+            EngineSessionControl.endIfRunning()
             let cleanup = XCUIApplication()
             cleanup.provideFreedoom()
             cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"

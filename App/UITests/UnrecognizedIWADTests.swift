@@ -42,6 +42,9 @@ final class UnrecognizedIWADTests: XCTestCase {
         // run, and leave one behind: without the reset, the bad base game
         // would sit on the shelf and in Files for every later test.
         addTeardownBlock {
+            // A test that fails inside its session leaves it up, and this
+            // launch would then terminate the app mid-session (issue #646).
+            EngineSessionControl.endIfRunning()
             let cleanup = XCUIApplication()
             cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
             cleanup.launch()

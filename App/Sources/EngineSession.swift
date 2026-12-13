@@ -31,7 +31,13 @@ enum EngineSession {
         static let reentrant: Int32 = -102
     }
 
-    private(set) static var isRunning = false
+    private(set) static var isRunning = false {
+        didSet {
+            #if DEBUG
+            publishSessionRunning()
+            #endif
+        }
+    }
 
     #if DEBUG
     /// Test-only: makes the SoundFont folder hold exactly the files in
@@ -92,6 +98,52 @@ enum EngineSession {
     private static func testDidReleaseAutoquit() {
         guard isRunning, autoquitGate?.testDidRelease() == true else { return }
         WoofIOS_RequestQuit()
+    }
+    #endif
+
+    #if DEBUG
+    /// The Darwin notification a UI test posts to end whatever session is
+    /// running, now, whether or not the launch armed an autoquit (issue
+    /// #646). A session ignores `SIGTERM`
+    /// (docs/learnings/sdl-main-ready-and-sigterm.md), so a test that
+    /// terminates or relaunches the app with one up waits on Xcode's
+    /// `SIGKILL`, which on CI sometimes never comes
+    /// (docs/learnings/terminate-during-an-engine-session.md). This is how a
+    /// test's teardown ends the session first. `XCTestCase
+    /// .endEngineSessionIfRunning()` spells the same name out.
+    nonisolated static let endSessionNotification = "com.tylervick.waddle.test.end-session"
+
+    /// The notify(3) name whose state is 1 while a session runs and 0
+    /// otherwise, so the test runner can tell without reading the screen:
+    /// nothing in the accessibility tree is there for every session and
+    /// only for a session (the overlay follows the touch scheme, the debug
+    /// HUD a launch argument, and the engine's error box has neither).
+    nonisolated static let sessionRunningStateName = "com.tylervick.waddle.test.session-running"
+
+    private static let sessionRunningToken: Int32? = {
+        var token: Int32 = 0
+        return notify_register_check(sessionRunningStateName, &token) == NOTIFY_STATUS_OK ? token : nil
+    }()
+
+    private static func publishSessionRunning() {
+        guard let token = sessionRunningToken else { return }
+        notify_set_state(token, isRunning ? 1 : 0)
+    }
+
+    /// Call once at launch. Publishes "no session": the state belongs to the
+    /// name, not the process, so a launch killed in the middle of a session
+    /// would otherwise leave 1 behind for the next one. And listens for
+    /// `endSessionNotification` for the rest of the launch, on the main
+    /// queue, which SDL keeps pumping while a session blocks the main thread.
+    static func installTestSessionControl() {
+        publishSessionRunning()
+        var token: Int32 = 0
+        notify_register_dispatch(endSessionNotification, &token, .main) { _ in
+            MainActor.assumeIsolated {
+                // Dropped with no session running, like a late release.
+                if isRunning { WoofIOS_RequestQuit() }
+            }
+        }
     }
     #endif
 

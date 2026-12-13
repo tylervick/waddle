@@ -166,6 +166,7 @@ final class FilesScreenTests: XCTestCase {
             addTeardownBlock {
                 // Since #505 a reset store is empty: provide Freedoom, as
                 // the other classes' launches leave it.
+                EngineSessionControl.endIfRunning()
                 let cleanup = XCUIApplication()
                 cleanup.provideFreedoom()
                 cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"

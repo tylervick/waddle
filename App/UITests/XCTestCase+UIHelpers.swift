@@ -232,14 +232,65 @@ extension XCTestCase {
     /// Call it after the last step that needs the session, while the session
     /// is known to be up (an overlay element has been seen): the app drops a
     /// release that arrives with no session running. A test that never calls
-    /// it leaves the session running until the next launch replaces the app,
-    /// which is right for a test that does not wait for the session to end.
+    /// it leaves the session running, which is right for a test that does
+    /// not wait for the session to end: the teardown step every test gets
+    /// (`endEngineSessionIfRunning()`) ends it before anything terminates
+    /// the app. It used to be left for the next launch to replace, and that
+    /// launch then had to terminate an app that ignores `SIGTERM` (#646).
     ///
     /// The name is `EngineSession.autoquitReleaseNotification`, spelled out
     /// because this target cannot import the app.
     func releaseAutoquit() {
         notify_post("com.tylervick.waddle.test.autoquit-release")
     }
+
+    /// Ends the engine session the app is running, if it is running one, and
+    /// returns once it has ended. True if there was a session to end.
+    ///
+    /// For the length of a session the engine ignores `SIGTERM`, so an
+    /// `XCUIApplication.terminate()` or a second `launch()` (which terminates
+    /// the running instance the same way) made with a session up ends the
+    /// app only through Xcode's fallback to `SIGKILL`, ten seconds later when
+    /// it works and never when it does not (issues #644 and #646,
+    /// docs/learnings/terminate-during-an-engine-session.md). So:
+    ///
+    /// - Every test ends with this, without asking: `WaddleUITestBundle`
+    ///   registers it as a teardown block on each test as it starts. A test
+    ///   that leaves its session up no longer hands it to the next test's
+    ///   launch.
+    /// - A test that terminates or relaunches the app in the middle, with a
+    ///   session that may be up, calls it first. So does a teardown block
+    ///   that launches the app: blocks run last-registered first, ahead of
+    ///   the bundle's.
+    ///
+    /// It asks the app, not the screen. The app publishes whether a session
+    /// is running as the state of a notify(3) name, and ends one when the
+    /// notification below is posted (`EngineSession.installTestSessionControl`;
+    /// both names are spelled out because this target cannot import the
+    /// app). That works for a session with no autoquit, a held one nobody
+    /// released, or one whose budget has not run out, where
+    /// `releaseAutoquit()` would do nothing or wait. With no session running,
+    /// or no app, it costs no accessibility query and returns at once.
+    ///
+    /// Two states a posted quit cannot reach are handled here. An app in the
+    /// background is brought forward, since a suspended process gets no
+    /// notification. And the engine's own error box (`I_Error`, an alert
+    /// titled "Woof <version>") holds the session until its OK is tapped, so
+    /// a box still up after two seconds is tapped.
+    ///
+    /// A session that has not ended after `timeout` fails the test: the
+    /// terminate that follows would be the mid-session one this exists to
+    /// prevent.
+    @discardableResult
+    func endEngineSessionIfRunning(timeout: TimeInterval = 60,
+                                   file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        EngineSessionControl.endIfRunning(timeout: timeout, file: file, line: line)
+    }
+
+    /// Whether the app says an engine session is running: the state of
+    /// `EngineSession.sessionRunningStateName`, which the app sets to 1 when
+    /// a session starts and 0 when it ends, and to 0 at every launch.
+    func engineSessionIsRunning() -> Bool { EngineSessionControl.isRunning }
 
     /// Dismisses iOS's one-time "Slide to Type" introduction if it is
     /// covering the system keyboard, so a tap aimed at a key reaches it.
@@ -368,6 +419,48 @@ extension XCUIApplication {
     /// beside `WADDLE_AUTOQUIT_SECONDS`, before `launch()`.
     func holdAutoquit() {
         launchEnvironment["WADDLE_AUTOQUIT_HOLD"] = "1"
+    }
+}
+
+/// `XCTestCase.endEngineSessionIfRunning()` and `engineSessionIsRunning()`,
+/// for a teardown block that has no test case to call them on (one
+/// registered from `setUp`, or by `WaddleUITestBundle`).
+enum EngineSessionControl {
+    static var isRunning: Bool {
+        var token: Int32 = 0
+        guard notify_register_check("com.tylervick.waddle.test.session-running", &token)
+                == NOTIFY_STATUS_OK else { return false }
+        defer { notify_cancel(token) }
+        var state: UInt64 = 0
+        return notify_get_state(token, &state) == NOTIFY_STATUS_OK && state == 1
+    }
+
+    @discardableResult
+    static func endIfRunning(timeout: TimeInterval = 60,
+                             file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let app = XCUIApplication()
+        // The state outlives the process that set it: a launch killed inside
+        // a session leaves 1 behind until the next launch clears it.
+        guard app.state != .notRunning, app.state != .unknown, isRunning else { return false }
+        if app.state != .runningForeground { app.activate() }
+        notify_post("com.tylervick.waddle.test.end-session")
+        let asked = Date()
+        var lookedForErrorBox = false
+        while isRunning {
+            let waited = Date().timeIntervalSince(asked)
+            if waited >= timeout {
+                XCTFail("the engine session was still running \(Int(timeout)) s after it was asked to end; "
+                        + "a terminate or launch now would be made mid-session", file: file, line: line)
+                return true
+            }
+            if waited >= 2, !lookedForErrorBox {
+                lookedForErrorBox = true
+                let ok = app.alerts.matching(NSPredicate(format: "label BEGINSWITH 'Woof'")).firstMatch.buttons["OK"]
+                if ok.exists { ok.tap() }
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return true
     }
 }
 
