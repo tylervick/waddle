@@ -8,8 +8,8 @@ import XCTest
 /// row without its file (#505): the game keeps its tile, saves and all,
 /// marked "Needs download"; the Get Freedoom tile is offered beside it; and
 /// a tap offers the download, not a session that ends in the engine's
-/// "IWAD file '…' not found!". And a file dropped into `Documents` behind
-/// the app is in the library when the app comes back.
+/// "IWAD file '…' not found!". And a return from the background re-reads
+/// the files by itself, for what no folder watch reports.
 ///
 /// The files are removed and written by this runner, straight in the app's
 /// data container, which is what `rm` in the issue's reproduction did. That
@@ -47,36 +47,47 @@ final class FilesChangedBehindTheAppTests: XCTestCase {
     }
 
     /// What a return from the background does on its own account, with no
-    /// event from the store's folder to lean on: a file dropped into
-    /// `Documents` (not the store) behind the app is adopted when the app
-    /// comes back. Before #622's fix the return was never seen, because the
-    /// scene passes through `.inactive` on the way (`ForegroundReturn`), and
-    /// the file stayed loose until the next launch.
+    /// event from a watched folder to lean on: the two tests above pass on
+    /// the store's watch alone. The SoundFont folder is not watched, and
+    /// the Files screen reads it only when told the files may have changed.
+    /// A SoundFont removed behind the app, with Files up, leaves the list
+    /// when the app comes back. Before #622's fix the return was never
+    /// seen, because the scene passes through `.inactive` on the way
+    /// (`ForegroundReturn`), and the row stayed until Files was reopened.
     @MainActor
-    func testAFileDroppedBehindTheAppIsAdoptedWhenItReturns() throws {
-        // The dropped file is a base game nothing can play (the 12-byte
-        // IWAD of `UnrecognizedIWADTests`): leave none behind.
+    func testASoundFontDeletedBehindTheAppLeavesFilesWhenItReturns() throws {
+        let name = "Behind.sf2"
+        let source = FileManager.default.temporaryDirectory
+            .appendingPathComponent("behind-soundfonts-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try SoundFontFixture.write(to: source.appendingPathComponent(name))
         addTeardownBlock {
+            try? FileManager.default.removeItem(at: source)
+            // The SoundFont folder outlives the class; the reset clears it.
             let cleanup = XCUIApplication()
-            cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+            cleanup.provideFreedoom()
             cleanup.launch()
             cleanup.terminate()
         }
-        let app = launchWithBothPhases()
-        let dropped = try XCTUnwrap(Self.appDocuments()).appendingPathComponent("dropped.wad")
+        let app = XCUIApplication()
+        app.provideFreedoom()
+        app.launchEnvironment["WADDLE_TEST_SOUNDFONT_DIR"] = source.path
+        app.launch()
+        XCTAssertTrue(app.buttons["playFreedoom1"].waitForExistence(timeout: 10), "no shelf")
+        openFiles(app)
+        let row = app.descendants(matching: .any).matching(identifier: "fileRow-\(name)").firstMatch
+        scrollTo(row, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "precondition: Files does not list the SoundFont")
 
         background(app)
-        try UnrecognizedIWADTests.badIWAD.write(to: dropped)
+        let stored = try XCTUnwrap(Self.fileInTheAppsContainer(named: name),
+                                   "found no \(name) in the app's container")
+        try FileManager.default.removeItem(at: stored)
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
 
-        // Adoption moves the file into the store and deletes the original.
-        let adopted = expectation(for: NSPredicate { _, _ in !FileManager.default.fileExists(atPath: dropped.path) },
-                                  evaluatedWith: nil)
-        wait(for: [adopted], timeout: 15)
-        openFiles(app)
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "fileRow-dropped.wad").firstMatch
-            .waitForExistence(timeout: 5), "the file dropped behind the app is not in the library")
+        XCTAssertTrue(row.waitForNonExistence(timeout: 15),
+                      "the SoundFont is gone and Files still lists it after the return")
     }
 
     // MARK: Steps
@@ -158,16 +169,28 @@ final class FilesChangedBehindTheAppTests: XCTestCase {
         try FileManager.default.removeItem(at: file)
     }
 
-    /// The app's `Documents`: on the simulator every app's data container is
-    /// a folder beside the runner's own, each named for its bundle id in the
+    /// The app's data container: on the simulator every app's is a folder
+    /// beside the runner's own, each named for its bundle id in the
     /// container manager's metadata.
     private static func appDocuments() -> URL? {
+        appContainer()?.appendingPathComponent("Documents")
+    }
+
+    /// The file called `name` wherever the app keeps it.
+    private static func fileInTheAppsContainer(named name: String) -> URL? {
+        guard let container = appContainer(),
+              let files = FileManager.default.enumerator(at: container, includingPropertiesForKeys: nil) else { return nil }
+        for case let url as URL in files where url.lastPathComponent == name { return url }
+        return nil
+    }
+
+    private static func appContainer() -> URL? {
         let containers = URL(fileURLWithPath: NSHomeDirectory()).deletingLastPathComponent()
         let all = (try? FileManager.default.contentsOfDirectory(at: containers, includingPropertiesForKeys: nil)) ?? []
         return all.first { container in
             let metadata = container.appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist")
             guard let plist = NSDictionary(contentsOf: metadata) else { return false }
             return plist["MCMMetadataIdentifier"] as? String == "com.tylervick.waddle"
-        }?.appendingPathComponent("Documents")
+        }
     }
 }

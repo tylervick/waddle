@@ -9,8 +9,8 @@ import SwiftUI
 /// then `background → inactive → active` (the breadcrumb log of an iPhone
 /// 18 Pro simulator on iOS 27.0, 2026-12-12). `WaddleApp` asked for
 /// `oldPhase == .background, newPhase == .active`, which never held, so
-/// what it does on a return (adopting files dropped into Documents, and
-/// re-reading the store for files removed there, issue #622) never ran.
+/// what it does on a return (re-reading the files for what was removed or
+/// put back while the app was away, issue #622) never ran.
 /// `.inactive` alone is not a return either: Control Centre and the app
 /// switcher go `active → inactive → active` with the app on screen
 /// throughout.
