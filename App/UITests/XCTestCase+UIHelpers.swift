@@ -122,11 +122,26 @@ extension XCTestCase {
     }
 
     /// Opens Settings → Files (spec §3.3).
+    ///
+    /// Settings is a lazy list, and a row below its fold is not in the
+    /// accessibility tree at all
+    /// (docs/learnings/lazy-form-hides-rows-from-uitests.md). In a short
+    /// window the Files row is such a row: once Settings gained its Music
+    /// row (#636), a phone held sideways and a closed iPhone Duo held
+    /// sideways (466 pt tall) ended the list at Music, and the screenshot
+    /// capture, the one test that opens Files in landscape, failed here with
+    /// "Files row missing" (run 49138938216 on `main`). So the list is
+    /// scrolled to the row when the row is not there to tap.
     func openFiles(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let gear = app.buttons["touchSchemeMenu"]
         XCTAssertTrue(gear.waitForExistence(timeout: 10), "gear missing", file: file, line: line)
         gear.tap()
         let files = app.buttons["filesButton"]
+        if !files.waitForExistence(timeout: 2) {
+            let settingsList = app.collectionViews["settingsList"]
+            XCTAssertTrue(settingsList.waitForExistence(timeout: 5), "Settings never opened", file: file, line: line)
+            scrollTo(files, in: app, swiping: settingsList, file: file, line: line)
+        }
         XCTAssertTrue(files.waitForExistence(timeout: 5), "Files row missing from Settings", file: file, line: line)
         files.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "filesScreen").firstMatch
