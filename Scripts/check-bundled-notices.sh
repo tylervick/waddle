@@ -13,13 +13,19 @@
 # DMXOPL bank and CC-BY sprites, the icon, the CC BY-SA console font), which
 # one `Engine/woof/` row filed as GPL, and a BSD-3-Clause block at line 723
 # of OpenAL Soft's alu.cpp, below the 60 lines it then scanned. See
-# docs/learnings/project-licence-lists-miss-vendored-code.md.
+# docs/learnings/project-licence-lists-miss-vendored-code.md. The second
+# review of #619 (issue #626) found that Woof's README credits some assets
+# under globs that match no file (`base/all-all/sm*.png` for files in
+# graphics/), so its GPL default was what the check read for them and their
+# manifest rows could be deleted with the check still passing.
 #
 # Scripts/bundled-notices.tsv is the reviewed manifest:
-#   cover   what a section of App/Resources/Licenses/BUNDLED-COMPONENTS.txt
-#           or a licence file there provides, as licence families;
-#   path    which covers apply under a path (longest match wins);
-#   holder  the copyright holders known to appear under a path.
+#   cover     what a section of App/Resources/Licenses/BUNDLED-COMPONENTS.txt
+#             or a licence file there provides, as licence families;
+#   path      which covers apply under a path (longest match wins);
+#   holder    the copyright holders known to appear under a path;
+#   legalese  where the files are that a glob in Woof's README "Legalese"
+#             means but does not match.
 #
 # What ships, and so what is checked:
 #   - woof.pk3's entries. App/Resources/woof.pk3 is listed with `unzip -Z1`
@@ -44,7 +50,10 @@
 #      row blanketing a directory whose files are under different licences.
 # And always, with or without anything built: every manifest row is well
 # formed, every cover it uses is declared, every section it names exists,
-# every section is named, every licence file it names exists.
+# every section is named, every licence file it names exists; and every glob
+# in Woof's README Legalese matches a file under Engine/woof/, or has a
+# `legalese` row whose globs do. A glob that matches nothing would otherwise
+# leave the files it means to the README's GPL default, silently.
 #
 # Without build trees the compiled half prints `skip -`; a tree that exists
 # but cannot be read fails closed. A library build-engine.sh names that no
@@ -74,7 +83,7 @@ BUILD_ROOT="$TREE/Vendor/build"
 ENGINE_SCRIPT="$TREE/Scripts/build-engine.sh"
 PK3="$TREE/App/Resources/woof.pk3"
 WOOF_README="$TREE/Engine/woof/README.md"
-FAMILIES=" gpl lgpl mit bsd zlib apache libpng notice pd cc0 cc-by cc-by-sa stackoverflow "
+FAMILIES=" gpl lgpl mit bsd 0bsd isc boost wtfpl zlib apache libpng notice pd cc0 cc-by cc-by-sa stackoverflow "
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -103,7 +112,7 @@ done
 
 # --- The manifest and the notices file ------------------------------------
 
-# Splits the manifest into its three row types and the covers they use;
+# Splits the manifest into its four row types and the covers they use;
 # malformed rows are reported by line number. Fields are tab-separated; `#`
 # starts a comment line.
 awk -F'\t' -v work="$WORK" -v families="$FAMILIES" '
@@ -139,9 +148,15 @@ awk -F'\t' -v work="$WORK" -v families="$FAMILIES" '
         print $2 "\t" $3 > (work "/holders")
         next
     }
+    $1 == "legalese" {
+        if (NF != 4 || $2 == "" || $3 == "" || $4 == "") { bad("legalese rows need the README glob, the glob(s) its files are really under, and a reason"); next }
+        if (aliased[$2]++) { bad("legalese " $2 " is listed twice"); next }
+        print $2 "\t" $3 > (work "/aliases")
+        next
+    }
     { bad("unknown row type \"" $1 "\"") }
 ' "$MANIFEST"
-touch "$WORK/malformed" "$WORK/paths" "$WORK/holders" "$WORK/covers" \
+touch "$WORK/malformed" "$WORK/paths" "$WORK/holders" "$WORK/covers" "$WORK/aliases" \
     "$WORK/covers-used" "$WORK/sections-used" "$WORK/files-used"
 while IFS= read -r line; do
     err "Scripts/bundled-notices.tsv $line"
@@ -167,6 +182,87 @@ while IFS= read -r f; do
         err "the manifest names licence file $f, which App/Resources/Licenses does not have"
     fi
 done < <(sort -u "$WORK/files-used")
+
+# --- Woof's own per-file licence list ---------------------------------------
+
+# In README.md's "# Legalese" section, each "Files:" stanza names globs
+# relative to Engine/woof and a "License:" line. Step 4a reads a file's
+# licence from the last stanza that matches it, so a glob that matches no
+# file is a credit that reaches nothing: the files it means fall to an
+# earlier stanza, usually the GPL default, and only their manifest rows then
+# say otherwise (issue #626: `base/all-all/sm*.png` and `base/all-all/dsdg*`,
+# whose files are in graphics/ and sounds/). Every glob must therefore match
+# a file in the checkout -- not only a shipped one: data/woof.ico is credited
+# and never ships -- or have a `legalese` row saying where its files are;
+# those globs are read in its place. A row whose README glob is gone, or
+# matches again, or whose own globs match nothing, is stale and fails too.
+# This needs only the checkout, so it runs with or without anything built.
+LEGALESE=0
+if [ -f "$WOOF_README" ] && grep -q '^# Legalese' "$WOOF_README"; then
+    LEGALESE=1
+    awk '
+        /^# Legalese/ { on = 1; next }
+        on && /^# / { on = 0 }
+        !on { next }
+        /^Files:/ {
+            s = $0; sub(/^Files:[[:space:]]*/, "", s); gsub(/`|[[:space:]]+$/, "", s)
+            files = s; next
+        }
+        /^License:/ {
+            s = $0; sub(/^License:[[:space:]]*/, "", s); sub(/[[:space:]]+$/, "", s)
+            lic = ""
+            while (match(s, /\[[^]]*\]/)) { lic = lic (lic == "" ? "" : ";") substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH) }
+            if (lic == "") lic = s
+            print files "\t" lic
+        }
+    ' "$WOOF_README" > "$WORK/legalese-readme"
+    if ! (cd "$TREE/Engine/woof" && find . -type f) > "$WORK/woof-find" 2> "$WORK/find.err"; then
+        err "could not list the files under Engine/woof: $(head -1 "$WORK/find.err")"
+        finish
+    fi
+    sed 's#^\./##' "$WORK/woof-find" > "$WORK/woof-files"
+    awk -F'\t' '
+        function glob2re(g,   r) {
+            r = g; gsub(/\./, "\\.", r); gsub(/\?/, ".", r); gsub(/\*/, ".*", r)
+            return "^" r "$"
+        }
+        function hits(g,   re, k) {
+            re = glob2re(g)
+            for (k = 1; k <= nfiles; k++) if (file[k] ~ re) return 1
+            return 0
+        }
+        FILENAME == ARGV[1] { alias[$1] = $2; next }
+        FILENAME == ARGV[2] { file[++nfiles] = $0; next }
+        {
+            ng = split($1, gl, /,[[:space:]]*/); out = ""
+            for (i = 1; i <= ng; i++) {
+                g = gl[i]; inreadme[g] = 1
+                if (g in alias) {
+                    if (hits(g)) print "STALE\t" g
+                    else {
+                        na = split(alias[g], al, /,[[:space:]]*/)
+                        for (j = 1; j <= na; j++) if (!hits(al[j])) print "DEAD\t" g "\t" al[j]
+                        g = alias[g]
+                    }
+                } else if (!hits(g)) print "UNMATCHED\t" g "\t" $2
+                out = out (i > 1 ? ", " : "") g
+            }
+            print "OK\t" out "\t" $2
+        }
+        END { for (g in alias) if (!(g in inreadme)) print "GONE\t" g }
+    ' "$WORK/aliases" "$WORK/woof-files" "$WORK/legalese-readme" | sort > "$WORK/legalese-verdict"
+    while IFS='	' read -r kind glob rest; do
+        case "$kind" in
+            UNMATCHED) err "Engine/woof/README.md's Legalese credits \`$glob\` (License: $rest), which matches no file under Engine/woof/, so the files it means are read as whatever an earlier stanza says; add a \`legalese\` row to Scripts/bundled-notices.tsv saying where they are" ;;
+            STALE) err "Scripts/bundled-notices.tsv has a legalese row for \`$glob\`, but that glob of Woof's README now matches files under Engine/woof/; drop the row" ;;
+            DEAD) err "Scripts/bundled-notices.tsv's legalese row for \`$glob\` points at \`$rest\`, which matches no file under Engine/woof/" ;;
+            GONE) err "Scripts/bundled-notices.tsv has a legalese row for \`$glob\`, which Woof's README Legalese does not name" ;;
+        esac
+    done < "$WORK/legalese-verdict"
+    sed -n 's/^OK	//p' "$WORK/legalese-verdict" > "$WORK/legalese"
+elif [ -s "$WORK/aliases" ]; then
+    err "Scripts/bundled-notices.tsv has legalese rows, but Engine/woof/README.md has no \"# Legalese\" section for them to refer to"
+fi
 
 # --- What ships: woof.pk3 -------------------------------------------------
 
@@ -360,6 +456,11 @@ shopt -u nocasematch
 # Any other #if is read in full.
 if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copyright="$WORK/copyright-lines" -v marks="$WORK/marks" '
     function mark(fam) { print FILENAME "\t" fam > marks }
+    function flushgrant() {
+        gsub(/[[:space:]]+/, " ", granted)
+        print grantfile "\t" (granted ~ /provided that the above copyright notice and this permission notice appear in all copies/ ? "isc" : "0bsd") > marks
+        grant = 0; granted = ""
+    }
     function iosguard(l) {
         if (l ~ /^[ \t]*#[ \t]*ifdef[ \t]+WOOF_IOS([ \t\/]|$)/ || l ~ /^[ \t]*#[ \t]*if[ \t]+defined[ \t]*\([ \t]*WOOF_IOS[ \t]*\)[ \t]*(\/[\/*].*)?$/) return "ios"
         if (l ~ /^[ \t]*#[ \t]*ifndef[ \t]+WOOF_IOS([ \t\/]|$)/ || l ~ /^[ \t]*#[ \t]*if[ \t]+![ \t]*defined[ \t]*\([ \t]*WOOF_IOS[ \t]*\)[ \t]*(\/[\/*].*)?$/) return "notios"
@@ -370,6 +471,7 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
             if ((kind[i] == "ios" && inelse[i]) || (kind[i] == "notios" && !inelse[i])) return 1
         return 0
     }
+    FNR == 1 && grant > 0 { flushgrant() }
     FNR == 1 { depth = 0; guarded = (index(FILENAME, "Engine/woof/src/") == 1) }
     guarded && /^[ \t]*#[ \t]*(if|ifdef|ifndef)([ \t(!]|$)/ { depth++; kind[depth] = iosguard($0); inelse[depth] = 0; next }
     guarded && /^[ \t]*#[ \t]*elif/ {
@@ -389,7 +491,9 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     /SPDX-License-Identifier:/ {
         s = $0; sub(/.*SPDX-License-Identifier:[[:space:]]*/, "", s)
         if (s ~ /LGPL/) mark("lgpl"); else if (s ~ /GPL/) mark("gpl")
+        if (s ~ /0BSD/) { mark("0bsd"); gsub(/0BSD/, "", s) }
         if (s ~ /MIT/) mark("mit"); if (s ~ /BSD/) mark("bsd"); if (s ~ /Zlib/) mark("zlib")
+        if (s ~ /ISC/) mark("isc"); if (s ~ /BSL-1/) mark("boost"); if (s ~ /WTFPL/) mark("wtfpl")
         if (s ~ /Apache/) mark("apache"); if (s ~ /libpng/) mark("libpng"); if (s ~ /CC0/) mark("cc0")
         if (s ~ /CC-BY-SA/) mark("cc-by-sa"); else if (s ~ /CC-BY/) mark("cc-by")
     }
@@ -399,7 +503,28 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     /GNU General Public License/ { mark("gpl") }
     # The licence text, or its name: alu.cpp says only "provided
     # under the BSD 3-Clause license" above its holders.
-    /Permission is hereby granted, free of charge|MIT [Ll]icen[cs]e/ { mark("mit") }
+    # The Boost licence opens like the MIT one, but grants to "any person or
+    # organization"; it is its own family.
+    /Permission is hereby granted, free of charge, to any person or organization|Boost Software License/ { mark("boost") }
+    /Permission is hereby granted, free of charge/ && !/to any person or organization/ { mark("mit") }
+    /MIT [Ll]icen[cs]e/ { mark("mit") }
+    # ISC and 0BSD share their grant ("Permission to use, copy, modify,
+    # and/or distribute this software for any purpose with or without fee is
+    # hereby granted"); ISC then requires the notice in all copies and 0BSD
+    # requires nothing. The grant and the three lines after it are joined,
+    # comment leaders dropped, and read together, because the condition
+    # wraps differently from file to file.
+    grant > 0 {
+        l = $0; gsub(/^[[:space:]\/*#;!-]+/, "", l); granted = granted " " l
+        if (--grant == 0) flushgrant()
+    }
+    /Permission to use, copy, modify, and(\/or)? distribute this software for/ {
+        if (grant > 0) flushgrant()
+        granted = $0; grantfile = FILENAME; grant = 3
+    }
+    /ISC [Ll]icen[cs]e/ { mark("isc") }
+    /0BSD|Zero[- ]Clause BSD|BSD Zero Clause/ { mark("0bsd") }
+    /WTFPL|[Dd][Oo] [Ww][Hh][Aa][Tt] [Tt][Hh][Ee] [Ff][Uu][Cc][Kk] [Yy][Oo][Uu] [Ww][Aa][Nn][Tt]/ { mark("wtfpl") }
     /Redistribution and use (of the Software )?in source and binary forms|BSD[- ][23][- ]?[Cc]lause/ { mark("bsd") }
     /This notice may not be removed or altered from any source distribution|[Zz][Ll]ib [Ll]icen[cs]e/ { mark("zlib") }
     /Apache License/ { mark("apache") }
@@ -416,7 +541,7 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     # also released it under a licence that needs no notice (say CC0, with
     # a none:cc0 beside it).
     /(stackoverflow|stackexchange|superuser|serverfault|askubuntu)\.com\/(a|q|questions|answers)\// { mark("stackoverflow") }
-    END { if (held != "") print prev "\t" held > copyright }
+    END { if (held != "") print prev "\t" held > copyright; if (grant > 0) flushgrant() }
 ') 2> "$WORK/scan.err"; then
     err "could not scan the shipped files: $(head -1 "$WORK/scan.err")"
     finish
@@ -439,31 +564,15 @@ while IFS='	' read -r f line; do
     err "$f: copyright line matches no holder row: $line"
 done < "$WORK/unknown-holders"
 
-# 4a. Woof's own per-file licence list. In README.md's "# Legalese" section,
-#     each "Files:" stanza names globs relative to Engine/woof and a
-#     "License:" line; as in a Debian copyright file, the last stanza that
-#     matches a file wins. Every licence name must be mapped below, so a new
-#     one fails here rather than being read as nothing.
+# 4a. Woof's own per-file licence list, as read above (a `legalese` row's
+#     globs standing in for the README glob they correct). As in a Debian
+#     copyright file, the last stanza that matches a file wins. Every licence
+#     name must be mapped below, so a new one fails here rather than being
+#     read as nothing.
 if grep -q '^Engine/woof/' "$WORK/files"; then
-    if [ ! -f "$WOOF_README" ] || ! grep -q '^# Legalese' "$WOOF_README"; then
+    if [ "$LEGALESE" -eq 0 ]; then
         err "Engine/woof/README.md has no \"# Legalese\" section; cannot tell which Woof files are not GPL"
     else
-        awk '
-            /^# Legalese/ { on = 1; next }
-            on && /^# / { on = 0 }
-            !on { next }
-            /^Files:/ {
-                s = $0; sub(/^Files:[[:space:]]*/, "", s); gsub(/`|[[:space:]]+$/, "", s)
-                files = s; next
-            }
-            /^License:/ {
-                s = $0; sub(/^License:[[:space:]]*/, "", s); sub(/[[:space:]]+$/, "", s)
-                lic = ""
-                while (match(s, /\[[^]]*\]/)) { lic = lic (lic == "" ? "" : ";") substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH) }
-                if (lic == "") lic = s
-                print files "\t" lic
-            }
-        ' "$WOOF_README" > "$WORK/legalese"
         if [ ! -s "$WORK/legalese" ]; then
             err "Engine/woof/README.md's Legalese section has no Files:/License: stanzas"
         fi

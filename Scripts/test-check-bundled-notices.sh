@@ -393,15 +393,118 @@ echo "path${TAB}Vendor/src/foo/foo.c${TAB}file:FOO-MIT,none:stackoverflow${TAB}a
 out="$(check "$TMP/c20" 2>&1)" || fail "none:stackoverflow with a reason should pass: $out"
 pass "a Stack Overflow link fails until its row says what was taken"
 
+# 21. Issue #626's shape: Woof's README credits an asset under a glob that
+#     matches no file (`base/all-all/sm*.png`, for files in graphics/). The
+#     file it means is then read from the GPL default, so its own row can be
+#     deleted with nothing failing. The stanza itself fails, by glob and
+#     licence -- with no build tree and no woof.pk3 either, since it needs
+#     only the checkout. A `legalese` row saying where the files are fixes
+#     it, and from then on deleting the file's row fails, naming the file.
+make_tree "$TMP/c21"
+mkdir -p "$TMP/c21/Engine/woof/base/all-all/graphics"
+printf '\211PNG\r\n\032\n\0\0\0\rIHDR' > "$TMP/c21/Engine/woof/base/all-all/graphics/smx0.png"
+make_pk3 "$TMP/c21" all-all/plain.txt all-all/art1.png all-all/graphics/smx0.png
+printf '\nFiles: `base/all-all/sm*.png, src/x.c`  \nCopyright:  \n © 2026 Some Artist.  \nLicense: [CC-BY-3.0](https://creativecommons.org/licenses/by/3.0/)\n' >> "$TMP/c21/Engine/woof/README.md"
+echo "path${TAB}Engine/woof/src/x.c${TAB}file:APP-LICENSE-GPL3,section:Art" >> "$TMP/c21/Scripts/bundled-notices.tsv"
+echo "path${TAB}Engine/woof/base/all-all/graphics/sm*${TAB}section:Art" >> "$TMP/c21/Scripts/bundled-notices.tsv"
+if out="$(check "$TMP/c21" 2>&1)"; then fail "passed with a Legalese glob that matches no file"; fi
+echo "$out" | grep -q 'Legalese credits `base/all-all/sm\*\.png` (License: CC-BY-3.0), which matches no file under Engine/woof/' || fail "did not name the stanza: $out"
+if echo "$out" | grep -q 'src/x.c` (License'; then fail "a glob that does match was reported: $out"; fi
+cp -R "$TMP/c21" "$TMP/c21a"
+rm -rf "$TMP/c21a/Vendor/build" "$TMP/c21a/App/Resources/woof.pk3"
+if out="$(check "$TMP/c21a" 2>&1)"; then fail "an unmatched Legalese glob passed where nothing is built"; fi
+echo "$out" | grep -q 'credits `base/all-all/sm\*\.png`' || fail "unbuilt tree did not name the stanza: $out"
+echo "legalese${TAB}base/all-all/sm*.png${TAB}base/all-all/graphics/sm*.png${TAB}the icons are in graphics/" >> "$TMP/c21/Scripts/bundled-notices.tsv"
+out="$(check "$TMP/c21" 2>&1)" || fail "a legalese row should fix an unmatched glob: $out"
+drop_rows "$TMP/c21" "path${TAB}Engine/woof/base/all-all/graphics/sm*"
+if out="$(check "$TMP/c21" 2>&1)"; then fail "the row of a file the README credits through a legalese row could be deleted"; fi
+echo "$out" | grep -q 'Engine/woof/base/all-all/graphics/smx0.png carries cc-by (from its Woof README), but its row Engine/woof/ provides only gpl' || fail "did not name the file: $out"
+pass "a Legalese glob that matches no file fails by name; a legalese row makes its files' licence binding"
+
+# 21b. A legalese row is a claim about the README and the tree, and fails
+#      when either stops agreeing: its own glob matches nothing, the README
+#      glob it corrects matches a file again, the README no longer has that
+#      glob, or the row gives no reason.
+make_tree "$TMP/c21b"
+printf '\nFiles: `base/all-all/sm*.png`  \nLicense: [CC-BY-3.0](https://creativecommons.org/licenses/by/3.0/)\n' >> "$TMP/c21b/Engine/woof/README.md"
+echo "legalese${TAB}base/all-all/sm*.png${TAB}base/all-all/graphics/sm*.png${TAB}the icons are in graphics/" >> "$TMP/c21b/Scripts/bundled-notices.tsv"
+if out="$(check "$TMP/c21b" 2>&1)"; then fail "passed with a legalese row pointing at nothing"; fi
+echo "$out" | grep -q 'legalese row for `base/all-all/sm\*\.png` points at `base/all-all/graphics/sm\*\.png`, which matches no file' || fail "wrong message for a legalese row pointing at nothing: $out"
+make_tree "$TMP/c21c"
+{
+    echo "legalese${TAB}base/all-all/art*${TAB}base/all-all/plain*${TAB}no longer true"
+    echo "legalese${TAB}base/all-all/gone*${TAB}base/all-all/plain*${TAB}the README dropped it"
+    echo "legalese${TAB}base/all-all/noreason*${TAB}base/all-all/plain*"
+} >> "$TMP/c21c/Scripts/bundled-notices.tsv"
+if out="$(check "$TMP/c21c" 2>&1)"; then fail "passed with stale legalese rows"; fi
+echo "$out" | grep -q 'legalese row for `base/all-all/art\*`, but that glob of Woof.s README now matches files' || fail "wrong message for a README glob that matches again: $out"
+echo "$out" | grep -q 'legalese row for `base/all-all/gone\*`, which Woof.s README Legalese does not name' || fail "wrong message for a vanished glob: $out"
+echo "$out" | grep -q 'legalese rows need the README glob' || fail "a legalese row without a reason was accepted: $out"
+pass "a legalese row that the README or the tree no longer bears out fails"
+
+# 22. Issue #626: licence wordings the family reader did not know. A file
+#     with ISC wording inside a directory that is already listed, under a
+#     holder already known there, was caught by nothing. Its family must be
+#     provided by its row; the wrapping of the condition varies, so the
+#     grant and the lines after it are read together.
+make_tree "$TMP/c22"
+cat > "$TMP/c22/Vendor/src/foo/foo.c" <<'EOF'
+/* Copyright (c) 2020 Foo Authors
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ */
+EOF
+if out="$(check "$TMP/c22" 2>&1)"; then fail "passed with an ISC file under an MIT row"; fi
+echo "$out" | grep -q 'Vendor/src/foo/foo.c carries isc (from its licence text), but its row Vendor/src/foo/ provides only mit,lgpl' || fail "ISC wording was not read: $out"
+if echo "$out" | grep -q 'carries 0bsd'; then fail "ISC wording was read as 0BSD: $out"; fi
+printf '\n== Foo ISC ==\nx\n' >> "$TMP/c22/App/Resources/Licenses/BUNDLED-COMPONENTS.txt"
+echo "cover${TAB}section:Foo ISC${TAB}isc" >> "$TMP/c22/Scripts/bundled-notices.tsv"
+echo "path${TAB}Vendor/src/foo/foo.c${TAB}section:Foo ISC" >> "$TMP/c22/Scripts/bundled-notices.tsv"
+out="$(check "$TMP/c22" 2>&1)" || fail "a row providing isc should fix it: $out"
+pass "ISC wording is a licence family its row must provide"
+
+# 22b. The other three, each by its text and by its SPDX tag, in a header
+#      under a row that provides mit and bsd. 0BSD shares ISC's grant but has
+#      no condition, and its tag must not be read as BSD; Boost's text opens
+#      like MIT's and must not be read as MIT. Exactly one family each.
+expect_family() { # name family file-body
+    make_tree "$TMP/$1"
+    printf '%s\n' "$3" > "$TMP/$1/Vendor/src/foo/nested/bar.h"
+    if out="$(check "$TMP/$1" 2>&1)"; then fail "passed with $2 wording under a row that does not provide it"; fi
+    echo "$out" | grep -q "nested/bar.h carries $2 (from its licence text), but its row Vendor/src/foo/nested/ provides only mit,bsd" || fail "$2 wording was not read ($1): $out"
+    if [ "$(echo "$out" | grep -c 'nested/bar.h carries ')" -ne 1 ]; then fail "$2 wording was read as another family too ($1): $out"; fi
+}
+expect_family c22b1 0bsd '/* Copyright 2001 Bar Person
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES. */'
+expect_family c22b2 0bsd '// SPDX-License-Identifier: 0BSD'
+expect_family c22b3 boost '// Copyright 2001 Bar Person
+// Boost Software License - Version 1.0 - August 17th, 2003
+//
+// Permission is hereby granted, free of charge, to any person or organization
+// obtaining a copy of the software and accompanying documentation covered by'
+expect_family c22b4 boost '// SPDX-License-Identifier: BSL-1.0'
+expect_family c22b5 wtfpl '/* Copyright 2001 Bar Person
+ * DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE, Version 2 */'
+expect_family c22b6 wtfpl '// SPDX-License-Identifier: WTFPL'
+expect_family c22b7 isc '// SPDX-License-Identifier: ISC'
+pass "0BSD, Boost and WTFPL wording, and all four SPDX tags, are families of their own"
+
 # 17. LIVE: the real manifest against the real notices file, the real
 #     licence files and the real woof.pk3 assets, without a build tree.
 #     Copies only those, so a build tree on this machine does not leak in and
-#     the case behaves the same in CI. Skipped, by name, where no woof.pk3
-#     has been built (the helper job never builds the engine).
-mkdir -p "$TMP/live/Scripts" "$TMP/live/App/Resources" "$TMP/live/Engine/woof"
+#     the case behaves the same in CI. All of Engine/woof is copied, because
+#     every glob in its README's Legalese must match a file there (case 21):
+#     that part runs here even where no woof.pk3 has been built (the helper
+#     job never builds the engine), and the pk3 half is then skipped by name.
+mkdir -p "$TMP/live/Scripts" "$TMP/live/App/Resources" "$TMP/live/Engine"
 cp "$ROOT/Scripts/bundled-notices.tsv" "$ROOT/Scripts/build-engine.sh" "$TMP/live/Scripts/"
 cp -R "$ROOT/App/Resources/Licenses" "$TMP/live/App/Resources/"
-cp -R "$ROOT/Engine/woof/base" "$ROOT/Engine/woof/README.md" "$TMP/live/Engine/woof/"
+cp -R "$ROOT/Engine/woof" "$TMP/live/Engine/"
 if [ -f "$ROOT/App/Resources/woof.pk3" ]; then
     cp "$ROOT/App/Resources/woof.pk3" "$TMP/live/App/Resources/"
     out="$(check "$TMP/live" 2>&1)" || fail "the real manifest does not cover the real woof.pk3: $out"
@@ -409,7 +512,7 @@ if [ -f "$ROOT/App/Resources/woof.pk3" ]; then
     pass "the real manifest covers the real notices file, licence files and woof.pk3 assets"
 else
     out="$(check "$TMP/live" 2>&1)" || fail "the real manifest and notices file disagree: $out"
-    pass "the real manifest names exactly the real notices file's sections (no woof.pk3 here to check)"
+    pass "the real manifest names exactly the real notices file's sections and accounts for every Legalese glob (no woof.pk3 here to check)"
 fi
 
 echo "All check-bundled-notices tests passed."
