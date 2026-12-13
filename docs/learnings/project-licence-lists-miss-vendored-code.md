@@ -114,6 +114,10 @@ shipped library, and every entry of woof.pk3 mapped back to
   row says where its files are, and reads that row's globs in its place: the
   README's licence then binds the real files, and a re-vendor that brings
   another stale glob fails by name.
+  A credit whose files upstream deleted gets a row saying `none`. The first
+  version of the rule sorted its output and so reordered the stanzas, which
+  made "the last stanza that matches wins" depend on how the globs sort
+  (review of PR #664); the stanzas now stay in the README's order.
 - **A licence the reader has no wording for is read as nothing.** The family
   reader knew MIT, BSD, zlib, Apache, the GPLs, libpng, CC and public-domain
   wording. A file under ISC, 0BSD, Boost or WTFPL inside a listed directory,
@@ -121,9 +125,17 @@ shipped library, and every entry of woof.pk3 mapped back to
   file is under any of them). Two of the four overlap wording it already
   read: 0BSD's SPDX tag contains "BSD", and Boost's text opens with MIT's
   "Permission is hereby granted, free of charge". ISC and 0BSD share their
-  grant and differ only in the condition after it, which wraps differently
-  from file to file, so the grant is read together with the three lines
-  that follow. A wording still unknown is caught only by the holder check.
+  grant and differ only in what follows it. Licence text wraps differently
+  from file to file, so a grant is read joined with the lines after it, not
+  line by line.
+- **Telling two licences apart by elimination reads a third as the more
+  permissive one.** "Has the ISC grant, lacks the ISC condition, so 0BSD"
+  read the AT&T text in dtoa, which requires its notice, as 0BSD, and a
+  `none:0bsd` row then passed it (review of PR #664). Each family is now
+  named by its own wording, and a grant that opens like ISC and is neither
+  fails as unread. The check runs before a release; it should stop on a
+  licence it cannot name. A wording that opens some other way and matches no
+  rule is still caught only by the holder check.
 
 ## What it does not cover
 

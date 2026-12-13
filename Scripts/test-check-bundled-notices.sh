@@ -442,6 +442,47 @@ echo "$out" | grep -q 'legalese row for `base/all-all/gone\*`, which Woof.s READ
 echo "$out" | grep -q 'legalese rows need the README glob' || fail "a legalese row without a reason was accepted: $out"
 pass "a legalese row that the README or the tree no longer bears out fails"
 
+# 21c. The last stanza that matches a file is the one that applies, in the
+#      README's order -- not in the byte order of each stanza's first glob,
+#      which is what sorting the stanzas made it (review of PR #664). Here
+#      the later, CC BY stanza starts with `adata/`, which sorts before the
+#      GPL-3.0+ stanza it overrides: pic.png is CC BY and a GPL row alone
+#      must fail. The reverse order must read it as GPL and pass.
+make_tree "$TMP/c21d"
+mkdir -p "$TMP/c21d/Engine/woof/base/all-all/zdir" "$TMP/c21d/Engine/woof/adata"
+printf '\211PNG\r\n\032\n\0\0\0\rIHDR' > "$TMP/c21d/Engine/woof/base/all-all/zdir/pic.png"
+printf 'ico' > "$TMP/c21d/Engine/woof/adata/icon.png"
+make_pk3 "$TMP/c21d" all-all/plain.txt all-all/art1.png all-all/zdir/pic.png
+cp -R "$TMP/c21d" "$TMP/c21e"
+printf '\nFiles: `base/all-all/zdir/*`  \nLicense: [GPL-3.0+](https://www.gnu.org/licenses/gpl-3.0)\n\nFiles: `adata/icon.png, base/all-all/zdir/pic.png`  \nLicense: [CC-BY-3.0](https://creativecommons.org/licenses/by/3.0/)\n' >> "$TMP/c21d/Engine/woof/README.md"
+if out="$(check "$TMP/c21d" 2>&1)"; then fail "a later stanza was overridden by an earlier one that sorts after it"; fi
+echo "$out" | grep -q 'Engine/woof/base/all-all/zdir/pic.png carries cc-by (from its Woof README), but its row Engine/woof/ provides only gpl' || fail "README order was not kept: $out"
+printf '\nFiles: `adata/icon.png, base/all-all/zdir/pic.png`  \nLicense: [CC-BY-3.0](https://creativecommons.org/licenses/by/3.0/)\n\nFiles: `base/all-all/zdir/*`  \nLicense: [GPL-3.0+](https://www.gnu.org/licenses/gpl-3.0)\n' >> "$TMP/c21e/Engine/woof/README.md"
+out="$(check "$TMP/c21e" 2>&1)" || fail "an earlier stanza overrode a later one that sorts before it: $out"
+pass "Legalese stanzas apply in the README's order, whatever their globs sort as"
+
+# 21d. A credit whose file upstream deleted (not moved) has nowhere to point.
+#      Before `none`, no manifest passed: without a row the glob was
+#      unmatched, and any row was either dead or bound the licence to an
+#      unrelated file (review of PR #664). `none` drops the glob and leaves
+#      the stanza's other globs in force; it is stale, like any other row,
+#      once the glob matches a file again.
+make_tree "$TMP/c21f"
+printf '\nFiles: `data/gone.ico, base/all-all/plain.txt`  \nLicense: [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/)\n' >> "$TMP/c21f/Engine/woof/README.md"
+echo "path${TAB}Engine/woof/base/all-all/plain.txt${TAB}file:APP-LICENSE-GPL3,none:cc0${TAB}CC0 owes no notice" >> "$TMP/c21f/Scripts/bundled-notices.tsv"
+if out="$(check "$TMP/c21f" 2>&1)"; then fail "passed with a credit for a deleted file and no row"; fi
+echo "$out" | grep -q 'credits `data/gone.ico` (License: CC0-1.0), which matches no file.*or `none` if upstream deleted them' || fail "the message does not offer none: $out"
+echo "legalese${TAB}data/gone.ico${TAB}none${TAB}upstream deleted the icon and left the credit" >> "$TMP/c21f/Scripts/bundled-notices.tsv"
+out="$(check "$TMP/c21f" 2>&1)" || fail "a none row should settle a deleted file's credit: $out"
+drop_rows "$TMP/c21f" "path${TAB}Engine/woof/base/all-all/plain.txt"
+if out="$(check "$TMP/c21f" 2>&1)"; then fail "a none row dropped its stanza's other globs too"; fi
+echo "$out" | grep -q 'plain.txt carries cc0 (from its Woof README)' || fail "the stanza's remaining glob was lost: $out"
+mkdir -p "$TMP/c21f/Engine/woof/data"
+printf 'ico' > "$TMP/c21f/Engine/woof/data/gone.ico"
+if out="$(check "$TMP/c21f" 2>&1)"; then fail "a none row for a glob that matches a file passed"; fi
+echo "$out" | grep -q 'legalese row for `data/gone.ico`, but that glob of Woof.s README now matches files' || fail "a none row was not stale once its glob matched: $out"
+pass "a credit for a file upstream deleted is settled by a none row, which goes stale like any other"
+
 # 22. Issue #626: licence wordings the family reader did not know. A file
 #     with ISC wording inside a directory that is already listed, under a
 #     holder already known there, was caught by nothing. Its family must be
@@ -465,16 +506,20 @@ echo "path${TAB}Vendor/src/foo/foo.c${TAB}section:Foo ISC" >> "$TMP/c22/Scripts/
 out="$(check "$TMP/c22" 2>&1)" || fail "a row providing isc should fix it: $out"
 pass "ISC wording is a licence family its row must provide"
 
-# 22b. The other three, each by its text and by its SPDX tag, in a header
-#      under a row that provides mit and bsd. 0BSD shares ISC's grant but has
-#      no condition, and its tag must not be read as BSD; Boost's text opens
-#      like MIT's and must not be read as MIT. Exactly one family each.
+# 22b. The other three, each by its text and by its SPDX tag, and the line
+#      breaks the review of PR #664 found unread or misread. Each is read as
+#      exactly one family: the header gets a row of its own that provides
+#      only gpl, so a second mark -- 0BSD's tag read as BSD too, Boost's text
+#      read as MIT too -- is an error of its own and fails the count. (Under
+#      the directory's mit,bsd row those extra marks were invisible, and two
+#      mutants survived.)
 expect_family() { # name family file-body
     make_tree "$TMP/$1"
     printf '%s\n' "$3" > "$TMP/$1/Vendor/src/foo/nested/bar.h"
-    if out="$(check "$TMP/$1" 2>&1)"; then fail "passed with $2 wording under a row that does not provide it"; fi
-    echo "$out" | grep -q "nested/bar.h carries $2 (from its licence text), but its row Vendor/src/foo/nested/ provides only mit,bsd" || fail "$2 wording was not read ($1): $out"
-    if [ "$(echo "$out" | grep -c 'nested/bar.h carries ')" -ne 1 ]; then fail "$2 wording was read as another family too ($1): $out"; fi
+    echo "path${TAB}Vendor/src/foo/nested/bar.h${TAB}file:APP-LICENSE-GPL3" >> "$TMP/$1/Scripts/bundled-notices.tsv"
+    if out="$(check "$TMP/$1" 2>&1)"; then fail "passed with $2 wording under a row that does not provide it ($1)"; fi
+    echo "$out" | grep -q "nested/bar.h carries $2 (from its licence text), but its row Vendor/src/foo/nested/bar.h provides only gpl" || fail "$2 wording was not read ($1): $out"
+    if [ "$(echo "$out" | grep -c '^error: ')" -ne 1 ]; then fail "$2 wording was read as something else too ($1): $out"; fi
 }
 expect_family c22b1 0bsd '/* Copyright 2001 Bar Person
  * Permission to use, copy, modify, and/or distribute this software for any
@@ -492,7 +537,59 @@ expect_family c22b5 wtfpl '/* Copyright 2001 Bar Person
  * DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE, Version 2 */'
 expect_family c22b6 wtfpl '// SPDX-License-Identifier: WTFPL'
 expect_family c22b7 isc '// SPDX-License-Identifier: ISC'
-pass "0BSD, Boost and WTFPL wording, and all four SPDX tags, are families of their own"
+# Boost with no licence name, broken between "person or" and "organization":
+# was read as MIT.
+expect_family c22b8 boost '// Copyright 2001 Bar Person
+// Permission is hereby granted, free of charge, to any person or
+// organization obtaining a copy of the software and accompanying
+// documentation covered by this license (the "Software") to use'
+# MIT itself, broken at the same place, is still MIT.
+expect_family c22b9 mit '# Copyright 2001 Bar Person
+# Permission is hereby granted, free of charge, to any person
+# obtaining a copy of this software and associated documentation files'
+# ISC broken before "software for": was not read at all.
+expect_family c22b10 isc '/* Copyright 2001 Bar Person
+ * Permission to use, copy, modify, and/or distribute this
+ * software for any purpose with or without fee is hereby granted,
+ * provided that the above copyright notice and this permission
+ * notice appear in all copies. */'
+# ISC wrapped so narrowly that its condition ends six lines down: was read
+# as 0BSD.
+expect_family c22b11 isc ';; Copyright 2001 Bar Person
+;; Permission to use, copy, modify, and
+;; distribute this software for any
+;; purpose with or without fee is hereby
+;; granted, provided that the above
+;; copyright notice and this permission
+;; notice appear in all
+;; copies.'
+pass "0BSD, Boost and WTFPL wording, all four SPDX tags, and odd line breaks are each read as exactly one family"
+
+# 22c. A grant that opens like ISC and is neither ISC nor 0BSD is not
+#      guessed at. The AT&T text in David Gay's dtoa requires its notice in
+#      all copies; read as 0BSD, as it was, a row saying none:0bsd let it
+#      ship with no notice (review of PR #664). It fails, quoting the text,
+#      whatever the row provides -- this check runs before a release, and an
+#      unread licence must stop it.
+make_tree "$TMP/c22c"
+cat > "$TMP/c22c/Vendor/src/foo/foo.c" <<'EOF'
+/* Copyright (c) 2020 Foo Authors
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose without fee is hereby granted, provided that this entire notice
+ * is included in all copies of any software which is or includes a copy
+ * or modification of this software.
+ */
+EOF
+echo "path${TAB}Vendor/src/foo/foo.c${TAB}file:FOO-MIT,none:0bsd,none:isc,none:notice${TAB}claims it owes nothing" >> "$TMP/c22c/Scripts/bundled-notices.tsv"
+if out="$(check "$TMP/c22c" 2>&1)"; then fail "a grant that is neither ISC nor 0BSD passed under none:0bsd"; fi
+echo "$out" | grep -q 'Vendor/src/foo/foo.c: a permission grant that is neither ISC nor 0BSD, which this check cannot name: "Permission to use, copy, modify, and distribute this software for any purpose without fee is hereby granted, provided that this entire notice' || fail "the unread grant was not reported: $out"
+# A grant that opens differently is not this rule's: the wording foo's
+# sibling licences use ("...this software and its documentation for any
+# purpose") is left alone.
+make_tree "$TMP/c22d"
+printf '/* Copyright (c) 2020 Foo Authors\n * Permission to use, copy, modify, and distribute this software and its\n * documentation for any purpose and without fee is hereby granted. */\n' > "$TMP/c22d/Vendor/src/foo/foo.c"
+out="$(check "$TMP/c22d" 2>&1)" || fail "a grant of another shape was reported as unread: $out"
+pass "a grant that opens like ISC but is neither ISC nor 0BSD fails as unread, whatever its row says"
 
 # 17. LIVE: the real manifest against the real notices file, the real
 #     licence files and the real woof.pk3 assets, without a build tree.

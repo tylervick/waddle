@@ -25,7 +25,7 @@
 #   path      which covers apply under a path (longest match wins);
 #   holder    the copyright holders known to appear under a path;
 #   legalese  where the files are that a glob in Woof's README "Legalese"
-#             means but does not match.
+#             means but does not match, or `none` if they are gone.
 #
 # What ships, and so what is checked:
 #   - woof.pk3's entries. App/Resources/woof.pk3 is listed with `unzip -Z1`
@@ -194,9 +194,13 @@ done < <(sort -u "$WORK/files-used")
 # whose files are in graphics/ and sounds/). Every glob must therefore match
 # a file in the checkout -- not only a shipped one: data/woof.ico is credited
 # and never ships -- or have a `legalese` row saying where its files are;
-# those globs are read in its place. A row whose README glob is gone, or
-# matches again, or whose own globs match nothing, is stale and fails too.
-# This needs only the checkout, so it runs with or without anything built.
+# those globs are read in its place. A row may say `none` instead, for a
+# credit whose files upstream deleted and left in the README: the glob is
+# then dropped. A row whose README glob is gone, or matches again, or whose
+# own globs match nothing, is stale and fails too. The stanzas stay in the
+# README's order, because the last one that matches a file is the one that
+# applies. This needs only the checkout, so it runs with or without
+# anything built.
 LEGALESE=0
 if [ -f "$WOOF_README" ] && grep -q '^# Legalese' "$WOOF_README"; then
     LEGALESE=1
@@ -239,26 +243,29 @@ if [ -f "$WOOF_README" ] && grep -q '^# Legalese' "$WOOF_README"; then
                 g = gl[i]; inreadme[g] = 1
                 if (g in alias) {
                     if (hits(g)) print "STALE\t" g
+                    else if (alias[g] == "none") g = ""
                     else {
                         na = split(alias[g], al, /,[[:space:]]*/)
                         for (j = 1; j <= na; j++) if (!hits(al[j])) print "DEAD\t" g "\t" al[j]
                         g = alias[g]
                     }
                 } else if (!hits(g)) print "UNMATCHED\t" g "\t" $2
-                out = out (i > 1 ? ", " : "") g
+                if (g != "") out = out (out == "" ? "" : ", ") g
             }
-            print "OK\t" out "\t" $2
+            if (out != "") print "OK\t" out "\t" $2
         }
         END { for (g in alias) if (!(g in inreadme)) print "GONE\t" g }
-    ' "$WORK/aliases" "$WORK/woof-files" "$WORK/legalese-readme" | sort > "$WORK/legalese-verdict"
+    ' "$WORK/aliases" "$WORK/woof-files" "$WORK/legalese-readme" > "$WORK/legalese-verdict"
     while IFS='	' read -r kind glob rest; do
         case "$kind" in
-            UNMATCHED) err "Engine/woof/README.md's Legalese credits \`$glob\` (License: $rest), which matches no file under Engine/woof/, so the files it means are read as whatever an earlier stanza says; add a \`legalese\` row to Scripts/bundled-notices.tsv saying where they are" ;;
+            UNMATCHED) err "Engine/woof/README.md's Legalese credits \`$glob\` (License: $rest), which matches no file under Engine/woof/, so the files it means are read as whatever an earlier stanza says; add a \`legalese\` row to Scripts/bundled-notices.tsv saying where they are, or \`none\` if upstream deleted them" ;;
             STALE) err "Scripts/bundled-notices.tsv has a legalese row for \`$glob\`, but that glob of Woof's README now matches files under Engine/woof/; drop the row" ;;
-            DEAD) err "Scripts/bundled-notices.tsv's legalese row for \`$glob\` points at \`$rest\`, which matches no file under Engine/woof/" ;;
+            DEAD) err "Scripts/bundled-notices.tsv's legalese row for \`$glob\` points at \`$rest\`, which matches no file under Engine/woof/ (if the files are gone, the row says \`none\`)" ;;
             GONE) err "Scripts/bundled-notices.tsv has a legalese row for \`$glob\`, which Woof's README Legalese does not name" ;;
         esac
-    done < "$WORK/legalese-verdict"
+    done < <(grep -v '^OK	' "$WORK/legalese-verdict" | sort)
+    # Not sorted: step 4a takes the last stanza that matches a file, so the
+    # README's order is the meaning.
     sed -n 's/^OK	//p' "$WORK/legalese-verdict" > "$WORK/legalese"
 elif [ -s "$WORK/aliases" ]; then
     err "Scripts/bundled-notices.tsv has legalese rows, but Engine/woof/README.md has no \"# Legalese\" section for them to refer to"
@@ -454,12 +461,36 @@ shopt -u nocasematch
 # CC BY-SA 3.0 M_strcasestr in m_misc.c -- stays out of the verdict while
 # it stays in the file for re-vendoring; drop the guard and it counts again.
 # Any other #if is read in full.
-if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copyright="$WORK/copyright-lines" -v marks="$WORK/marks" '
+if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copyright="$WORK/copyright-lines" -v marks="$WORK/marks" -v unread="$WORK/unread" '
     function mark(fam) { print FILENAME "\t" fam > marks }
-    function flushgrant() {
-        gsub(/[[:space:]]+/, " ", granted)
-        print grantfile "\t" (granted ~ /provided that the above copyright notice and this permission notice appear in all copies/ ? "isc" : "0bsd") > marks
-        grant = 0; granted = ""
+    function unleader(l) { gsub(/^[[:space:]\/*#;!-]+/, "", l); return l }
+    # A "Permission to use, copy, modify, and/or distribute this software for
+    # any purpose" grant, joined with the lines after it. Only two texts are
+    # named: ISC, by its whole condition, and 0BSD, by the grant ending in a
+    # full stop with no condition at all. Anything else that opens this way
+    # (the AT&T text in the dtoa code by David Gay, "...without fee is hereby granted,
+    # provided that this entire notice is included in all copies") is
+    # reported as unread and fails: guessing would file a licence that
+    # requires its notice under one that requires nothing. Grants that open
+    # differently ("...this software and its documentation for", the fdlibm
+    # "...this software is freely granted") are left to the other rules.
+    function flushuse() {
+        gsub(/[[:space:]]+/, " ", use)
+        if (use ~ /Permission to use, copy, modify, and(\/or)? distribute this software for any purpose/) {
+            if (use ~ /for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies/) print usefile "\tisc" > marks
+            else if (use ~ /for any purpose with or without fee is hereby granted\./) print usefile "\t0bsd" > marks
+            else print usefile "\t" substr(use, index(use, "Permission to use"), 170) > unread
+        }
+        usen = 0; use = ""
+    }
+    # "Permission is hereby granted, free of charge," continues "to any
+    # person obtaining" in MIT and "to any person or organization obtaining"
+    # in Boost, and the break can fall between "person or" and
+    # "organization".
+    function flushfree() {
+        gsub(/[[:space:]]+/, " ", free)
+        print freefile "\t" (free ~ /to any person or organization obtaining/ ? "boost" : "mit") > marks
+        freen = 0; free = ""
     }
     function iosguard(l) {
         if (l ~ /^[ \t]*#[ \t]*ifdef[ \t]+WOOF_IOS([ \t\/]|$)/ || l ~ /^[ \t]*#[ \t]*if[ \t]+defined[ \t]*\([ \t]*WOOF_IOS[ \t]*\)[ \t]*(\/[\/*].*)?$/) return "ios"
@@ -471,7 +502,8 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
             if ((kind[i] == "ios" && inelse[i]) || (kind[i] == "notios" && !inelse[i])) return 1
         return 0
     }
-    FNR == 1 && grant > 0 { flushgrant() }
+    FNR == 1 && usen > 0 { flushuse() }
+    FNR == 1 && freen > 0 { flushfree() }
     FNR == 1 { depth = 0; guarded = (index(FILENAME, "Engine/woof/src/") == 1) }
     guarded && /^[ \t]*#[ \t]*(if|ifdef|ifndef)([ \t(!]|$)/ { depth++; kind[depth] = iosguard($0); inelse[depth] = 0; next }
     guarded && /^[ \t]*#[ \t]*elif/ {
@@ -503,24 +535,23 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     /GNU General Public License/ { mark("gpl") }
     # The licence text, or its name: alu.cpp says only "provided
     # under the BSD 3-Clause license" above its holders.
-    # The Boost licence opens like the MIT one, but grants to "any person or
-    # organization"; it is its own family.
-    /Permission is hereby granted, free of charge, to any person or organization|Boost Software License/ { mark("boost") }
-    /Permission is hereby granted, free of charge/ && !/to any person or organization/ { mark("mit") }
-    /MIT [Ll]icen[cs]e/ { mark("mit") }
-    # ISC and 0BSD share their grant ("Permission to use, copy, modify,
-    # and/or distribute this software for any purpose with or without fee is
-    # hereby granted"); ISC then requires the notice in all copies and 0BSD
-    # requires nothing. The grant and the three lines after it are joined,
-    # comment leaders dropped, and read together, because the condition
-    # wraps differently from file to file.
-    grant > 0 {
-        l = $0; gsub(/^[[:space:]\/*#;!-]+/, "", l); granted = granted " " l
-        if (--grant == 0) flushgrant()
+    # The Boost licence opens like the MIT one and is its own family; the
+    # two are told apart by what follows, read with the next two lines.
+    freen > 0 { free = free " " unleader($0); if (--freen == 0) flushfree() }
+    /Permission is hereby granted, free of charge/ {
+        if (freen > 0) flushfree()
+        free = $0; freefile = FILENAME; freen = 2
     }
-    /Permission to use, copy, modify, and(\/or)? distribute this software for/ {
-        if (grant > 0) flushgrant()
-        granted = $0; grantfile = FILENAME; grant = 3
+    /MIT [Ll]icen[cs]e/ { mark("mit") }
+    /Boost Software License/ { mark("boost") }
+    # ISC and 0BSD share their grant and differ in what follows it. The text
+    # wraps differently from file to file -- before "software for", or with
+    # the condition five lines down -- so it is picked up at "Permission to
+    # use," and read with the eight lines after it, comment leaders dropped.
+    usen > 0 { use = use " " unleader($0); if (--usen == 0) flushuse() }
+    /Permission to use,/ {
+        if (usen > 0) flushuse()
+        use = $0; usefile = FILENAME; usen = 8
     }
     /ISC [Ll]icen[cs]e/ { mark("isc") }
     /0BSD|Zero[- ]Clause BSD|BSD Zero Clause/ { mark("0bsd") }
@@ -541,12 +572,17 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     # also released it under a licence that needs no notice (say CC0, with
     # a none:cc0 beside it).
     /(stackoverflow|stackexchange|superuser|serverfault|askubuntu)\.com\/(a|q|questions|answers)\// { mark("stackoverflow") }
-    END { if (held != "") print prev "\t" held > copyright; if (grant > 0) flushgrant() }
+    END { if (held != "") print prev "\t" held > copyright; if (usen > 0) flushuse(); if (freen > 0) flushfree() }
 ') 2> "$WORK/scan.err"; then
     err "could not scan the shipped files: $(head -1 "$WORK/scan.err")"
     finish
 fi
-touch "$WORK/copyright-lines" "$WORK/marks"
+touch "$WORK/copyright-lines" "$WORK/marks" "$WORK/unread"
+
+# A grant the reader could not name is a failure, never a guess.
+while IFS='	' read -r f text; do
+    err "$f: a permission grant that is neither ISC nor 0BSD, which this check cannot name: \"$text\"; read the licence and teach Scripts/check-bundled-notices.sh its family"
+done < <(sort -u "$WORK/unread")
 
 # 3. Every copyright line names a holder known for its path.
 LC_ALL=C awk -F'\t' '
