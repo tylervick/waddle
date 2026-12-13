@@ -61,7 +61,9 @@
 # trees) is a named `skip -` too. --require-build turns every such gap, and a
 # missing woof.pk3, into a failure: ci.yml passes it when a pull request
 # changes the manifest, the notices or this script, on a leg it builds cold,
-# and the weekly cold build always does.
+# and the weekly cold build always does. So does Scripts/archive.sh, before
+# every archive: the binary that is uploaded is checked from the trees it was
+# built from (issue #633).
 #
 # Usage: Scripts/check-bundled-notices.sh [--require-build]
 # BUNDLED_NOTICES_TREE points the check at another checkout (the test suite).
