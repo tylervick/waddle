@@ -966,4 +966,93 @@ l_tool="$(echo "$out" | grep -nF -- "- Update dependency cmake to v4.5.1" | cut 
 [ -n "$l_tool" ] && [ "$l_tool" -gt "$oth_h" ] || fail "the tooling bump left 'Behind the scenes:'; got: $out"
 pass "keeps the shipped-dependency exception to its scope, with a hint per library"
 
+# 49. THE SECTION-PARAGRAPH CASE (issue #632): build 355 shipped "No tests
+#     pinned the old behaviour, so none were changed." as its only app
+#     bullet. The body (#621's shape) opens with a closing line, puts its
+#     summary in a LIST under "## What changed", and its first prose
+#     paragraph is a test note after that list. A paragraph that follows
+#     other content under a heading is a section's text, not the summary:
+#     the bullet must be the commit subject.
+r="$(make_repo prsection 'merge_pr 621 "fix(privacy): declare System boot time in the manifest"')"
+stub_curl "$r"
+(cd "$r" && git remote add origin https://github.com/tylervick/waddle.git)
+printf '%s' '{"body":"Closes #564\n\n## What changed\n\n- The privacy manifest declares the System boot time category.\n- A new guard checks the manifest against the built binary.\n\nNo tests pinned the old behaviour, so none were changed.\n\n## Verification\n\nThe guard fails against the old manifest and passes with the new one.\n"}' > "$r/pr.621.json"
+out="$(print_stubbed "$r")" || fail "prsection case exited non-zero: $out"
+echo "$out" | grep -qF "No tests pinned" && fail "a test note under a section became the tester's bullet; got: $out"
+echo "$out" | grep -qF "The guard fails against" && fail "a verification note became the tester's bullet; got: $out"
+echo "$out" | grep -qF -- "- Declare System boot time in the manifest" || fail "a body with no summary paragraph did not fall back to the subject; got: $out"
+pass "keeps the subject when the first prose paragraph follows a list under a heading"
+
+# 49b. A summary paragraph BEFORE the first heading is the bullet, and the
+#      prose under a later heading -- here a review round's opener, #619's
+#      own sentence -- is never read.
+r="$(make_repo prsection2 'merge_pr 622 "fix(licenses): terse reviewer-facing subject"')"
+stub_curl "$r"
+(cd "$r" && git remote add origin https://github.com/tylervick/waddle.git)
+printf '%s' '{"body":"The About screen now lists the notices for every bundled third-party component.\n\n## Review round 1\n\nI confirmed every finding in the source before changing anything.\n"}' > "$r/pr.622.json"
+out="$(print_stubbed "$r")" || fail "prsection2 case exited non-zero: $out"
+echo "$out" | grep -qF -- "- The About screen now lists the notices for every bundled third-party component." \
+    || fail "did not use the summary paragraph above the headings; got: $out"
+echo "$out" | grep -qF "I confirmed every finding" && fail "a review-round sentence became the tester's bullet; got: $out"
+pass "uses the summary above the headings and ignores a review round's prose"
+
+# 49c. #311's rule still holds with the summary above the headings: the
+#      closing line is skipped and the paragraph after it is the bullet.
+r="$(make_repo prsection3 'merge_pr 623 "feat(touch): terse reviewer-facing subject"')"
+stub_curl "$r"
+(cd "$r" && git remote add origin https://github.com/tylervick/waddle.git)
+printf '%s' '{"body":"Closes #311\n\nEvery on-screen button can now be resized in the layout editor.\n\n## What changed\n\n- A size slider.\n\n## Tests\n\nNo tests pinned the old behaviour, so none were changed.\n"}' > "$r/pr.623.json"
+out="$(print_stubbed "$r")" || fail "prsection3 case exited non-zero: $out"
+echo "$out" | grep -qF -- "- Every on-screen button can now be resized in the layout editor." \
+    || fail "a summary between the closing line and the headings was not used; got: $out"
+echo "$out" | grep -qF "No tests pinned" && fail "a test note became the tester's bullet; got: $out"
+pass "uses a summary that sits between the closing line and the first heading"
+
+# 49d. #619's real shape: no summary paragraph at all, lists under the first
+#      heading and a sub-heading, then a review round whose opener is the
+#      first prose in the body AND the first thing under its own heading.
+#      Being first under a LATER heading earns nothing: only the body's
+#      first heading can introduce the summary (cases 28 and 40).
+r="$(make_repo prsection4 'merge_pr 619 "fix(licenses): ship the notices for vendored third-party code"')"
+stub_curl "$r"
+(cd "$r" && git remote add origin https://github.com/tylervick/waddle.git)
+printf '%s' '{"body":"Closes #614\n\n## What changes\n\n- A new notices file ships in the bundle.\n\n### Workflow edits\n- The new suite runs in CI.\n\n## Review round 1 (report `review-619-1.md`)\n\nI confirmed every finding in the source before changing anything.\n"}' > "$r/pr.619.json"
+out="$(print_stubbed "$r")" || fail "prsection4 case exited non-zero: $out"
+echo "$out" | grep -qF "I confirmed every finding" && fail "prose under a later heading became the tester's bullet; got: $out"
+echo "$out" | grep -qF -- "- Ship the notices for vendored third-party code" || fail "a body with no summary paragraph did not fall back to the subject; got: $out"
+pass "keeps the subject when the only prose opens a later section"
+
+# 49e. What comes between the first heading and the paragraph need not be a
+#      list: a table, a quote, a code block or a sub-heading all make the
+#      paragraph after them section text. One body each, same expectation.
+n=630
+for between in '| Before | After |\n|---|---|\n| 1 | 2 |' '> quoted from the issue' '```\nxcodebuild test\n```' '### Detail'; do
+    n=$((n + 1))
+    r="$(make_repo "prsection$n" "merge_pr $n \"fix(ui): the subject that names the change\"")"
+    stub_curl "$r"
+    (cd "$r" && git remote add origin https://github.com/tylervick/waddle.git)
+    printf '%s' '{"body":"## What changed\n\n'"$between"'\n\nNo tests pinned the old behaviour, so none were changed.\n"}' > "$r/pr.$n.json"
+    python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$r/pr.$n.json" || fail "fixture pr.$n.json is not valid JSON"
+    out="$(print_stubbed "$r")" || fail "prsection$n case exited non-zero: $out"
+    echo "$out" | grep -qF "No tests pinned" && fail "a paragraph after other content under a heading became the bullet (pr.$n.json); got: $out"
+    echo "$out" | grep -qF -- "- The subject that names the change" || fail "did not fall back to the subject (pr.$n.json); got: $out"
+done
+pass "keeps the subject when a table, quote, code block or sub-heading precedes the prose"
+
+# 49f. A code fence straight after the summary, with no blank line between
+#      them, ends the summary's paragraph and does not disqualify it (review
+#      of #658: the fence marked the section as begun while the paragraph was
+#      still open, so the summary was dropped for the subject). The whole
+#      line is pinned: the paragraph stops at the fence, and neither the code
+#      nor the prose after it is joined on.
+r="$(make_repo prfence 'merge_pr 640 "feat(import): terse reviewer-facing subject"')"
+stub_curl "$r"
+(cd "$r" && git remote add origin https://github.com/tylervick/waddle.git)
+printf '%s' '{"body":"## What\n\nThe importer now accepts zip archives like this one:\n```\nunzip maps.zip\n```\nReviewer detail follows.\n"}' > "$r/pr.640.json"
+out="$(print_stubbed "$r")" || fail "prfence case exited non-zero: $out"
+echo "$out" | grep -qxF -- "- The importer now accepts zip archives like this one:" \
+    || fail "a summary followed directly by a code fence was not the bullet; got: $out"
+echo "$out" | grep -qF "Terse reviewer-facing subject" && fail "fell back to the subject for a summary followed by a code fence; got: $out"
+pass "keeps a summary that a code fence follows with no blank line"
+
 echo "All whats-to-test tests passed."
