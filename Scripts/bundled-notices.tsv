@@ -8,7 +8,8 @@
 #
 #   cover   <cover>           <families>
 #     The licence families a cover provides, comma-separated, from: gpl lgpl
-#     mit bsd zlib apache libpng notice pd cc0 cc-by cc-by-sa stackoverflow
+#     mit bsd 0bsd isc boost wtfpl zlib apache libpng notice pd cc0 cc-by
+#     cc-by-sa stackoverflow
 #     (a link to a Stack Overflow or Stack Exchange post: its row says
 #     whether code was taken from it; none:stackoverflow is for a link that
 #     is only a reference, or for code its author also released under a
@@ -40,6 +41,21 @@
 #     the holder's files: a holder row for a whole project also passes a
 #     future file by the same holder elsewhere in it, under another licence,
 #     which then only the family check can catch.
+#
+#   legalese  <README glob>   <real globs>  <note>
+#     Woof's README "Legalese" credits files by glob, relative to
+#     Engine/woof/, and some of its globs match no file: the files moved or
+#     were renamed and the README was not updated. The check refuses such a
+#     glob, because the files it means would be read as whatever an earlier
+#     stanza says (usually the GPL default) with nothing failing. A legalese
+#     row names the glob exactly as the README writes it and the
+#     comma-separated glob(s) the files are really under, which are read in
+#     its place; <note> says how that was established. If upstream deleted
+#     the files and left the credit, <real globs> is the word "none" and the
+#     glob is dropped; never point a row at some other file to get past the
+#     check, which would bind this licence to that file. The row is stale,
+#     and fails, once the README glob matches a file again or leaves the
+#     README, or if its own globs match nothing.
 #
 # A new failure here usually means a pin moved and brought code with it.
 # Read the new file's licence, add its notice to BUNDLED-COMPONENTS.txt
@@ -122,12 +138,17 @@ path	Engine/woof/src/v_srgb.h	section:sRGB transform
 path	Engine/woof/src/icon.c	section:Woof! CC BY 3.0 artwork and sounds	the window icon, by Julia Nechaevskaya (Woof's README)
 path	Engine/woof/textscreen/fonts/normal.h	section:Hauge 8x18 font,file:APP-LICENSE-GPL3	Woof's README files textscreen/* under GPL and only the PNG under CC BY-SA; generated from hauge-8x18-v1-6.png (CC BY-SA 4.0, Woof's README); it carries no licence text of its own, so only this row records it
 path	Engine/woof/base/all-all/dmxopl.op2	section:DMXOPL
-path	Engine/woof/base/all-all/sounds/dsdg*	section:Woof! CC BY 3.0 artwork and sounds,file:APP-LICENSE-GPL3	the helper dog's sounds. Woof's README credits these as CC BY 3.0 under globs (base/all-all/dsdg*) that miss their real path, so the README's GPL default is what matches them; both covers are named
+path	Engine/woof/base/all-all/sounds/dsdg*	section:Woof! CC BY 3.0 artwork and sounds	the helper dog's sounds (CC BY 3.0 and CC0; Woof's README, through the legalese row below)
 path	Engine/woof/base/all-all/sprites/dogs*	section:Woof! CC BY 3.0 artwork and sounds	the helper dog's sprites (CC BY 3.0 and CC0)
 path	Engine/woof/base/all-all/sprites/bon*	section:Woof! CC BY 3.0 artwork and sounds	Amaruq Wulfe's bonus sprites
 path	Engine/woof/base/all-all/sprites/pls*	file:FREEDOOM-BSD	Freedoom's plasma sprites, BSD (Woof's README)
-path	Engine/woof/base/all-all/graphics/sm*	section:Woof! CC BY 3.0 artwork and sounds,file:APP-LICENSE-GPL3	Julia Nechaevskaya's weapon and inventory icons. Woof's README credits these as CC BY 3.0 under globs (base/all-all/sm*.png) that miss their real path, so the README's GPL default is what matches them; both covers are named
+path	Engine/woof/base/all-all/graphics/sm*	section:Woof! CC BY 3.0 artwork and sounds	Julia Nechaevskaya's weapon and inventory icons (Woof's README, through the legalese row below)
 path	Engine/woof/base/id1.wad/sm*	section:Woof! CC BY 3.0 artwork and sounds	DragonKnightKX's weapon icons
+path	Engine/woof/base/all-all/sbardef.json	file:APP-LICENSE-GPL3,none:cc0	Ethan Watson's status bar definition, CC0 1.0 (Woof's README, through the legalese row below): a public-domain dedication, which owes no notice
+# Globs in Woof's README Legalese that match no file, and where the files are.
+legalese	base/all-all/dsdg*	base/all-all/sounds/dsdg*	the helper dog's sounds are in sounds/ (dsdgact.wav, dsdgatk.wav, dsdgdth.wav, dsdgpain.wav, dsdgsit.wav); nothing else under Engine/woof is named dsdg*
+legalese	base/all-all/sm*.png	base/all-all/graphics/sm*.png	the weapon and inventory icons are in graphics/, as base/id1.wad/sm*.png (the next stanza, which does match) are beside their wad
+legalese	base/all-all/sbardef.lmp	base/all-all/sbardef.json	upstream renamed the lump in eb817631 (2026-01-10), which git records as a 100% rename of base/all-all/sbardef.lmp to sbardef.json; the README still names the old file
 
 holder	Engine/woof/	Id Software
 holder	Engine/woof/	id Software

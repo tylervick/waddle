@@ -65,7 +65,11 @@ file for links to Stack Overflow found one more answer that is code, not a
 reference: SDL's `float_to_half`, which SDL calls public domain but which is
 njuffa's CC BY-SA 4.0 answer. 4.0 is GPLv3-compatible, so it is attributed
 rather than replaced; the check now makes every such link's row say which
-it is.
+it is. (The answer's author, licence and its "derived from code that I
+previously published under a BSD license" sentence were read again from the
+Stack Exchange API on 2026-12-12, `/2.3/questions/76799117/answers` with
+`filter=withbody`, for issue #626; stackoverflow.com itself refuses
+scripted fetches.)
 
 So neither a reviewed list of directories nor a scan of file heads is
 enough. The check works per shipped file -- every file compiled into a
@@ -101,11 +105,37 @@ shipped library, and every entry of woof.pk3 mapped back to
   them on iOS, so the notice ships anyway.
 
 - **Woof's README globs can miss the files they mean.** It credits
-  `base/all-all/sm*.png` and `base/all-all/dsdg*`, but the files are in
-  `graphics/` and `sounds/`, so its GPL default is what literally matches
-  them. Those rows name both covers and say why. A new asset the README
-  credits under a stale glob would be read as GPL; the review is what catches
-  that.
+  `base/all-all/sm*.png`, `base/all-all/dsdg*` and `base/all-all/sbardef.lmp`,
+  but the files are in `graphics/` and `sounds/`, and the lump is now
+  `sbardef.json`. A file's licence is read from the last stanza that matches
+  it, so those files were read from the GPL default, only their manifest rows
+  said otherwise, and deleting a row still passed (issue #626). The check now
+  refuses a glob that matches no file under `Engine/woof/` until a `legalese`
+  row says where its files are, and reads that row's globs in its place: the
+  README's licence then binds the real files, and a re-vendor that brings
+  another stale glob fails by name.
+  A credit whose files upstream deleted gets a row saying `none`. The first
+  version of the rule sorted its output and so reordered the stanzas, which
+  made "the last stanza that matches wins" depend on how the globs sort
+  (review of PR #664); the stanzas now stay in the README's order.
+- **A licence the reader has no wording for is read as nothing.** The family
+  reader knew MIT, BSD, zlib, Apache, the GPLs, libpng, CC and public-domain
+  wording. A file under ISC, 0BSD, Boost or WTFPL inside a listed directory,
+  by a holder already known there, would have passed (issue #626; no shipped
+  file is under any of them). Two of the four overlap wording it already
+  read: 0BSD's SPDX tag contains "BSD", and Boost's text opens with MIT's
+  "Permission is hereby granted, free of charge". ISC and 0BSD share their
+  grant and differ only in what follows it. Licence text wraps differently
+  from file to file, so a grant is read joined with the lines after it, not
+  line by line.
+- **Telling two licences apart by elimination reads a third as the more
+  permissive one.** "Has the ISC grant, lacks the ISC condition, so 0BSD"
+  read the AT&T text in dtoa, which requires its notice, as 0BSD, and a
+  `none:0bsd` row then passed it (review of PR #664). Each family is now
+  named by its own wording, and a grant that opens like ISC and is neither
+  fails as unread. The check runs before a release; it should stop on a
+  licence it cannot name. A wording that opens some other way and matches no
+  rule is still caught only by the holder check.
 
 ## What it does not cover
 
