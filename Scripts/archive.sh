@@ -68,7 +68,14 @@ fi
 # BUNDLED_NOTICES_TREE is the guard's test hook; a release checks this tree.
 env -u BUNDLED_NOTICES_TREE "$ROOT/Scripts/check-bundled-notices.sh" --require-build
 
-cd "$ROOT/App" && xcodegen generate && cd "$ROOT"
+# Three commands, not one `&&` list: a command that fails inside an `&&` list,
+# other than the last, is exempt from `set -e`. As one list a failing xcodegen
+# did not stop the script, the trailing cd was skipped too, and the run died
+# on xcodebuild's "'App/Waddle.xcodeproj' does not exist" from inside App/,
+# a screen below the error that mattered (issue #663).
+cd "$ROOT/App"
+xcodegen generate
+cd "$ROOT"
 # -allowProvisioningUpdates is deliberately NOT here. On the archive step
 # with automatic signing it lets xcodebuild MINT a new distribution
 # certificate when the identity is not found; Apple caps those at 2-3 per
