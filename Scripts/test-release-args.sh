@@ -86,8 +86,9 @@ pass "EXPORT_OPTIONS_PLIST override honoured"
 # archive.sh cannot be run for real here (see the header), but everything it
 # does BEFORE its first xcodebuild can: a copy of it in a throwaway tree finds
 # that tree's Scripts/ through its own ROOT, so the guards beside it are
-# stubs that log their arguments, and xcodegen and xcodebuild are stubs that
-# log and fail, which ends the run where the real work would begin.
+# stubs that log their arguments, xcodegen is a stub that logs and succeeds,
+# and xcodebuild is a stub that logs and fails, which ends the run where the
+# real work would begin.
 FAKE="$TMP/tree"
 mkdir -p "$FAKE/Scripts" "$FAKE/App" "$TMP/guardbin"
 cp "$ROOT/Scripts/archive.sh" "$FAKE/Scripts/archive.sh"
@@ -103,7 +104,6 @@ STUB
 cat > "$TMP/guardbin/xcodegen" <<STUB
 #!/bin/sh
 echo "xcodegen \$*" >> "$TMP/guard.log"
-exit 64
 STUB
 cat > "$TMP/guardbin/xcodebuild" <<STUB
 #!/bin/sh
