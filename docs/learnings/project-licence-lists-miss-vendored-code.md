@@ -142,9 +142,21 @@ shipped library, and every entry of woof.pk3 mapped back to
   matched not even the rule that reports an unread grant, so an ISC file
   passed as nothing (issue #665; no shipped file has one). A list of leaders
   is never complete, so the leader is now also learned from the grant's own
-  line -- whatever stands before "Permission" there -- and the opening is
-  matched with room for one stray word at each line break, so a grant behind
-  a leader that cannot be learned fails as unread instead of passing.
+  line -- whatever stands before "Permission" there. It is dropped from a
+  later line only as a whole word: the first version dropped it as a bare
+  prefix, so an `o` bullet turned "obtaining" into "btaining" and Boost into
+  MIT, and a `t` turned "this software" into a grant read as nothing, both
+  texts the check had read correctly before (review of PR #667).
+  A leader that cannot be learned (later lines starting `|`, `| |` or
+  `|word`), a C string literal's `\n"` and an HTML `<br>` are met another
+  way: whether a text *opens* like ISC is judged on its letters alone, with
+  up to 12 stray ones allowed before each word, while the two licences are
+  still matched exactly. Such a grant therefore fails as unread instead of
+  passing. Still not seen at all: a text whose "Permission to use," is
+  itself split across lines, or with more than 12 letters wedged at a break
+  (12 keeps "and its documentation", which marks a different licence, out).
+  The MIT and Boost reader has no such net: behind a leader it cannot learn,
+  Boost reads as MIT, the stricter of the two.
 - **A test text that differs in two places pins neither.** The case for the
   AT&T grant says "without fee" where ISC and 0BSD say "with or without
   fee", so it never reached the 0BSD rule, and that rule's full stop --

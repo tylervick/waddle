@@ -474,12 +474,36 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     # a leader left in the middle of the joined text hid the grant from every
     # rule below (issue #665). So the leader is also learned from the grant
     # itself: whatever stands before the grant on its own line is dropped
-    # from the start of each line joined to it.
+    # from the start of each line joined to it -- only as a whole word, with
+    # white space or the end of the line after it. Without that a one-letter
+    # leader (an `o` bullet) ate the first letter of "obtaining" and of
+    # "this software", and a grant main read was read as a weaker licence or
+    # as nothing (review of PR #667).
     function leadof(l, at) { l = substr(l, 1, at - 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", l); return l }
-    function joined(l, lead) {
-        sub(/^[[:space:]]+/, "", l)
-        if (lead != "" && index(l, lead) == 1) l = substr(l, length(lead) + 1)
+    function joined(l, lead,   n) {
+        sub(/^[[:space:]]+/, "", l); n = length(lead)
+        if (n > 0 && index(l, lead) == 1 && (length(l) == n || substr(l, n + 1, 1) ~ /[[:space:]]/)) l = substr(l, n + 1)
         return unleader(l)
+    }
+    # Whether a joined text opens the way ISC and 0BSD do: "Permission to
+    # use, copy, modify, and/or distribute this software for any purpose".
+    # Judged on its letters alone, with up to 12 stray ones allowed before
+    # each word, so that what a line break leaves between two words does not
+    # take the grant out of the rule: a leader that neither unleader() nor
+    # the grant line gave away (later lines starting `|`, `| |` or `|word`),
+    # the `\n"` and `"` of a C string literal, an HTML <br>. Twelve is short
+    # of the "and documentation" and "and its documentation" that set the
+    # other grants apart, which stay with the other rules.
+    function opens(s,   t, w, n, i, at) {
+        t = tolower(s); gsub(/[^a-z]+/, "", t)
+        at = index(t, "permissiontouse"); if (!at) return 0
+        t = substr(t, at + 15)
+        n = split("copy modify distribute this software for any purpose", w, " ")
+        for (i = 1; i <= n; i++) {
+            at = index(t, w[i]); if (!at || at > 13) return 0
+            t = substr(t, at + length(w[i]))
+        }
+        return 1
     }
     # A "Permission to use, copy, modify, and/or distribute this software for
     # any purpose" grant, joined with the lines after it. Only two texts are
@@ -491,14 +515,15 @@ if ! (cd "$TREE" && tr '\n' '\0' < "$WORK/files" | LC_ALL=C xargs -0 awk -v copy
     # requires its notice under one that requires nothing. Grants that open
     # differently ("...this software and its documentation for", the fdlibm
     # "...this software is freely granted") are left to the other rules.
-    # The opening is matched with room for one stray word at each break: a
-    # leader that neither unleader() nor the grant line gave away (a block
-    # comment whose later lines start with `|`) must not take the grant out
-    # of this rule. Such a text matches neither licence below and so fails
-    # as unread, which is the point: it used to pass, read as nothing.
+    # The opening is judged by opens(), loosely; the two licences below are
+    # matched exactly. So a grant with something still wedged between its
+    # words matches neither and fails as unread, which is the point: it used
+    # to pass, read as nothing. Not covered: a text whose "Permission to
+    # use," is itself broken across lines, or with more than 12 letters
+    # wedged at a break, is not seen at all.
     function flushuse() {
         gsub(/[[:space:]]+/, " ", use)
-        if (use ~ /Permission to use,( [^ ]+)? copy,( [^ ]+)? modify,( [^ ]+)? and(\/or)?( [^ ]+)? distribute( [^ ]+)? this( [^ ]+)? software( [^ ]+)? for( [^ ]+)? any( [^ ]+)? purpose/) {
+        if (opens(use)) {
             if (use ~ /for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies/) print usefile "\tisc" > marks
             else if (use ~ /for any purpose with or without fee is hereby granted\./) print usefile "\t0bsd" > marks
             else print usefile "\t" substr(use, index(use, "Permission to use"), 170) > unread
