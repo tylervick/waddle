@@ -16,10 +16,17 @@ import SwiftUI
 /// buttons already touch; and a slider is a control VoiceOver and Switch
 /// Control can already work, which neither of the others is.
 ///
-/// Done saves (`TouchOverlayLayoutOverrides.save`), Cancel discards, Reset
+/// Done saves (`TouchOverlayLayoutSet.save`), Cancel discards, Reset
 /// shows the default positions and sizes live and is saved by Done like any
 /// other change. Undo and Redo walk the steps taken in this visit (issue
 /// #676): a drag, one touch of the slider and each Reset are a step each.
+///
+/// There are three layouts, one for each shape the game's window can have
+/// (issue #677), and the editor shows the one for the shape of its own
+/// window: Upright or Sideways. Under the pill a label says which
+/// (`TouchLayoutEditorShapeLabel`), and its menu copies the layout on
+/// screen over either of the other two. Turning the device shows the other
+/// layout and loses nothing from either; Done saves all three.
 ///
 /// What is being edited is not this view's own state: see
 /// `TouchLayoutEditorDraft`.
@@ -57,8 +64,9 @@ struct TouchLayoutEditorView: View {
     }
 }
 
-/// The layout editor's working copy: the table as the player has it now,
-/// saved or not, and the button whose size is on the slider.
+/// The layout editor's working copy: the three layouts as the player has
+/// them now, saved or not, which of them is on screen, and the button whose
+/// size is on the slider.
 ///
 /// Kept by whoever presents the editor (`SettingsPresentation`), not as
 /// `@State` in the editor, because the editor is not presented once. Turning
@@ -77,47 +85,80 @@ struct TouchLayoutEditorView: View {
 final class TouchLayoutEditorDraft {
     /// The working copy and the steps that led to it (issue #676). Here and
     /// not in the editor's `@State` for the reason the working copy is: a
-    /// turn must not empty Undo.
-    private(set) var history = TouchLayoutEditHistory(TouchOverlayLayoutOverrides.none)
+    /// turn must not empty Undo. One history for all three layouts (issue
+    /// #677), so a step made in one can be taken back while another is on
+    /// screen.
+    private(set) var history = TouchLayoutEditHistory(TouchOverlayLayoutSet.none)
     var selection: TouchOverlayControl? {
         // Choosing another button is not a step, but it is where one stops:
         // a size changed by VoiceOver's increments reports no end of its own.
         didSet { if selection != oldValue { history.endStep() } }
     }
 
-    /// The table as the player has it now. A write is part of the step in
-    /// progress until `endStep()`: a drag and a slider write many times
+    /// Which of the three layouts is on screen: the one for the shape of
+    /// the editor's window, as its canvas reports it. A turn is where a
+    /// step stops, as choosing another button is.
+    var shape: TouchLayoutShape = .upright {
+        didSet { if shape != oldValue { history.endStep() } }
+    }
+
+    /// All three as the player has them now. A write is part of the step
+    /// in progress until `endStep()`: a drag and a slider write many times
     /// between finger down and finger up.
-    var overrides: TouchOverlayLayoutOverrides {
+    var layouts: TouchOverlayLayoutSet {
         get { history.value }
         set { history.value = newValue }
     }
 
+    /// The layout on screen. A write changes that one and no other.
+    var overrides: TouchOverlayLayoutOverrides {
+        get { layouts[shape] }
+        set { layouts[shape] = newValue }
+    }
+
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
-    /// Whether anything differs from how the editor was opened, which is
-    /// when As It Was has something to do.
-    var canRevert: Bool { history.canRevert }
+    /// Whether the layout on screen differs from how the editor was opened,
+    /// which is when As It Was has something to do.
+    var canRevert: Bool { overrides != history.opened[shape] }
 
-    /// Starts over from the saved layout with nothing selected and nothing
+    /// The two layouts that are not on screen, which are where this one can
+    /// be copied to.
+    var otherShapes: [TouchLayoutShape] { TouchLayoutShape.allCases.filter { $0 != shape } }
+
+    /// Starts over from the saved layouts with nothing selected and nothing
     /// to undo, dropping whatever an editor closed with Cancel left here.
     func begin(defaults: UserDefaults = .standard) {
         history = TouchLayoutEditHistory(.current(defaults: defaults))
         selection = nil
     }
 
-    /// Done: saves the table on screen, which after an Undo is the one
+    /// Done: saves the three as they stand, which after an Undo is where
     /// Undo went back to.
-    func save(to defaults: UserDefaults = .standard) { overrides.save(to: defaults) }
+    func save(to defaults: UserDefaults = .standard) { layouts.save(to: defaults) }
 
     /// A gesture ended: what it changed is one step.
     func endStep() { history.endStep() }
     func undo() { history.undo() }
     func redo() { history.redo() }
-    /// Reset's Default Layout: no button moved or resized, as one step.
-    func resetToDefault() { history.apply(.none) }
-    /// Reset's As It Was: the table the editor was opened with, as one step.
-    func revert() { history.revert() }
+
+    /// Replaces the layout for `target` as one step, leaving the other two.
+    private func apply(_ layout: TouchOverlayLayoutOverrides, to target: TouchLayoutShape) {
+        var changed = layouts
+        changed[target] = layout
+        history.apply(changed)
+    }
+
+    /// Reset's Default Layout: no button moved or resized in the layout on
+    /// screen, as one step. The other two are left as they are: they are
+    /// not what the player is looking at.
+    func resetToDefault() { apply(.none, to: shape) }
+    /// Reset's As It Was: the layout on screen as the editor was opened
+    /// with it, as one step.
+    func revert() { apply(history.opened[shape], to: shape) }
+    /// The label's Copy to: `target` becomes the layout on screen, as one
+    /// step, so Undo puts back what it held.
+    func copy(to target: TouchLayoutShape) { apply(overrides, to: target) }
 }
 
 /// The steps taken on one value since it was opened, for Undo and Redo
@@ -125,7 +166,7 @@ final class TouchLayoutEditorDraft {
 ///
 /// It does not care what the value is, only that two can be compared: a
 /// step is the value before it, kept whole. The layout editor's is one
-/// table of offsets and sizes today.
+/// set of three layouts (issue #677).
 ///
 /// `value` is written freely while a gesture is under way, and `endStep()`
 /// says the gesture is over: everything written since the last step becomes
@@ -199,16 +240,20 @@ struct TouchLayoutEditHistory<Value: Equatable>: Equatable {
 }
 
 /// Everything the editor draws over its canvas, top centre: the toolbar,
-/// the hint, and the size control. One view so that it can be measured as
-/// the editor composes it (`TouchLayoutEditorToolbarTests`).
+/// and under it the label naming the layout on screen, the hint, and the
+/// size control. One view so that it can be measured as the editor composes
+/// it (`TouchLayoutEditorToolbarTests`).
 ///
-/// It is never taller than the room above the first button under it
-/// (`availableHeight(in:insets:width:)`). The hint is what gives way: at the largest
-/// accessibility text size on a phone held upright it wraps to six lines,
-/// and with it the size control used to land on USE and the previous-weapon
-/// button and take their touches (review of #648). When all three do not
-/// fit, the hint is left out; it is also left out once a button is
-/// selected, since whoever has selected one has found out how.
+/// What is under the toolbar is never taller than the room above the first
+/// button under it (`TouchLayoutEditorChromeFit`). The hint is what gives
+/// way first: at the largest accessibility text size on a phone held
+/// upright it wraps to six lines, and with it the size control used to land
+/// on USE and the previous-weapon button and take their touches (review of
+/// #648). It is also left out once a button is selected, since whoever has
+/// selected one has found out how. The label goes after it, and only where
+/// the toolbar and the size control alone are all there is room for (issue
+/// #677): the largest text sizes on a phone held upright with a button's
+/// slider up. Touching the canvas away from a button brings it back.
 struct TouchLayoutEditorChrome: View {
     static let topPadding: CGFloat = 4
     static let spacing: CGFloat = 6
@@ -274,24 +319,34 @@ struct TouchLayoutEditorChrome: View {
             safeAreaSize: safeAreaSize,
             buttons: Self.defaultFrames(in: safeAreaSize, insets: safeAreaInsets)
         ) {
-            ViewThatFits(in: .vertical) {
-                if draft.selection == nil { stack(withHint: true) }
-                stack(withHint: false)
-            }
-        }
-    }
-
-    private func stack(withHint: Bool) -> some View {
-        VStack(spacing: Self.spacing) {
             TouchLayoutEditorToolbar(
                 canUndo: draft.canUndo, canRedo: draft.canRedo, canRevert: draft.canRevert,
                 cancel: cancel, undo: { draft.undo() }, redo: { draft.redo() },
                 resetToDefault: { draft.resetToDefault() }, revert: { draft.revert() }, done: done)
+            ViewThatFits(in: .vertical) {
+                if draft.selection == nil { stack(withLabel: true, withHint: true) }
+                stack(withLabel: true, withHint: false)
+                stack(withLabel: false, withHint: false)
+            }
+        }
+    }
+
+    /// What is under the toolbar. None of it is wider than the size
+    /// control may be, except a label too long for that at the largest
+    /// text sizes: it is the width of this column that decides which
+    /// buttons stand under it.
+    private func stack(withLabel: Bool, withHint: Bool) -> some View {
+        VStack(spacing: Self.spacing) {
+            if withLabel {
+                TouchLayoutEditorShapeLabel(shape: draft.shape, targets: draft.otherShapes,
+                                            copy: { draft.copy(to: $0) })
+            }
             if withHint {
                 Text(Self.hint)
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.6))
                     .multilineTextAlignment(.center)
+                    .frame(maxWidth: TouchLayoutEditorSizeControl.maximumWidth)
             }
             TouchLayoutEditorSizeControl(
                 overrides: $draft.overrides, selection: $draft.selection,
@@ -302,41 +357,68 @@ struct TouchLayoutEditorChrome: View {
     }
 }
 
-/// Offers its one subview no more than a width and the height there is
-/// above the buttons under it, and is the size the subview takes.
-/// `.frame(maxWidth:maxHeight:)` would do the first half and then grow to
-/// the limits itself, which is no use to a test that asks how big the
-/// chrome came out, nor to `ViewThatFits`, which needs the height it is
-/// offered to be the real limit.
+/// Lays out the chrome's two parts, the toolbar and the column under it,
+/// each centred at its own width, and offers the column no more height than
+/// there is above the buttons under it. It is the size the two take.
+/// `.frame(maxWidth:maxHeight:)` would grow to the limits itself, which is
+/// no use to a test that asks how big the chrome came out, nor to
+/// `ViewThatFits`, which needs the height it is offered to be the real
+/// limit.
 ///
-/// The height depends on how wide the subview is, which is not known until
-/// it is asked. So it is asked twice: once with all the safe area's height,
-/// which gives the width of everything the chrome can show, and then with
-/// the height above the buttons under that width. What it shows after
+/// The toolbar never gives way, so it is asked once. The column's height
+/// depends on how wide it is, which is not known until it is asked. So it
+/// is asked twice: once with all the safe area's height, which gives the
+/// width of everything it can show, and then with the height above the
+/// buttons under that width, less the toolbar over it. What it shows after
 /// giving something up is no wider than that, so the limit holds for it too.
+///
+/// The two are measured apart since issue #677. As one box, the limit was
+/// taken under the toolbar's width, and sideways at a large text size the
+/// toolbar is a row hundreds of points wide: it reaches over the weapon
+/// buttons, which a column 320 pt wide in the middle is nowhere near, and
+/// nothing under the toolbar was ever found to fit there.
 struct TouchLayoutEditorChromeFit: Layout {
     let maxWidth: CGFloat
     let safeAreaSize: CGSize
     /// The buttons' default frames, in the safe area's coordinates.
     let buttons: [CGRect]
 
-    private func capped(_ proposal: ProposedViewSize, for subview: LayoutSubview) -> ProposedViewSize {
+    private struct Parts {
+        var toolbar: CGSize = .zero
+        var column: CGSize = .zero
+        var columnProposal: ProposedViewSize = .zero
+
+        var size: CGSize {
+            CGSize(width: max(toolbar.width, column.width),
+                   height: toolbar.height + TouchLayoutEditorChrome.spacing + column.height)
+        }
+    }
+
+    private func parts(_ proposal: ProposedViewSize, _ subviews: Subviews) -> Parts {
+        guard subviews.count == 2 else { return Parts() }
         let width = min(proposal.width ?? maxWidth, maxWidth)
-        let full = subview.sizeThatFits(ProposedViewSize(width: width, height: safeAreaSize.height))
-        let height = TouchLayoutEditorChrome.availableHeight(under: buttons, in: safeAreaSize,
-                                                             width: full.width)
-        return ProposedViewSize(width: width, height: height)
+        var parts = Parts()
+        parts.toolbar = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        let full = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: safeAreaSize.height))
+        let above = TouchLayoutEditorChrome.availableHeight(under: buttons, in: safeAreaSize, width: full.width)
+        let height = max(above - parts.toolbar.height - TouchLayoutEditorChrome.spacing, 0)
+        parts.columnProposal = ProposedViewSize(width: width, height: height)
+        parts.column = subviews[1].sizeThatFits(parts.columnProposal)
+        return parts
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let subview = subviews.first else { return .zero }
-        return subview.sizeThatFits(capped(proposal, for: subview))
+        parts(proposal, subviews).size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let subview = subviews.first else { return }
-        subview.place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
-                      proposal: capped(proposal, for: subview))
+        guard subviews.count == 2 else { return }
+        let parts = parts(proposal, subviews)
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
+                          proposal: ProposedViewSize(parts.toolbar))
+        subviews[1].place(at: CGPoint(x: bounds.midX,
+                                      y: bounds.minY + parts.toolbar.height + TouchLayoutEditorChrome.spacing),
+                          anchor: .top, proposal: parts.columnProposal)
     }
 }
 
@@ -585,6 +667,69 @@ struct TouchLayoutEditorToolbar: View {
     }
 }
 
+/// Which of the three layouts is on screen (issue #677), under the toolbar:
+/// "Upright layout" or "Sideways layout". It is also a menu, and what the
+/// menu offers is this layout copied over one of the two that are not on
+/// screen. A copy replaces that layout; Undo puts it back.
+///
+/// One line, and no word of it broken, at every text size. The band between
+/// MAP and MENU on a phone held upright is narrower than "Upright layout"
+/// at the two largest sizes, so the label is the first of three that fits
+/// the width it is offered: the two words and the menu's mark, the shape's
+/// name and the mark, and the name alone. It shrinks before anything hides
+/// it (docs/learnings/the-layout-editor-toolbar-has-no-line-to-spare.md),
+/// and VoiceOver reads "Upright layout" for all three.
+struct TouchLayoutEditorShapeLabel: View {
+    let shape: TouchLayoutShape
+    /// The layouts a copy can go to, in the order they are offered.
+    let targets: [TouchLayoutShape]
+    var copy: (TouchLayoutShape) -> Void = { _ in }
+
+    static let verticalPadding: CGFloat = 4
+    static let markSpacing: CGFloat = 4
+    static let markSymbol = "chevron.up.chevron.down"
+
+    static func title(for shape: TouchLayoutShape) -> String { "\(shape.name) layout" }
+    static func copyTitle(to target: TouchLayoutShape) -> String { "Copy to \(target.name)" }
+    static func copyIdentifier(to target: TouchLayoutShape) -> String {
+        "layoutEditorCopyTo.\(target.rawValue)"
+    }
+
+    var body: some View {
+        // No Section in this menu: a button in one loses its identifier.
+        Menu {
+            ForEach(targets, id: \.self) { target in
+                Button(Self.copyTitle(to: target)) { copy(target) }
+                    .accessibilityIdentifier(Self.copyIdentifier(to: target))
+            }
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                chip(Self.title(for: shape), mark: true)
+                chip(shape.name, mark: true)
+                chip(shape.name, mark: false)
+            }
+        }
+        .accessibilityLabel(Self.title(for: shape))
+        .accessibilityIdentifier("layoutEditorShapeLabel")
+    }
+
+    private func chip(_ text: String, mark: Bool) -> some View {
+        HStack(spacing: Self.markSpacing) {
+            Text(text).lineLimit(1).fixedSize()
+            if mark {
+                Image(systemName: Self.markSymbol)
+                    .imageScale(.small)
+                    .accessibilityHidden(true)
+            }
+        }
+        .font(.footnote)
+        .padding(.horizontal, TouchLayoutEditorToolbar.horizontalPadding)
+        .padding(.vertical, Self.verticalPadding)
+        .background(Color.white.opacity(0.12), in: Capsule())
+        .contentShape(Capsule())
+    }
+}
+
 /// The size of one button (issue #647): a menu that names the selected
 /// button and chooses another, and a slider for the selected one's diameter.
 ///
@@ -693,7 +838,7 @@ struct TouchLayoutEditorSizeControl: View {
     }
 }
 
-/// Hosts the UIKit canvas and keeps the draft's table and the canvas's
+/// Hosts the UIKit canvas and keeps the draft's three layouts and the canvas's
 /// working copy equal in both directions: a drag reports up through
 /// `onChange`, and Undo, Redo, Reset and the size slider flow down through
 /// `updateUIView`. The selection goes both ways the same way. Equality is
@@ -711,6 +856,10 @@ struct TouchLayoutEditorCanvasRepresentable: UIViewRepresentable {
         // a size changed by VoiceOver's increments reports no end, and a
         // drag of the same button changes no selection to close it either.
         var dragging = false
+        // The shape first, so that what a drag reports is written to the
+        // layout the canvas is showing.
+        canvas.onShape = { [draft] in draft.shape = $0 }
+        draft.shape = canvas.shape
         canvas.onChange = { [draft] in
             if !dragging {
                 dragging = true
@@ -727,8 +876,8 @@ struct TouchLayoutEditorCanvasRepresentable: UIViewRepresentable {
 
     /// Everything the draft tells the canvas.
     static func update(_ canvas: TouchLayoutEditorCanvas, from draft: TouchLayoutEditorDraft) {
-        if canvas.overrides != draft.overrides {
-            canvas.overrides = draft.overrides
+        if canvas.layouts != draft.layouts {
+            canvas.layouts = draft.layouts
         }
         if canvas.selection != draft.selection {
             canvas.selection = draft.selection
@@ -736,7 +885,7 @@ struct TouchLayoutEditorCanvasRepresentable: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> TouchLayoutEditorCanvas {
-        let canvas = TouchLayoutEditorCanvas(overrides: draft.overrides)
+        let canvas = TouchLayoutEditorCanvas(layouts: draft.layouts)
         canvas.selection = draft.selection
         Self.connect(canvas, to: draft)
         return canvas

@@ -38,14 +38,35 @@ final class TouchLayoutEditorCanvas: UIView {
         .fire: "FIRE", .use: "USE", .weaponPrev: "◀", .weaponNext: "▶", .automap: "MAP", .menu: "≡",
     ]
 
-    /// The working copy. Setting it (Reset, or the host restoring a saved
-    /// table) relays out immediately.
-    var overrides: TouchOverlayLayoutOverrides {
-        didSet { if overrides != oldValue { setNeedsLayout() } }
+    /// The working copy: the player's three layouts (issue #677), of which
+    /// the canvas draws and edits the one for the shape of its own bounds
+    /// (`shape`). Setting it (Undo, Reset, a copy from another layout)
+    /// relays out immediately.
+    var layouts: TouchOverlayLayoutSet {
+        didSet { if layouts != oldValue { setNeedsLayout() } }
     }
 
-    /// Called once per drag movement with the updated table, so the host can
-    /// keep its own copy current (and save it on Done).
+    /// Which of the three is on screen. Never Tabletop: the editor has no
+    /// half-open pose of its own, and editing that layout is issue #681.
+    var shape: TouchLayoutShape {
+        TouchLayoutShape(bounds: bounds, safeAreaInsets: safeAreaInsets)
+    }
+
+    /// Called when a layout pass finds the canvas in another shape than
+    /// the last one did, which is a turn, and once for the first.
+    var onShape: ((TouchLayoutShape) -> Void)?
+    private var reportedShape: TouchLayoutShape?
+
+    /// The layout on screen. A write goes to that one of the three and to
+    /// no other.
+    var overrides: TouchOverlayLayoutOverrides {
+        get { layouts[shape] }
+        set { layouts[shape] = newValue }
+    }
+
+    /// Called once per drag movement with the updated table of the layout
+    /// on screen, so the host can keep its own copy current (and save it on
+    /// Done).
     var onChange: ((TouchOverlayLayoutOverrides) -> Void)?
 
     /// Called when a gesture that began on a button ends, so the host knows
@@ -70,8 +91,14 @@ final class TouchLayoutEditorCanvas: UIView {
     /// minus center), so the button follows the finger without jumping to it.
     private var drag: (control: TouchOverlayControl, grab: CGPoint)?
 
-    init(overrides: TouchOverlayLayoutOverrides) {
-        self.overrides = overrides
+    /// A canvas whose three layouts are all `overrides`, so that it shows
+    /// that one whatever shape it is given.
+    convenience init(overrides: TouchOverlayLayoutOverrides) {
+        self.init(layouts: TouchOverlayLayoutSet(all: overrides))
+    }
+
+    init(layouts: TouchOverlayLayoutSet) {
+        self.layouts = layouts
         super.init(frame: .zero)
         backgroundColor = .black
         isMultipleTouchEnabled = false
@@ -113,6 +140,11 @@ final class TouchLayoutEditorCanvas: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        let shape = self.shape
+        if shape != reportedShape {
+            reportedShape = shape
+            onShape?(shape)
+        }
         let layout = self.layout
         // Where the bar will be drawn, not the window's bottom edge: in a
         // letterboxed window those are different places (issue #351).

@@ -63,7 +63,7 @@ struct WaddleApp: App {
                 // And the layout editor's button positions (issue #115), so
                 // a UITest that drags a button cannot leave it moved for the
                 // rest of the suite.
-                UserDefaults.standard.removeObject(forKey: TouchOverlayLayoutOverrides.userDefaultsKey)
+                TouchOverlayLayoutSet.reset()
                 // And the touch scheme, so a reset launch is a new install
                 // to `settleStoredScheme` below and starts on the default,
                 // whatever an earlier build or test left in this simulator.
