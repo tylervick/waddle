@@ -28,7 +28,11 @@ runner, 13,300 runner-minutes):
 What was done about it, none of it by dropping a test:
 
 - `ci.yml`'s `helper-suites-linux` runs, on Ubuntu, the suites whose scripts
-  only ever run on Ubuntu. An Ubuntu job starts at once.
+  workflows run on Ubuntu. Four of them left the macOS job; six stay in it
+  as well, because a person is also told to run their scripts from a Mac
+  (the first version of this change moved those too, and a review caught
+  `fetch-testflight-feedback.sh --download` in the README). An Ubuntu job
+  starts at once.
 - `Scripts/ui-tests-due.sh` answers whether a push to `main` changed anything
   the UI tests can see since they last passed; `ui-tests.yml`'s plan job
   skips the build and the shards when it did not. Its header says why it
@@ -39,7 +43,8 @@ What was done about it, none of it by dropping a test:
   third queues behind a merge that arrived meanwhile.
 
 **Before adding a macOS job, or a leg to a matrix, count it against five.**
-If its script can run on Ubuntu, put it there. A job that only decides
+If its script runs on Ubuntu and on no Mac, a runner's or a person's, put it
+there; grep the README, `docs/` and `.claude/skills` for the script first. A job that only decides
 something (a plan, a gate) never belongs on macOS.
 
 Not done, because each trades coverage or needs the owner: running

@@ -213,6 +213,33 @@ jobs:
           Scripts/test-asc-jwt.sh
           Scripts/test-whats-to-test.sh
           Scripts/test-upload.sh
+          # The next six also run in helper-suites-linux, because workflows
+          # run their scripts on Ubuntu. They stay here as well because a
+          # person runs each script from a Mac: the README and
+          # docs/app-store/submission-checklist.md give the commands for
+          # fetch-testflight-feedback.sh, promote-build.sh and
+          # upload-screenshots.sh, the issue-filing skill for
+          # check-issue-format.sh, and both digests trust the repository
+          # owner's comments "for a run from a person's checkout".
+          #
+          # Hermetic: gh and the feedback fetcher are stubs, and one case runs
+          # the real fetcher behind a curl stub. Guards testflight-feedback.yml,
+          # whose failure modes are a replayed backlog or a silently lost report.
+          Scripts/test-testflight-feedback-digest.sh
+          # Hermetic: the real digest behind curl and gh stubs; the curl stub
+          # refuses anything but GET. Guards apple-insights.yml, whose failure
+          # modes are a review posted twice or lost, or an account identifier
+          # printed to a public issue.
+          Scripts/test-apple-insights-digest.sh
+          # Hermetic: curl and the token minter are stubs. Guards
+          # promote-build.yml, which changes who receives a TestFlight build;
+          # its refusals (missing build, not VALID, missing group, failed
+          # read-back) are each a separate case.
+          Scripts/test-promote-build.sh
+          # Hermetic: a strict curl stub plays App Store Connect. It guards
+          # app-store-screenshots.yml, whose delete-then-upload would empty a
+          # live listing if the set-ownership check ever stopped biting.
+          Scripts/test-upload-screenshots.sh
           # The iPhone Duo inner-display leg (issue #409). The first stubs
           # orca and xcrun: the hook folds whichever simulator is selected in
           # Device Hub, so it must press nothing unless it has found its own.
@@ -222,6 +249,15 @@ jobs:
           Scripts/test-duo-pose-device-hub.sh
           Scripts/test-duo-layout-sweep.sh
           Scripts/test-capture-export.sh
+          # Hermetic: it clears GH_TOKEN/GITHUB_TOKEN and strips PATH itself,
+          # so it needs no credentials here and never reaches real GitHub.
+          # issue-format.yml runs it too, but that workflow fires on
+          # issues/schedule/workflow_dispatch only -- never on a pull request.
+          Scripts/test-check-issue-format.sh
+          # Hermetic: curl is a stub and the token a fake ASC_JWT. Guards the
+          # fetcher testflight-feedback.yml runs daily, which decides which
+          # TestFlight feedback is reported and marked seen.
+          Scripts/test-fetch-testflight-feedback.sh
           # Both need uv (installed above) and fetch the Pillow that
           # Scripts/build-mark.py.lock pins, with hashes; a failed download
           # says FETCH FAILED rather than failing as the artwork. They
@@ -292,20 +328,26 @@ jobs:
           # absent, orphaned assets. python3 only, no extra tooling.
           Scripts/check-icon-json.sh
 
-  # The helper suites whose scripts run on Ubuntu, on Ubuntu. Each script
-  # tested here is run by a workflow job with `runs-on: ubuntu-*` and by no
-  # macOS job: the App Store Connect workflows, issue-format.yml,
-  # testflight.yml's gate and ui-tests.yml's plan job. Until 2026-12-14 their
-  # suites ran in helper-suites above, under the macOS runner's bash 3.2 and
-  # BSD tools, which is not where the scripts run, and took a macOS runner's
-  # time on an account that gets five at once: measured over 2026-12-10 to
-  # 12-14, that job was a median 13.5 minutes and waited a median 24.6 for
-  # its runner on a pull request (p90 83). An Ubuntu job starts at once.
+  # The helper suites whose scripts workflows run on Ubuntu, on Ubuntu: the
+  # App Store Connect workflows, issue-format.yml, testflight.yml's gate and
+  # ui-tests.yml's plan job all have `runs-on: ubuntu-*`, and until
+  # 2026-12-14 their suites ran only in helper-suites above, under the macOS
+  # runner's bash 3.2 and BSD tools, which is not where those jobs run them.
   #
-  # What stays on macOS is every suite whose script a macOS job or a
-  # developer's Mac runs, and the suites that call xcrun, swiftc or uv.
-  # A suite belongs here only if its script runs on Ubuntu and nowhere else
-  # in a workflow; one that runs in both places stays above.
+  # Two kinds of suite are here:
+  #   - Only here: update-store-listing, submit-for-review, release-due and
+  #     ui-tests-due. No macOS job runs their scripts and nothing tells a
+  #     person to run one from a Mac (the store dry runs are dispatched
+  #     workflows), so these four no longer take a macOS runner's time.
+  #   - Here AND in helper-suites: the six whose scripts a person also runs
+  #     from a Mac. The comment above them there says which and why.
+  # A suite moves out of helper-suites only when its script runs on Ubuntu
+  # and on no Mac, a runner's or a person's; before moving one, grep the
+  # README, docs/ and .claude/skills for its script.
+  #
+  # An Ubuntu job starts at once, where the macOS one waited a median 24.6
+  # minutes for its runner on a pull request (p90 83) over 2026-12-10 to
+  # 12-14, so this is also the first verdict a pull request gets.
   #
   # Scripts/check-suites-registered.sh counts a suite in either job: both
   # are in the `testflight` job's `needs:`, which is its rule.

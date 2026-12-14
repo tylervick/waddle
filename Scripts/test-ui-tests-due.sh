@@ -320,4 +320,43 @@ for path in "${named[@]}"; do
 done
 pass "no script on the list is reached from ui-tests.yml, the setup action or App/project.yml"
 
+# 15. LIVE: the same for everything else on the list. Nothing the UI tests
+#     are built or run from (the same roots, and every script the walk
+#     reached) may name a shell suite, a directory the list excludes whole,
+#     or a top-level file it excludes. `docs/` and `Design/` are looked for
+#     as paths, a file by its name; whole-line comments do not count, as
+#     above. A failure means the entry must come off the list.
+others=0
+while IFS= read -r spec; do
+    path="${spec#:(exclude,glob)}"
+    case "$path" in
+        Scripts/test-\*.sh)
+            while IFS= read -r f; do
+                if grep -qF -- "$(basename "$f")" "$corpus"; then
+                    fail "$f is a suite the list excludes, but something the UI tests are built or run from names it"
+                fi
+                others=$((others + 1))
+            done < <(git ls-files 'Scripts/test-*.sh') ;;
+        Scripts/*) ;;
+        */\*\*)
+            dir="${path%\*\*}"
+            if grep -qE -- "(^|[^A-Za-z0-9_.-])${dir//./\\.}" "$corpus"; then
+                fail "the list excludes $dir whole, but something the UI tests are built or run from names a path in it"
+            fi
+            others=$((others + 1)) ;;
+        *)
+            while IFS= read -r f; do
+                # As a whole name: fetch-freedoom.sh's COPYING_SRC and its
+                # `-iname 'COPYING*'` are Freedoom's licence inside the zip,
+                # not this repository's COPYING.
+                if grep -qE -- "(^|[^A-Za-z0-9_.*-])${f//./\\.}([^A-Za-z0-9_.*-]|\$)" "$corpus"; then
+                    fail "$f is a top-level file the list excludes, but something the UI tests are built or run from names it"
+                fi
+                others=$((others + 1))
+            done < <(git ls-files -- ":(glob)$path") ;;
+    esac
+done < <(Scripts/ui-tests-due.sh --print-not-seen)
+[ "$others" -gt 10 ] || fail "the walk over the other entries checked only $others names; it is broken"
+pass "no suite, excluded directory or excluded top-level file is named there either ($others checked)"
+
 echo "All ui-tests-due tests passed."

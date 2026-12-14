@@ -126,9 +126,12 @@ jobs:
   # (issue #599); a pull request's smoke run and a filtered dispatch stay one
   # job each, running exactly the filter they ran before. Which legs:
   # a pull request runs the phone's shell smoke only; a push to main runs the
-  # full suite on both devices; the nightly runs the iPad alone, because
-  # main's pushes already cover the phone and the night is for the device
-  # nobody runs by hand; a dispatch runs the leg it names.
+  # full suite on both devices, unless Scripts/ui-tests-due.sh finds nothing
+  # the suite can see has changed since it last passed there, in which case
+  # it runs neither; the nightly runs the iPad alone, because the phone is
+  # covered by every push to main that changes something the suite can see
+  # and the night is for the device nobody runs by hand; a dispatch runs
+  # the leg it names.
   #
   # On ubuntu, not a macOS runner: it only reads files, and a macOS job here
   # would take one of the account's five for seconds of work and queue
