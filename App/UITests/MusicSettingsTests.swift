@@ -22,6 +22,9 @@ final class MusicSettingsTests: XCTestCase {
         // The SoundFont folder outlives the class: leave it empty (the reset
         // clears it), or a later class's Files screen would list ours.
         addTeardownBlock {
+            // A test that fails inside its session leaves it up, and this
+            // launch would then terminate the app mid-session (issue #646).
+            EngineSessionControl.endIfRunning()
             let cleanup = XCUIApplication()
             cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
             cleanup.launch()

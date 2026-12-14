@@ -237,11 +237,20 @@ final class DuoLayoutSweepTests: XCTestCase {
         return waitFor(app.buttons["fireButton"], "the touch overlay", timeout: 40)
     }
 
+    /// Ends the session a test is still in, then terminates the app. A
+    /// session ignores SIGTERM, so a terminate made inside one waits on
+    /// Xcode's SIGKILL (issue #646).
+    @MainActor
+    private func endSessionAndTerminate(_ app: XCUIApplication) {
+        endEngineSessionIfRunning()
+        app.terminate()
+    }
+
     /// 20-session: a level with the touch controls up, no debug chrome.
     @MainActor
     func testA_Session() throws {
         let app = launch(env: ["WADDLE_TEST_WARP": "1", "WADDLE_FORCE_TOUCH_OVERLAY": "1"])
-        defer { app.terminate() }
+        defer { endSessionAndTerminate(app) }
         guard startSession(app) else { return }
         Thread.sleep(forTimeInterval: 5)  // level load and screen wipe
         if pose == "half-open" {
@@ -261,7 +270,7 @@ final class DuoLayoutSweepTests: XCTestCase {
     func testB_EngineMenus() throws {
         let app = launch(env: ["WADDLE_TEST_WARP": "1", "WADDLE_FORCE_TOUCH_OVERLAY": "1"],
                          arguments: ["-debugHUD", "YES"])
-        defer { app.terminate() }
+        defer { endSessionAndTerminate(app) }
         guard startSession(app) else { return }
         let hud = app.staticTexts["sessionDebugHUD"]
         guard waitFor(hud, "the debug HUD", timeout: 30) else { return }
@@ -410,7 +419,7 @@ final class DuoLayoutSweepTests: XCTestCase {
     func testM_SetupScreens() throws {
         let app = launch(env: ["WADDLE_TEST_WARP": "1", "WADDLE_FORCE_TOUCH_OVERLAY": "1"],
                          arguments: ["-debugHUD", "YES"])
-        defer { app.terminate() }
+        defer { endSessionAndTerminate(app) }
         guard startSession(app) else { return }
         let hud = app.staticTexts["sessionDebugHUD"]
         guard waitFor(hud, "the debug HUD", timeout: 30) else { return }
@@ -438,7 +447,7 @@ final class DuoLayoutSweepTests: XCTestCase {
         let badID = SessionStartStateTests.storedZip(name: "waddle-test.wad",
                                                      data: Data("X".utf8) + wad.dropFirst())
         let app = launch(env: ["WADDLE_TEST_ZIP_1": badID.base64EncodedString()])
-        defer { app.terminate() }
+        defer { endSessionAndTerminate(app) }
         guard tapFreedoomTile(app) else { return }
         let engineBox = app.alerts.matching(NSPredicate(format: "label BEGINSWITH 'Woof'")).firstMatch
         guard waitFor(engineBox, "the engine's error box", timeout: 60) else { return }

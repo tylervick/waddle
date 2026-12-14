@@ -291,7 +291,10 @@ final class ScreenshotCaptureTests: XCTestCase {
         automap.tap()
         shoot("06-automap")
 
-        app.terminate()  // don't leave the engine session running
+        // Don't leave the engine session running, and don't terminate the
+        // app inside it either: a session ignores SIGTERM (issue #646).
+        endEngineSessionIfRunning()
+        app.terminate()
     }
 
     /// 07-ingame-half-open: an open iPhone Duo standing half open, the game
@@ -347,6 +350,7 @@ final class ScreenshotCaptureTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)  // the controls and the picture finish moving
         shoot("07-ingame-half-open")
 
+        endEngineSessionIfRunning()
         app.terminate()
     }
 

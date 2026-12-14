@@ -226,6 +226,9 @@ final class MenuStateAcrossSessionsTests: XCTestCase {
         // The stand-in is imported as a game of its own; do not leave it on
         // the shelf for the classes that run after this one.
         addTeardownBlock {
+            // A test that fails inside its session leaves it up, and this
+            // launch would then terminate the app mid-session (issue #646).
+            EngineSessionControl.endIfRunning()
             let cleanup = XCUIApplication()
             cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
             cleanup.launch()

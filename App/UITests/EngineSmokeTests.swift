@@ -53,6 +53,44 @@ final class EngineSmokeTests: XCTestCase {
         }
     }
 
+    /// Issue #646: a session can be ended from a test's teardown, so that
+    /// the app is never terminated inside one. The engine ignores `SIGTERM`
+    /// for the length of a session, and a terminate (or the next test's
+    /// launch) made then waits on a `SIGKILL` from Xcode that on CI
+    /// sometimes never comes
+    /// (docs/learnings/terminate-during-an-engine-session.md).
+    ///
+    /// The session here has no autoquit at all, the case nothing but
+    /// `endEngineSessionIfRunning()` can end: the screenshot captures' shape.
+    /// It also checks that the bundle's own teardown step is in place for
+    /// every test (`WaddleUITestBundle`); if `NSPrincipalClass` stopped
+    /// naming that class, nothing else would say so.
+    @MainActor
+    func testATestLeftMidSessionIsEndedBeforeTheAppIsTerminated() throws {
+        XCTAssertGreaterThan(WaddleUITestBundle.testsCovered, 0,
+                             "XCTest never created WaddleUITestBundle, so no test ends its session in teardown")
+
+        let app = XCUIApplication()
+        app.provideFreedoom()
+        app.launchEnvironment["WADDLE_FORCE_TOUCH_OVERLAY"] = "1"
+        app.launch()
+        let play = app.buttons["playFreedoom1"]
+        XCTAssertTrue(play.waitForExistence(timeout: 20), "no Freedoom Phase 1 tile on the shelf")
+        XCTAssertFalse(engineSessionIsRunning(), "the app reports a session before one was started")
+        XCTAssertFalse(endEngineSessionIfRunning(), "there was no session to end")
+
+        play.tap()
+        XCTAssertTrue(app.buttons["fireButton"].waitForExistence(timeout: 30), "overlay never installed")
+        XCTAssertTrue(engineSessionIsRunning(), "the app does not report its running session")
+
+        XCTAssertTrue(endEngineSessionIfRunning(), "a session was running and was not ended")
+        XCTAssertFalse(engineSessionIsRunning(), "the app still reports a session after it was ended")
+        let exitLabel = app.staticTexts["engineExitLabel"]
+        XCTAssertTrue(exitLabel.waitForExistence(timeout: 30), "the session never returned to the launcher")
+        XCTAssertEqual(exitLabel.label, "Engine exited: 0")
+        app.terminate()
+    }
+
     /// The first tile row stays playable in one tap while the welcome card
     /// is above it: a fresh, factory-state library, at the default text size
     /// and at the largest, where the card is tallest and the first row is a

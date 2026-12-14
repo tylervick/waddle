@@ -33,6 +33,9 @@ struct WaddleApp: App {
             importer = nil
             return
         }
+        // Test-only seam: lets a UI test's teardown end a running engine
+        // session before the app is terminated (issue #646).
+        EngineSession.installTestSessionControl()
         #endif
         do {
             let container = try ModelContainer(for: WADFile.self, Game.self)

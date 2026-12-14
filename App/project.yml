@@ -292,6 +292,10 @@ targets:
         # xcodegen's bundle.ui-testing template doesn't imply this; without
         # it, CodeSign fails with "target does not have an Info.plist file".
         GENERATE_INFOPLIST_FILE: true
+        # XCTest creates this class when it loads the bundle; it gives every
+        # test a teardown step that ends a running engine session (issue
+        # #646, App/UITests/WaddleUITestBundle.swift).
+        INFOPLIST_KEY_NSPrincipalClass: WaddleUITestBundle
     dependencies:
       - target: Waddle
   WaddleTests:
