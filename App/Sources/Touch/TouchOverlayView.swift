@@ -14,8 +14,9 @@ final class TouchOverlayView: UIView {
     private let tuning: TouchTuning
     private let debugHUDEnabled: Bool
     /// The player's button positions (issue #115), read once at install
-    /// like `tuning`; applied by `layout`.
-    private let layoutOverrides: TouchOverlayLayoutOverrides
+    /// like `tuning`; applied by `layout`. One layout for each shape the
+    /// window can have (issue #677), so that a turn draws the other one.
+    private let layouts: TouchOverlayLayoutSet
 
     private var stickTouch: UITouch?
     // Placeholders only: both are rebuilt at the touch point, with the
@@ -158,7 +159,7 @@ final class TouchOverlayView: UIView {
 
     init(gamepad: TouchGamepad, scheme: TouchControlScheme,
          tuning: TouchTuning, debugHUDEnabled: Bool,
-         layoutOverrides: TouchOverlayLayoutOverrides = .none,
+         layouts: TouchOverlayLayoutSet = .none,
          weaponSelectorStyle: WeaponSelectorStyle = .defaultStyle,
          controlHintsEnabled: Bool = ControlHintsSetting.defaultValue) {
         self.weaponSelectorStyle = weaponSelectorStyle
@@ -169,7 +170,7 @@ final class TouchOverlayView: UIView {
         self.scheme = scheme
         self.tuning = tuning
         self.debugHUDEnabled = debugHUDEnabled
-        self.layoutOverrides = layoutOverrides
+        self.layouts = layouts
         self.keyboard = TouchKeyboard(injector: gamepad)
         // Created here and never added to `buttons`: they are not a
         // `TouchOverlayControl` (the layout editor must not offer them), and
@@ -818,9 +819,16 @@ final class TouchOverlayView: UIView {
     private var layout: TouchOverlayLayout {
         TouchOverlayLayout(bounds: bounds, safeAreaInsets: safeAreaInsets,
                            hudReserve: debugHUDEnabled ? debugHUDStripHeight : 0,
-                           overrides: layoutOverrides,
+                           overrides: layouts[layoutShape],
                            pictureRect: pictureRect,
                            controlsArea: halfOpenSplit?.controlsArea)
+    }
+
+    /// Which of the player's three layouts this window draws (issue #677).
+    /// Asked each time the layout is computed, so a session that is turned,
+    /// or stood half open, changes layout without restarting.
+    var layoutShape: TouchLayoutShape {
+        TouchLayoutShape(bounds: bounds, safeAreaInsets: safeAreaInsets, split: halfOpenSplit)
     }
 
     /// The engine's picture rect or, until it answers, the same prediction

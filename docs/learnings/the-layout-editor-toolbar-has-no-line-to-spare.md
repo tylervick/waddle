@@ -56,6 +56,41 @@ Two things to take from it. A limit worked out from the tightest case says
 nothing about the others, so say which case it was. And when a control has
 to give way, shrinking it (a word to a symbol) comes before hiding it.
 
+## A line under the toolbar: it shrinks, then it goes, and the limit is taken under its own width
+
+Issue #677 asked for a line under the toolbar naming the layout on screen
+("Upright layout"), which is also a menu. Added as one more line in the
+chrome's stack, it failed `testTheChromeNeverCoversAButtonAtItsDefaultPlace`
+thirty ways. Three separate things were wrong.
+
+- **The words are wider than the band.** "Upright layout" with the menu's
+  mark needs about 375 pt at the largest text size, in a band of 242 to
+  272 pt. So the label has three forms and is the first that fits: both
+  words and the mark, the name and the mark, the name alone. One line
+  always.
+- **In four places there is no line to give it.** With a button selected at
+  the largest text size: the closed Duo and the 360 pt phone upright with
+  the previous-weapon button (the 11 pt case above), and the 360 pt phone
+  sideways with either button, where the toolbar and the size control are
+  already taller than the window. There the label is left out, after the
+  hint. Touching the canvas away from a button brings it back.
+  `testTheLabelIsLeftOutOnlyWhereThereIsNoRoomForIt` holds it to those.
+- **The limit was being taken under the toolbar's width.** The chrome was
+  measured as one box, and sideways from the third accessibility size the
+  toolbar is a row 490 to 620 pt wide: it reaches over the weapon buttons,
+  so the room "under the chrome" came out at about 190 pt and nothing ever
+  fitted. `ViewThatFits` then draws its last choice, which was right while
+  the last choice was everything but the hint, and would have dropped the
+  label on every phone held sideways at those sizes, where the column under
+  the toolbar is 320 pt wide with nothing under it at all.
+  `TouchLayoutEditorChromeFit` now measures the toolbar and the column
+  apart, and the hint is held to the size control's width so that it does
+  not widen the column.
+
+What to take from it: when `ViewThatFits` falls back to its last choice,
+nothing says so, and a limit that is too strict looks exactly like a screen
+with no room. Print which choice was drawn before believing it.
+
 ## A button in a `Section` inside a `Menu` loses its accessibility identifier
 
 The first version of that menu put Reset's choices under
@@ -81,4 +116,4 @@ passed over an arrangement the band had room for.
 `TouchLayoutEditorTests.testUndoAndRedoWorkAtTheLargestTextSize` launches at
 the largest accessibility size and takes every choice by its identifier.
 
-**Provenance:** issue #676, 2026-12-13; review of pull request 684, 2026-12-14.
+**Provenance:** issue #676, 2026-12-13; review of pull request 684, 2026-12-14; issue #677, 2026-12-14.

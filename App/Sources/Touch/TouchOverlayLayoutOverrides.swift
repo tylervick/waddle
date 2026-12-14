@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import UIKit
 
 /// Where the player put each overlay button (issue #115): an offset from
 /// the control's default center, in *reference* points (`TouchOverlayLayout`
@@ -13,16 +14,18 @@ import Foundation
 /// bigger on a phone is as much bigger on an iPad. A control with no entry
 /// is drawn at its `baseDiameter`.
 ///
-/// Persisted in UserDefaults as plain JSON keyed by the controls'
+/// This is one layout. The player has three, one for each shape the
+/// window can have (`TouchOverlayLayoutSet`, issue #677), and that is what
+/// is stored and read.
+///
+/// One layout is plain JSON keyed by the controls'
 /// accessibility identifiers (`{"fireButton":[-120,-80]}`), with the sizes
 /// in a table of their own under `sizes`
 /// (`{"fireButton":[-120,-80],"sizes":{"useButton":96}}`). A table of their
 /// own and not a third number in the pair: a build from before sizes reads
 /// `sizes` as a control it does not know and drops it, and still reads every
 /// position, where a three-number pair would have lost the position too.
-/// Read once at
-/// overlay-install time like `TouchTuning` and the scheme: a layout saved
-/// mid-session applies to the next session. Tolerant on read, like
+/// Tolerant on read, like
 /// `TouchTuning.current`: garbage, an unknown control, a malformed pair or a
 /// non-finite coordinate each drop that entry rather than taking the overlay
 /// down with it.
@@ -87,32 +90,14 @@ struct TouchOverlayLayoutOverrides: Equatable {
         }
     }
 
-    static let userDefaultsKey = "touchOverlayLayoutOffsets"
     /// The key of the sizes table inside the stored object. Not a control's
     /// identifier, and must never become one.
     static let sizesKey = "sizes"
 
-    static func current(defaults: UserDefaults = .standard) -> TouchOverlayLayoutOverrides {
-        guard let data = defaults.data(forKey: userDefaultsKey) else { return .none }
-        return decode(data)
-    }
-
-    /// Writes the table, or removes the key when nothing is moved or resized so there
-    /// is nothing to decode on every launch and "reset" and "never moved"
-    /// are the same stored state.
-    func save(to defaults: UserDefaults = .standard) {
-        if isEmpty {
-            defaults.removeObject(forKey: Self.userDefaultsKey)
-        } else {
-            defaults.set(encoded(), forKey: Self.userDefaultsKey)
-        }
-    }
-
-    static func reset(in defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: userDefaultsKey)
-    }
-
-    func encoded() -> Data {
+    /// One layout as a JSON object, which is how it is stored: on its own
+    /// before there were three (issue #677), and as one of
+    /// `TouchOverlayLayoutSet`'s three values since.
+    var jsonObject: [String: Any] {
         var object: [String: Any] = [:]
         for (control, point) in offsets {
             object[control.rawValue] = [Double(point.x), Double(point.y)]
@@ -122,14 +107,24 @@ struct TouchOverlayLayoutOverrides: Equatable {
             for (control, diameter) in diameters { sizes[control.rawValue] = Double(diameter) }
             object[Self.sizesKey] = sizes
         }
+        return object
+    }
+
+    func encoded() -> Data {
         // Every value is a finite Double by construction, so this cannot throw.
-        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
+        (try? JSONSerialization.data(withJSONObject: jsonObject, options: [.sortedKeys])) ?? Data()
     }
 
     static func decode(_ data: Data) -> TouchOverlayLayoutOverrides {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             return .none
         }
+        return TouchOverlayLayoutOverrides(jsonObject: object)
+    }
+
+    /// The tolerant read: whatever in `object` is not a known control's
+    /// pair of finite numbers, or a size for one, is dropped by itself.
+    init(jsonObject object: [String: Any]) {
         var offsets: [TouchOverlayControl: CGPoint] = [:]
         for (key, value) in object {
             guard let control = TouchOverlayControl(rawValue: key),
@@ -142,7 +137,7 @@ struct TouchOverlayLayoutOverrides: Equatable {
         // dropped: a build with a wider range wrote it, and the nearest size
         // this one allows is closer to what the player chose than the default.
         var diameters: [TouchOverlayControl: CGFloat] = [:]
-        if let sizes = object[sizesKey] as? [String: Any] {
+        if let sizes = object[Self.sizesKey] as? [String: Any] {
             for (key, value) in sizes {
                 // `as? Double` alone would take `true` for 1.
                 guard let control = TouchOverlayControl(rawValue: key),
@@ -152,6 +147,139 @@ struct TouchOverlayLayoutOverrides: Equatable {
                 diameters[control] = CGFloat(number.doubleValue)
             }
         }
-        return TouchOverlayLayoutOverrides(offsets: offsets, diameters: diameters)
+        self.init(offsets: offsets, diameters: diameters)
+    }
+}
+
+/// The shape of the window the game is drawn in, which is what a layout is
+/// kept for (issue #677). A layout made upright used to be applied sideways
+/// too, measured from defaults that stand somewhere else there, so it landed
+/// where the player had never seen it.
+enum TouchLayoutShape: String, CaseIterable, Hashable {
+    /// The window is at least as tall as it is wide.
+    case upright
+    /// The window is wider than it is tall.
+    case sideways
+    /// An iPhone Duo standing half open with the fold across the window.
+    case tabletop
+
+    /// The shape of a window whose safe area is `safeAreaSize`. A half-open
+    /// split decides it alone: the controls are then in the lower half,
+    /// whatever the window measures. A square window is upright.
+    init(safeAreaSize: CGSize, split: HalfOpenSplit? = nil) {
+        if split != nil {
+            self = .tabletop
+        } else {
+            self = safeAreaSize.height >= safeAreaSize.width ? .upright : .sideways
+        }
+    }
+
+    /// The shape of a view's window, from its bounds and safe area.
+    init(bounds: CGRect, safeAreaInsets: UIEdgeInsets, split: HalfOpenSplit? = nil) {
+        self.init(safeAreaSize: bounds.inset(by: safeAreaInsets).size, split: split)
+    }
+
+    /// What the player reads: "Upright", "Sideways", "Tabletop".
+    var name: String { rawValue.capitalized }
+}
+
+/// The three layouts, one for each `TouchLayoutShape` (issue #677).
+///
+/// Persisted in UserDefaults under `userDefaultsKey` as one JSON object
+/// keyed by the shape, each value a layout in the format
+/// `TouchOverlayLayoutOverrides` has always had
+/// (`{"upright":{"fireButton":[-120,-80]},"sideways":{"sizes":{"useButton":96}}}`).
+/// A layout with nothing moved has no entry, and with all three empty the
+/// key is removed, so "reset" and "never moved" are the same stored state.
+///
+/// Read once at overlay-install time like `TouchTuning` and the scheme: a
+/// layout saved mid-session applies to the next session. Tolerant on read:
+/// garbage is no layouts, an unknown shape or a value that is not an object
+/// is dropped by itself, and inside a layout the one layout's rules apply.
+struct TouchOverlayLayoutSet: Equatable {
+    /// Only the layouts with something moved or resized.
+    private var layouts: [TouchLayoutShape: TouchOverlayLayoutOverrides] = [:]
+
+    /// Three shipped layouts.
+    static let none = TouchOverlayLayoutSet()
+
+    init() {}
+
+    /// `layout` as all three, which is what the one layout from before
+    /// there were three becomes.
+    init(all layout: TouchOverlayLayoutOverrides) {
+        for shape in TouchLayoutShape.allCases { self[shape] = layout }
+    }
+
+    var isEmpty: Bool { layouts.isEmpty }
+
+    subscript(shape: TouchLayoutShape) -> TouchOverlayLayoutOverrides {
+        get { layouts[shape] ?? .none }
+        set { layouts[shape] = newValue.isEmpty ? nil : newValue }
+    }
+
+    static let userDefaultsKey = "touchOverlayLayouts"
+    /// Where the one layout was kept before there were three. Read by
+    /// `migrate(in:)` and by nothing else.
+    static let legacyUserDefaultsKey = "touchOverlayLayoutOffsets"
+
+    /// The stored layouts, after `migrate(in:)`.
+    static func current(defaults: UserDefaults = .standard) -> TouchOverlayLayoutSet {
+        migrate(in: defaults)
+        guard let data = defaults.data(forKey: userDefaultsKey) else { return .none }
+        return decode(data)
+    }
+
+    /// Moves the one layout from before there were three into all three,
+    /// once: the player's buttons stay where they are in every window.
+    ///
+    /// The old key is removed whenever it is found, not only when it is
+    /// copied. Left in place it would come back: a player who then reset
+    /// all three removes the new key (`save(to:)`), and the next launch
+    /// would find the old layout with no new one and migrate it again.
+    /// Where both keys are present the new one is the player's later word
+    /// and the old one is dropped unread.
+    static func migrate(in defaults: UserDefaults = .standard) {
+        guard let legacy = defaults.object(forKey: legacyUserDefaultsKey) else { return }
+        if defaults.object(forKey: userDefaultsKey) == nil, let data = legacy as? Data {
+            TouchOverlayLayoutSet(all: .decode(data)).save(to: defaults)
+        }
+        defaults.removeObject(forKey: legacyUserDefaultsKey)
+    }
+
+    /// Writes the three, or removes the key when none has anything moved or
+    /// resized so there is nothing to decode on every launch.
+    func save(to defaults: UserDefaults = .standard) {
+        if isEmpty {
+            defaults.removeObject(forKey: Self.userDefaultsKey)
+        } else {
+            defaults.set(encoded(), forKey: Self.userDefaultsKey)
+        }
+    }
+
+    /// Three shipped layouts, and nothing left of an older build's one.
+    static func reset(in defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: userDefaultsKey)
+        defaults.removeObject(forKey: legacyUserDefaultsKey)
+    }
+
+    func encoded() -> Data {
+        var object: [String: Any] = [:]
+        for (shape, layout) in layouts { object[shape.rawValue] = layout.jsonObject }
+        // Every value is a finite Double by construction, so this cannot throw.
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
+    }
+
+    static func decode(_ data: Data) -> TouchOverlayLayoutSet {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return .none
+        }
+        var set = TouchOverlayLayoutSet()
+        for (key, value) in object {
+            guard let shape = TouchLayoutShape(rawValue: key), let layout = value as? [String: Any]
+            else { continue }
+            set[shape] = TouchOverlayLayoutOverrides(jsonObject: layout)
+        }
+        return set
     }
 }

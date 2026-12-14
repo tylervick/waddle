@@ -368,9 +368,11 @@ final class SetupScreenOverlapTests: XCTestCase {
 
         // Second launch, USE moved. The argument domain holds it for this
         // launch only; nothing is written to the app's defaults.
-        let json = try JSONSerialization.data(withJSONObject: ["useButton": offset])
+        // The session is sideways, so it is the sideways layout that holds
+        // the move (issue #677).
+        let json = try JSONSerialization.data(withJSONObject: ["sideways": ["useButton": offset]])
         let hex = json.map { String(format: "%02x", $0) }.joined()
-        (app, hud, walker) = try startLandscapeSession(arguments: ["-touchOverlayLayoutOffsets", "<\(hex)>"])
+        (app, hud, walker) = try startLandscapeSession(arguments: ["-touchOverlayLayouts", "<\(hex)>"])
         state = try XCTUnwrap(walker.open(screen: enemiesScreen, tab: 0), "the Enemies screen never opened again")
         rowIndex = try XCTUnwrap(state.items.lastIndex { $0.kind == "O" && !$0.skip })
         row = state.items[rowIndex]
