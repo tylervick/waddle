@@ -48,8 +48,10 @@ final class TouchLayoutEditorCanvas: UIView {
 
     /// Which of the three is on screen. Never Tabletop: the editor has no
     /// half-open pose of its own, and editing that layout is issue #681.
+    /// From the bounds alone, as the session takes it: the canvas fills
+    /// the window as the overlay does, and the two have different safe areas.
     var shape: TouchLayoutShape {
-        TouchLayoutShape(bounds: bounds, safeAreaInsets: safeAreaInsets)
+        TouchLayoutShape(bounds: bounds)
     }
 
     /// Called when a layout pass finds the canvas in another shape than

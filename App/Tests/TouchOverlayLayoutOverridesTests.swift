@@ -342,33 +342,78 @@ final class TouchOverlayLayoutOverridesTests: XCTestCase {
         return layout
     }
 
-    /// Rule 1. Tabletop when there is a half-open split, whatever the
-    /// window measures; otherwise upright when the safe area is at least
-    /// as tall as it is wide, and a square is upright.
+    /// Rule 1, as changed in review of pull request 685. Tabletop when
+    /// there is a half-open split, whatever the window measures; otherwise
+    /// upright when the window is at least as tall as it is wide, and a
+    /// square is upright. The window, not its safe area as the issue first
+    /// had it: the editor and the session have different safe areas in one
+    /// window (`TouchOverlayLayoutShapeSessionTests`).
     func testTheShapeOfAWindow() throws {
-        XCTAssertEqual(TouchLayoutShape(safeAreaSize: CGSize(width: 402, height: 778)), .upright)
-        XCTAssertEqual(TouchLayoutShape(safeAreaSize: CGSize(width: 750, height: 381)), .sideways)
-        XCTAssertEqual(TouchLayoutShape(safeAreaSize: CGSize(width: 600, height: 600)), .upright)
-        XCTAssertEqual(TouchLayoutShape(safeAreaSize: CGSize(width: 600.5, height: 600)), .sideways)
-        XCTAssertEqual(TouchLayoutShape(safeAreaSize: .zero), .upright)
-
-        // The safe area decides, not the window: 700x690 with 20 pt off
-        // each side is 660 wide and 690 tall.
-        let window = CGRect(x: 0, y: 0, width: 700, height: 690)
-        XCTAssertEqual(TouchLayoutShape(bounds: window, safeAreaInsets: .zero), .sideways)
-        XCTAssertEqual(TouchLayoutShape(
-            bounds: window, safeAreaInsets: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20)), .upright)
+        XCTAssertEqual(TouchLayoutShape(windowSize: CGSize(width: 402, height: 874)), .upright)
+        XCTAssertEqual(TouchLayoutShape(windowSize: CGSize(width: 874, height: 402)), .sideways)
+        XCTAssertEqual(TouchLayoutShape(windowSize: CGSize(width: 600, height: 600)), .upright)
+        XCTAssertEqual(TouchLayoutShape(windowSize: CGSize(width: 600.5, height: 600)), .sideways)
+        XCTAssertEqual(TouchLayoutShape(windowSize: .zero), .upright)
+        XCTAssertEqual(TouchLayoutShape(bounds: CGRect(x: 30, y: 40, width: 700, height: 690)), .sideways)
+        XCTAssertEqual(TouchLayoutShape(bounds: CGRect(x: 30, y: 40, width: 690, height: 700)), .upright)
 
         // An open iPhone Duo held with the fold across, standing half open.
         let duo = CGRect(x: 0, y: 0, width: 669, height: 951)
         let split = try XCTUnwrap(HalfOpenSplit(bounds: duo, hingePartiallyOpen: true, divisions: [
             FoldDivision(frame: CGRect(x: 0, y: 455, width: 669, height: 40), isActive: true),
         ]))
-        XCTAssertEqual(TouchLayoutShape(safeAreaSize: duo.size, split: split), .tabletop)
-        XCTAssertEqual(TouchLayoutShape(safeAreaSize: CGSize(width: 951, height: 669), split: split), .tabletop)
-        XCTAssertEqual(TouchLayoutShape(bounds: duo, safeAreaInsets: .zero, split: split), .tabletop)
-        XCTAssertEqual(TouchLayoutShape(safeAreaSize: duo.size, split: nil), .upright)
+        XCTAssertEqual(TouchLayoutShape(windowSize: duo.size, split: split), .tabletop)
+        XCTAssertEqual(TouchLayoutShape(windowSize: CGSize(width: 951, height: 669), split: split), .tabletop)
+        XCTAssertEqual(TouchLayoutShape(bounds: duo, split: split), .tabletop)
+        XCTAssertEqual(TouchLayoutShape(windowSize: duo.size, split: nil), .upright)
         XCTAssertEqual(TouchLayoutShape.allCases.map(\.name), ["Upright", "Sideways", "Tabletop"])
+    }
+
+    /// The windows the app is really shown in map as they did when the
+    /// safe area decided: taking the whole window changed nothing for a
+    /// phone, a closed or open iPhone Duo, or an iPad held either way. Each
+    /// is the window with insets of the order the editor has in it.
+    func testTheDevicesWindowsKeepTheirShapes() {
+        let windows: [(name: String, size: CGSize, insets: UIEdgeInsets, shape: TouchLayoutShape)] = [
+            ("iPhone 18 Pro upright", CGSize(width: 402, height: 874),
+             UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0), .upright),
+            ("iPhone 18 Pro sideways", CGSize(width: 874, height: 402),
+             UIEdgeInsets(top: 0, left: 62, bottom: 21, right: 62), .sideways),
+            ("iPhone 13 mini upright", CGSize(width: 360, height: 780),
+             UIEdgeInsets(top: 50, left: 0, bottom: 34, right: 0), .upright),
+            ("iPhone 13 mini sideways", CGSize(width: 780, height: 360),
+             UIEdgeInsets(top: 0, left: 50, bottom: 21, right: 50), .sideways),
+            ("closed Duo upright", CGSize(width: 466, height: 678),
+             UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 84), .upright),
+            ("closed Duo sideways", CGSize(width: 678, height: 466),
+             UIEdgeInsets(top: 84, left: 0, bottom: 0, right: 0), .sideways),
+            ("open Duo wide", CGSize(width: 951, height: 669),
+             UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 84), .sideways),
+            ("open Duo tall", CGSize(width: 669, height: 951),
+             UIEdgeInsets(top: 84, left: 0, bottom: 0, right: 0), .upright),
+            ("iPad Pro 13 upright", CGSize(width: 1032, height: 1376),
+             UIEdgeInsets(top: 32, left: 0, bottom: 28, right: 0), .upright),
+            ("iPad Pro 13 sideways", CGSize(width: 1376, height: 1032),
+             UIEdgeInsets(top: 32, left: 0, bottom: 28, right: 0), .sideways),
+        ]
+        for window in windows {
+            XCTAssertEqual(TouchLayoutShape(windowSize: window.size), window.shape, window.name)
+            // What the first rule gave, with the editor's insets and with
+            // none, which is the most a session's can differ.
+            let safe = CGRect(origin: .zero, size: window.size).inset(by: window.insets).size
+            XCTAssertEqual(safe.height >= safe.width ? TouchLayoutShape.upright : .sideways, window.shape,
+                           "\(window.name): the safe-area rule gave another shape")
+        }
+        // Half open, the open Duo is Tabletop held either way.
+        for size in [CGSize(width: 669, height: 951), CGSize(width: 951, height: 669)] {
+            let bounds = CGRect(origin: .zero, size: size)
+            let split = HalfOpenSplit(bounds: bounds, hingePartiallyOpen: true, divisions: [
+                FoldDivision(frame: CGRect(x: 0, y: bounds.midY - 20, width: bounds.width, height: 40),
+                             isActive: true),
+            ])
+            XCTAssertNotNil(split, "\(size)")
+            XCTAssertEqual(TouchLayoutShape(bounds: bounds, split: split), .tabletop, "\(size)")
+        }
     }
 
     /// Rule 2. Three different layouts survive a save and a read, each
@@ -495,10 +540,13 @@ final class TouchOverlayLayoutOverridesTests: XCTestCase {
         XCTAssertEqual(read[.upright], old)
     }
 
-    /// Where both keys are present (an older build was run again after
-    /// this one), the new one is kept and the old one goes unread, so that
+    /// Where both keys are present, an older build was run again after
+    /// this one and its editor saved: the old key is the later of the two.
+    /// It is dropped unread all the same, and the three layouts are kept.
+    /// What is traded away is whatever was saved in the older build;
+    /// taking it would put one layout over three, and it must go so that
     /// it cannot come back after a later reset.
-    func testTheNewKeyWinsOverAnOldOneFoundBesideIt() {
+    func testAnOldKeyWrittenBesideTheNewOneIsDroppedAndTheThreeKept() {
         var set = TouchOverlayLayoutSet.none
         set[.upright] = layout(fire: CGPoint(x: 1, y: 2))
         set.save(to: defaults)

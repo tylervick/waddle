@@ -438,6 +438,14 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
          UIEdgeInsets(top: 32, left: 0, bottom: 28, right: 0)),
     ]
 
+    /// The shape of the window one of `windows` is, by its safe area: the
+    /// shape is the whole window's, insets included (issue #677).
+    private func shape(of safeArea: CGSize) -> TouchLayoutShape {
+        let insets = Self.windows.first { $0.safeArea == safeArea }?.insets ?? .zero
+        return TouchLayoutShape(windowSize: CGSize(width: safeArea.width + insets.left + insets.right,
+                                                   height: safeArea.height + insets.top + insets.bottom))
+    }
+
     /// The chrome's rect in the safe area's coordinates, as the editor
     /// places it: top centre, under its padding, at the size it takes when
     /// offered the safe area.
@@ -445,7 +453,7 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
                             selection: TouchOverlayControl?) -> CGRect {
         let draft = TouchLayoutEditorDraft()
         draft.selection = selection
-        draft.shape = TouchLayoutShape(safeAreaSize: safeArea)
+        draft.shape = shape(of: safeArea)
         let chrome = TouchLayoutEditorChrome(
             safeAreaSize: safeArea, safeAreaInsets: insets, draft: draft, cancel: {}, done: {})
             .environment(\.dynamicTypeSize, size)
@@ -465,7 +473,7 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
         let bare = fittedSize(size, offered: band).height + TouchLayoutEditorChrome.spacing
             + fittedSizeControl(size, offered: min(band, TouchLayoutEditorSizeControl.maximumWidth),
                                 selection: selection).height
-        let label = fittedLabel(size, TouchLayoutShape(safeAreaSize: safeArea), offered: band).height
+        let label = fittedLabel(size, shape(of: safeArea), offered: band).height
         if chrome.height <= bare + 2 { return .sizeControl }
         if chrome.height <= bare + TouchLayoutEditorChrome.spacing + label + 2 { return .label }
         return .labelAndHint
@@ -486,7 +494,7 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
         let toolbar = fittedSize(size, offered: band)
         let control = fittedSizeControl(size, offered: min(band, TouchLayoutEditorSizeControl.maximumWidth),
                                         selection: selection)
-        let label = fittedLabel(size, TouchLayoutShape(safeAreaSize: safeArea), offered: band)
+        let label = fittedLabel(size, shape(of: safeArea), offered: band)
         let lowerWidth: CGFloat
         switch column(of: chrome, size, in: safeArea, selection: selection) {
         case .sizeControl: lowerWidth = control.width
@@ -684,7 +692,7 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
         var formsSeen = Set<String>()
         for window in Self.windows {
             let band = TouchLayoutEditorToolbar.availableWidth(in: window.safeArea)
-            let shape = TouchLayoutShape(safeAreaSize: window.safeArea)
+            let shape = shape(of: window.safeArea)
             for size in DynamicTypeSize.allCases {
                 let fitted = fittedLabel(size, shape, offered: band)
                 let (forms, lineHeight) = labelForms(size, shape)
@@ -712,7 +720,7 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
     func testTheLabelIsBothWordsAtTheDefaultTextSize() {
         for window in Self.windows {
             let band = TouchLayoutEditorToolbar.availableWidth(in: window.safeArea)
-            let shape = TouchLayoutShape(safeAreaSize: window.safeArea)
+            let shape = shape(of: window.safeArea)
             XCTAssertEqual(fittedLabel(.large, shape, offered: band).width,
                            labelForms(.large, shape).forms[0].width, accuracy: 4, window.name)
         }
@@ -730,7 +738,7 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
         var leftOut: [String] = []
         for window in Self.windows {
             let band = TouchLayoutEditorToolbar.availableWidth(in: window.safeArea)
-            let shape = TouchLayoutShape(safeAreaSize: window.safeArea)
+            let shape = shape(of: window.safeArea)
             for size in DynamicTypeSize.allCases {
                 for selection in [TouchOverlayControl?.none, .fire, .weaponPrev] {
                     let chrome = chromeRect(size, in: window.safeArea, insets: window.insets, selection: selection)
