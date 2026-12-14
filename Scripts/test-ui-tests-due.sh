@@ -247,18 +247,16 @@ rm "$STUB/fail-runs"; touch "$STUB/fail-jobs-10"
 run
 expect_error "could not list the jobs of run 10" "a failed job query fails closed"
 
-# 12. No gh, no repository name, no repository.
+# 12. No gh at all is a failed query like any other (the script has no
+#     separate check for it), and no repository name or repository is an
+#     error of its own.
 reset_stub; make_repo no-gh
 RUN_OUT=""; RUN_STATUS=0
-RUN_OUT="$(env PATH="$GIT_DIR_OF:/nonexistent" GITHUB_REPOSITORY=o/r /bin/bash ./Scripts/ui-tests-due.sh 2>"$TMP/stderr")" || RUN_STATUS=$?
+mkdir -p "$TMP/no-gh-bin"
+printf '#!/bin/bash\necho "gh: command not found" >&2\nexit 127\n' > "$TMP/no-gh-bin/gh"; chmod +x "$TMP/no-gh-bin/gh"
+RUN_OUT="$(env PATH="$TMP/no-gh-bin:$GIT_DIR_OF:/usr/bin:/bin" GITHUB_REPOSITORY=o/r ./Scripts/ui-tests-due.sh 2>"$TMP/stderr")" || RUN_STATUS=$?
 RUN_ERR="$(cat "$TMP/stderr")"
-if command -v gh >/dev/null 2>&1 && [ "$(dirname "$(command -v gh)")" = "$GIT_DIR_OF" ]; then
-    # git and gh share a directory here, so gh cannot be hidden without
-    # hiding git. The case is pinned wherever they do not (CI's runners).
-    echo "skip - gh sits beside git on this machine; cannot hide one without the other"
-else
-    expect_error "gh is not installed" "a missing gh fails closed"
-fi
+expect_error "could not list the green runs" "a gh that cannot run fails closed"
 run GITHUB_REPOSITORY=
 expect_error "GITHUB_REPOSITORY is not set" "a missing repository name fails closed"
 mkdir -p "$TMP/bare/Scripts"; cp "$ROOT/Scripts/ui-tests-due.sh" "$TMP/bare/Scripts/"; cd "$TMP/bare"
@@ -303,7 +301,10 @@ while [ "$grew" -eq 1 ]; do
     grew=0
     while IFS= read -r f; do
         case "$reached" in *" $f "*) continue ;; esac
-        case "$f" in Scripts/test-*.sh) continue ;; esac
+        # The suites run nowhere in a UI job. The script under test is named
+        # by ui-tests.yml, and its text is the list itself: walked, it would
+        # "reach" every script it excludes.
+        case "$f" in Scripts/test-*.sh|Scripts/ui-tests-due.sh) continue ;; esac
         if grep -qF -- "$(basename "$f")" "$corpus"; then
             reached="$reached$f "; grew=1
             if grep -Iq . "$f"; then code "$f" >> "$corpus"; fi

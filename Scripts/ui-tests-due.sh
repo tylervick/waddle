@@ -32,8 +32,8 @@
 # named in NOT_SEEN_BY_UI_TESTS is assumed to reach the UI tests, so a new
 # directory or script runs the suite until someone says otherwise.
 #
-# Exits non-zero when the question cannot be answered: no gh, a failed query,
-# not a git repository. The caller must then run the suite (ui-tests.yml
+# Exits non-zero when the question cannot be answered: a failed query (a
+# missing gh is one), not a git repository. The caller must then run the suite (ui-tests.yml
 # does, with a warning); a failure here must never be read as `no`.
 #
 # Needs GH_TOKEN (actions: read), GITHUB_REPOSITORY, and the history back to
@@ -111,10 +111,6 @@ if ! head_sha="$(git rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null)"; then
 fi
 if [ -z "${GITHUB_REPOSITORY:-}" ]; then
     echo "error: GITHUB_REPOSITORY is not set, so there is no repository to ask about its runs" >&2
-    exit 1
-fi
-if ! command -v gh >/dev/null 2>&1; then
-    echo "error: gh is not installed, so the last green run cannot be found" >&2
     exit 1
 fi
 
