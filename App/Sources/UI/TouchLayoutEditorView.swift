@@ -857,9 +857,11 @@ struct TouchLayoutEditorCanvasRepresentable: UIViewRepresentable {
         // drag of the same button changes no selection to close it either.
         var dragging = false
         // The shape first, so that what a drag reports is written to the
-        // layout the canvas is showing.
+        // layout the canvas is showing. A canvas not yet given a window
+        // says nothing: an editor put up again after a turn would call a
+        // sideways layout upright until its first layout pass.
         canvas.onShape = { [draft] in draft.shape = $0 }
-        draft.shape = canvas.shape
+        if !canvas.bounds.isEmpty { draft.shape = canvas.shape }
         canvas.onChange = { [draft] in
             if !dragging {
                 dragging = true
