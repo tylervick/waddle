@@ -13,8 +13,9 @@ import UIKit
 ///
 /// The selected button is resized here as well as from the host's slider
 /// (issue #678). It carries a yellow handle on its ring, on the side facing
-/// the middle of the screen, and a drag that begins on the handle sets the
-/// diameter to twice the finger's distance from the button's centre. Two
+/// the middle of the screen where that is clear of the other buttons, and
+/// a drag that begins on the handle changes the radius by as much as the
+/// finger's distance from the button's centre changes. Two
 /// fingers anywhere on the canvas pinch it: the fingers need not be on the
 /// button, which is what makes a pinch usable on a 48 pt one. Both keep to
 /// `TouchOverlayLayout.diameterRange(for:)`, the range the slider offers.
@@ -81,10 +82,13 @@ final class TouchLayoutEditorCanvas: UIView {
     private let statusBarLabel = UILabel()
     private let handle = UIView()
 
-    /// The handle's diameter, and how far from its centre a touch still
-    /// takes it: a 44 pt target round a 26 pt dot.
+    /// The handle's diameter, and how far from its centre a touch on
+    /// nothing else still takes it: a 44 pt target round a 26 pt dot.
+    /// `takesHandle(_:in:)` is the whole rule.
     static let handleDiameter: CGFloat = 26
     static let handleGrabRadius: CGFloat = 22
+    /// How far apart the places tried for the handle are, round the ring.
+    static let handleAngleStep: CGFloat = .pi / 90
     /// The handle is not an accessibility element; this is for UI tests.
     static let handleIdentifier = "layoutEditor.resizeHandle"
 
@@ -98,7 +102,13 @@ final class TouchLayoutEditorCanvas: UIView {
         /// button grown against an edge is pushed off it by the layout's
         /// clamp, and a size measured from a centre that the size moves
         /// would chase itself.
-        case resize(TouchOverlayControl, center: CGPoint)
+        ///
+        /// `reach` is how far from that centre the finger landed and
+        /// `diameter` what the button was drawn at then, in points: the
+        /// size follows the change in the finger's distance, so a finger
+        /// that lands a little off the ring and does not move changes
+        /// nothing.
+        case resize(TouchOverlayControl, center: CGPoint, reach: CGFloat, diameter: CGFloat)
     }
 
     private var drag: Drag?
@@ -185,24 +195,87 @@ final class TouchLayoutEditorCanvas: UIView {
     /// Where the handle of a button drawn in `frame` belongs: on its circle,
     /// on the line from its centre towards `middle`. A button standing on
     /// the middle itself has no such line, and gets its handle at the top.
-    static func handleCenter(on frame: CGRect, towards middle: CGPoint) -> CGPoint {
+    ///
+    /// That is where it goes when the dot there is clear of `others`, the
+    /// circles of the other buttons, and wholly inside `usable`. The
+    /// weapon buttons stand 8 pt apart, and a dot on the one facing the
+    /// other lay half across it. When it is not clear the dot is turned
+    /// round the ring to the nearest place that is, tried every
+    /// `handleAngleStep` on either side. A button with no clear place at
+    /// all (one buried under another) keeps the dot facing the middle.
+    static func handleCenter(on frame: CGRect, towards middle: CGPoint,
+                             clearOf others: [CGRect] = [], inside usable: CGRect? = nil) -> CGPoint {
         let radius = min(frame.width, frame.height) / 2
         let dx = middle.x - frame.midX, dy = middle.y - frame.midY
-        let length = hypot(dx, dy)
-        guard length > 0.5 else { return CGPoint(x: frame.midX, y: frame.midY - radius) }
-        return CGPoint(x: frame.midX + dx / length * radius, y: frame.midY + dy / length * radius)
+        let facing = hypot(dx, dy) > 0.5 ? atan2(dy, dx) : -CGFloat.pi / 2
+        func place(_ angle: CGFloat) -> CGPoint {
+            CGPoint(x: frame.midX + cos(angle) * radius, y: frame.midY + sin(angle) * radius)
+        }
+        let dot = handleDiameter / 2
+        func isClear(_ point: CGPoint) -> Bool {
+            if let usable, !usable.insetBy(dx: dot, dy: dot).contains(point) { return false }
+            return !others.contains { other in
+                let reach = min(other.width, other.height) / 2 + dot
+                return hypot(point.x - other.midX, point.y - other.midY) < reach
+            }
+        }
+        let preferred = place(facing)
+        if isClear(preferred) { return preferred }
+        let steps = Int((CGFloat.pi / handleAngleStep).rounded())
+        for step in 1...max(steps, 1) {
+            for side in [CGFloat(1), -1] {
+                let candidate = place(facing + side * CGFloat(step) * handleAngleStep)
+                if isClear(candidate) { return candidate }
+            }
+        }
+        return preferred
     }
 
     /// The centre of the selected button's handle, in canvas coordinates:
-    /// on the side of its ring that faces the middle of the usable rect, so
-    /// it is never off an edge. Nil with nothing selected.
+    /// on its ring, facing the middle of the usable rect unless another
+    /// button is in the way there, and never off an edge. Nil with nothing
+    /// selected.
     var handleCenter: CGPoint? { handleCenter(in: layout) }
 
     private func handleCenter(in layout: TouchOverlayLayout) -> CGPoint? {
         guard let selection else { return nil }
         let usable = layout.usableRect
-        return Self.handleCenter(on: layout.frame(for: selection),
-                                 towards: CGPoint(x: usable.midX, y: usable.midY))
+        return Self.handleCenter(
+            on: layout.frame(for: selection), towards: CGPoint(x: usable.midX, y: usable.midY),
+            clearOf: TouchOverlayControl.allCases.filter { $0 != selection }.map(layout.frame(for:)),
+            inside: usable)
+    }
+
+    /// Whether a finger landing at `point` takes the selected button's
+    /// handle.
+    ///
+    /// On the dot itself, always: it is drawn over everything, and what is
+    /// seen on top is what a touch takes. Round the dot, out to
+    /// `handleGrabRadius`, only where there is nothing else to touch: not
+    /// inside the selected button's own circle and not inside any other
+    /// button's. On a phone the small buttons are drawn under 44 pt, so a
+    /// zone of 22 pt round a point on the ring took in the button's own
+    /// centre, and dragging a selected MAP by its middle resized it
+    /// (review of pull request 686).
+    private func takesHandle(_ point: CGPoint, in layout: TouchOverlayLayout) -> Bool {
+        guard let handle = handleCenter(in: layout) else { return false }
+        let distance = hypot(point.x - handle.x, point.y - handle.y)
+        if distance <= Self.handleDiameter / 2 { return true }
+        guard distance <= Self.handleGrabRadius else { return false }
+        return !TouchOverlayControl.allCases.contains { Self.circle(layout.frame(for: $0), contains: point) }
+    }
+
+    private static func circle(_ frame: CGRect, contains point: CGPoint) -> Bool {
+        let radius = min(frame.width, frame.height) / 2
+        let dx = point.x - frame.midX, dy = point.y - frame.midY
+        return dx * dx + dy * dy <= radius * radius
+    }
+
+    /// The button drawn on top at `point`, if one is there.
+    private func button(at point: CGPoint) -> TouchOverlayControl? {
+        TouchOverlayControl.drawOrder.reversed().first { control in
+            buttons[control].map { Self.circle($0.frame, contains: point) } ?? false
+        }
     }
 
     private func placeHandle(in layout: TouchOverlayLayout? = nil) {
@@ -222,11 +295,11 @@ final class TouchLayoutEditorCanvas: UIView {
 
     // MARK: One finger
 
-    /// A finger landed at `point`. Within `handleGrabRadius` of the selected
-    /// button's handle it takes the handle, whatever button is underneath.
-    /// Otherwise, inside a button's drawn circle (the same inscribed-circle
-    /// rule `OverlayButton.point(inside:)` applies in the session, so a
-    /// square corner is a miss here too) it takes and selects that button.
+    /// A finger landed at `point`. On the selected button's handle
+    /// (`takesHandle(_:in:)`) it takes the handle. Otherwise, inside a
+    /// button's drawn circle (the same inscribed-circle rule
+    /// `OverlayButton.point(inside:)` applies in the session, so a square
+    /// corner is a miss here too) it takes and selects that button.
     /// Returns whether it took either.
     ///
     /// Where buttons overlap, the one drawn on top takes the touch, as it
@@ -238,22 +311,19 @@ final class TouchLayoutEditorCanvas: UIView {
     func beginDrag(at point: CGPoint) -> Bool {
         guard drag == nil, pinch == nil else { return false }
         touchedEmptySpace = false
-        if let selection, let handle = handleCenter,
-           hypot(point.x - handle.x, point.y - handle.y) <= Self.handleGrabRadius {
+        let layout = self.layout
+        if let selection, takesHandle(point, in: layout) {
             let frame = layout.frame(for: selection)
-            drag = .resize(selection, center: CGPoint(x: frame.midX, y: frame.midY))
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            drag = .resize(selection, center: center,
+                           reach: hypot(point.x - center.x, point.y - center.y),
+                           diameter: min(frame.width, frame.height))
             return true
         }
-        for control in TouchOverlayControl.drawOrder.reversed() {
-            guard let button = buttons[control] else { continue }
-            let frame = button.frame
-            let radius = min(frame.width, frame.height) / 2
-            let dx = point.x - frame.midX, dy = point.y - frame.midY
-            if dx * dx + dy * dy <= radius * radius {
-                drag = .move(control, grab: CGPoint(x: dx, y: dy))
-                select(control)
-                return true
-            }
+        if let control = button(at: point), let frame = buttons[control]?.frame {
+            drag = .move(control, grab: CGPoint(x: point.x - frame.midX, y: point.y - frame.midY))
+            select(control)
+            return true
         }
         touchedEmptySpace = true
         return false
@@ -275,17 +345,17 @@ final class TouchLayoutEditorCanvas: UIView {
 
     /// The finger moved to `point`. A button being moved keeps its grab
     /// point under the finger, clamped into the window by the layout. One
-    /// held by its handle keeps its centre and takes twice the finger's
-    /// distance from it as its diameter. Either way the new table is
-    /// reported.
+    /// held by its handle keeps its centre, and its radius changes by as
+    /// much as the finger's distance from that centre has changed since it
+    /// landed. Either way the new table is reported.
     func continueDrag(to point: CGPoint) {
         switch drag {
         case let .move(control, grab):
             let center = CGPoint(x: point.x - grab.x, y: point.y - grab.y)
             overrides[control] = layout.clampedOverrideOffset(placing: control, at: center)
-        case let .resize(control, center):
+        case let .resize(control, center, reach, diameter):
             let layout = self.layout
-            let drawn = 2 * hypot(point.x - center.x, point.y - center.y)
+            let drawn = diameter + 2 * (hypot(point.x - center.x, point.y - center.y) - reach)
             setDiameter(drawn / layout.scale, for: control, in: layout)
         case nil:
             return
@@ -328,6 +398,42 @@ final class TouchLayoutEditorCanvas: UIView {
         guard pinch == nil else { return false }
         touchedEmptySpace = false
         endDrag()
+        return startPinch(first, second)
+    }
+
+    /// Two fingers landed at once, at `first` and `second`: there was no
+    /// first finger to have selected anything, and which of the two UIKit
+    /// lists first means nothing, so what they pinch is worked out from
+    /// where both are.
+    ///
+    /// The selected button, if either finger is on it (or on its handle)
+    /// or both are on empty space. Otherwise the button under a finger,
+    /// which is selected; with a button under each, the one whose finger is
+    /// nearer its centre. With nothing selected and both on empty space,
+    /// nothing. Returns whether a pinch began.
+    @discardableResult
+    func beginPinch(landingTogether first: CGPoint, _ second: CGPoint) -> Bool {
+        guard drag == nil, pinch == nil else { return false }
+        touchedEmptySpace = false
+        let layout = self.layout
+        let points = [first, second]
+        let under = points.map(button(at:))
+        let onSelection = selection.map { selection in
+            points.contains {
+                Self.circle(layout.frame(for: selection), contains: $0) || takesHandle($0, in: layout)
+            }
+        } ?? false
+        if !onSelection {
+            let nearest = zip(points, under).compactMap { point, control -> (TouchOverlayControl, CGFloat)? in
+                guard let control, let frame = buttons[control]?.frame else { return nil }
+                return (control, hypot(point.x - frame.midX, point.y - frame.midY))
+            }.min { $0.1 < $1.1 }
+            if let nearest { select(nearest.0) }
+        }
+        return startPinch(first, second)
+    }
+
+    private func startPinch(_ first: CGPoint, _ second: CGPoint) -> Bool {
         guard let selection else { return false }
         // Two fingers on one spot are no distance to take a ratio of.
         let distance = max(hypot(second.x - first.x, second.y - first.y), 1)
@@ -355,16 +461,26 @@ final class TouchLayoutEditorCanvas: UIView {
 
     // MARK: Touches
 
-    /// Third and later fingers are not followed.
+    /// Third and later fingers are not followed. Fingers that land in one
+    /// event are taken in the order of where they are, left to right, and
+    /// not in the order a `Set` happens to give them.
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for touch in touches {
+        let landing = touches.filter { !fingers.contains($0) }
+            .map { (touch: $0, at: $0.location(in: self)) }
+            .sorted { ($0.at.x, $0.at.y) < ($1.at.x, $1.at.y) }
+        if fingers.isEmpty, landing.count >= 2 {
+            fingers = landing.prefix(2).map(\.touch)
+            beginPinch(landingTogether: landing[0].at, landing[1].at)
+            return
+        }
+        for (touch, point) in landing {
             switch fingers.count {
             case 0:
                 fingers.append(touch)
-                beginDrag(at: touch.location(in: self))
+                beginDrag(at: point)
             case 1:
                 fingers.append(touch)
-                beginPinch(fingers[0].location(in: self), touch.location(in: self))
+                beginPinch(fingers[0].location(in: self), point)
             default:
                 break
             }

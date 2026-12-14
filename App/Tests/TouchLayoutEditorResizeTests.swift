@@ -15,13 +15,16 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
     /// The layout's reference device on its side: the scale is exactly 1,
     /// so a point on screen is a reference point.
     private static let phoneLandscape = CGRect(x: 0, y: 0, width: 874, height: 402)
-    /// Windows at other scales: a 360 pt phone upright (0.89), the
-    /// reference phone upright (1), and a 13" iPad (1.57).
+    /// A 360 pt phone (scale 0.89, where the small buttons are drawn under
+    /// 44 pt) and the reference phone (1), each upright and on its side,
+    /// and a 13" iPad (1.57) both ways.
     private static let windows = [
-        phoneLandscape,
-        CGRect(x: 0, y: 0, width: 402, height: 874),
         CGRect(x: 0, y: 0, width: 360, height: 780),
+        CGRect(x: 0, y: 0, width: 780, height: 360),
+        CGRect(x: 0, y: 0, width: 402, height: 874),
+        phoneLandscape,
         CGRect(x: 0, y: 0, width: 1032, height: 1376),
+        CGRect(x: 0, y: 0, width: 1376, height: 1032),
     ]
 
     private func canvas(overrides: TouchOverlayLayoutOverrides = .none,
@@ -48,6 +51,16 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
 
     private func center(_ rect: CGRect) -> CGPoint { CGPoint(x: rect.midX, y: rect.midY) }
 
+    /// Two frames that are the same to a thousandth of a point: at a scale
+    /// that is not a whole number, a frame moved and one worked out differ
+    /// in the last bit.
+    private func assertEqual(_ a: CGRect, _ b: CGRect, _ message: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        for (x, y) in [(a.minX, b.minX), (a.minY, b.minY), (a.width, b.width), (a.height, b.height)] {
+            XCTAssertEqual(x, y, accuracy: 0.001, "\(message): \(a) is not \(b)", file: file, line: line)
+        }
+    }
+
     private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
 
     private func handleView(in view: TouchLayoutEditorCanvas) -> UIView? {
@@ -58,9 +71,11 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         return handles.first
     }
 
-    /// One whole handle drag: finger down on the selected button's handle,
-    /// then to each of `distances` from the centre the button had when the
-    /// finger landed, along `direction`, then up.
+    /// One whole handle drag: finger down on the middle of the selected
+    /// button's handle, then to each of `distances` from the centre the
+    /// button had when the finger landed, along `direction`, then up. The
+    /// finger lands on the ring, so at each distance the button comes out
+    /// twice that across.
     private func dragHandle(of control: TouchOverlayControl, on view: TouchLayoutEditorCanvas,
                             to distances: [CGFloat], direction: CGVector = CGVector(dx: -1, dy: 0),
                             file: StaticString = #filePath, line: UInt = #line) {
@@ -92,9 +107,29 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         view.endPinch()
     }
 
-    // MARK: Rule 1: one handle, on the ring, towards the middle
+    // MARK: Rule 1: one handle, on the ring, towards the middle where that is free
 
-    func testTheSelectedButtonCarriesOneHandleOnItsRingTowardsTheMiddle() throws {
+    private static let dot = TouchLayoutEditorCanvas.handleDiameter / 2
+
+    /// Whether a handle dot centred on `point` touches none of `others`
+    /// and is wholly inside `usable`.
+    private func isClear(_ point: CGPoint, of others: [CGRect], in usable: CGRect) -> Bool {
+        usable.insetBy(dx: Self.dot - 0.001, dy: Self.dot - 0.001).contains(point)
+            && others.allSatisfy { distance(point, center($0)) >= $0.width / 2 + Self.dot - 0.001 }
+    }
+
+    /// The angle between the directions from `from` to `a` and to `b`.
+    private func angle(from: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+        let u = CGVector(dx: a.x - from.x, dy: a.y - from.y), v = CGVector(dx: b.x - from.x, dy: b.y - from.y)
+        return abs(atan2(u.dx * v.dy - u.dy * v.dx, u.dx * v.dx + u.dy * v.dy))
+    }
+
+    /// Every button at its default place, in every window: one handle, on
+    /// the ring, clear of every neighbour and on the screen. It faces the
+    /// middle of the usable rect where the dot is clear there, and where
+    /// it is not, nowhere nearer the middle's side would have been clear.
+    func testTheSelectedButtonCarriesOneHandleOnItsRingTowardsTheMiddleWhereThatIsFree() throws {
+        var turned: [String] = []
         for window in Self.windows {
             let view = canvas(in: window)
             let handle = try XCTUnwrap(handleView(in: view))
@@ -107,23 +142,41 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
                 view.selection = control
                 view.layoutIfNeeded()
                 let frame = view.frame(for: control)
+                let others = TouchOverlayControl.allCases.filter { $0 != control }.map { view.frame(for: $0) }
                 let at = try XCTUnwrap(view.handleCenter, control.rawValue)
                 let name = "\(control.rawValue) in \(window.size)"
 
                 XCTAssertEqual(distance(at, center(frame)), frame.width / 2, accuracy: 0.001,
                                "\(name): the handle's centre is not on the circle")
-                // On the line towards the middle, and on the middle's side
-                // of the centre: no sideways part, and a forward part of
-                // one whole radius.
-                let toMiddle = CGVector(dx: middle.x - frame.midX, dy: middle.y - frame.midY)
-                let toHandle = CGVector(dx: at.x - frame.midX, dy: at.y - frame.midY)
-                let length = hypot(toMiddle.dx, toMiddle.dy)
-                XCTAssertGreaterThan(length, 1, "\(name): the premise, the button is not on the middle")
-                XCTAssertEqual((toMiddle.dx * toHandle.dy - toMiddle.dy * toHandle.dx) / length, 0,
-                               accuracy: 0.001, "\(name): the handle is off the line to the middle")
-                XCTAssertEqual((toMiddle.dx * toHandle.dx + toMiddle.dy * toHandle.dy) / length,
-                               frame.width / 2, accuracy: 0.001,
-                               "\(name): the handle is on the side away from the middle")
+                XCTAssertTrue(isClear(at, of: others, in: usable),
+                              "\(name): the dot at \(at) lies on a neighbour or off the screen")
+
+                let facing = TouchLayoutEditorCanvas.handleCenter(on: frame, towards: middle)
+                XCTAssertEqual(angle(from: center(frame), facing, middle), 0, accuracy: 0.0001,
+                               "\(name): the premise, what facing the middle means")
+                if isClear(facing, of: others, in: usable) {
+                    XCTAssertEqual(at.x, facing.x, accuracy: 0.001, "\(name): turned away from a free middle")
+                    XCTAssertEqual(at.y, facing.y, accuracy: 0.001, "\(name): turned away from a free middle")
+                } else {
+                    turned.append(name)
+                    // Nothing nearer the middle's side is clear: every
+                    // place up to one step short of where it went, either
+                    // way round, a quarter of a step apart.
+                    let turn = angle(from: center(frame), at, middle)
+                    let base = atan2(middle.y - frame.midY, middle.x - frame.midX)
+                    let step = TouchLayoutEditorCanvas.handleAngleStep
+                    XCTAssertGreaterThan(turn, step / 2, name)
+                    var nearer = step / 4
+                    while nearer < turn - step {
+                        for side in [CGFloat(1), -1] {
+                            let point = CGPoint(x: frame.midX + cos(base + side * nearer) * frame.width / 2,
+                                                y: frame.midY + sin(base + side * nearer) * frame.width / 2)
+                            XCTAssertFalse(isClear(point, of: others, in: usable),
+                                           "\(name): turned \(turn) when \(side * nearer) was clear")
+                        }
+                        nearer += step / 4
+                    }
+                }
 
                 XCTAssertFalse(handle.isHidden, name)
                 XCTAssertEqual(handle.center.x, at.x, accuracy: 0.001, name)
@@ -138,6 +191,109 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
             XCTAssertNil(view.handleCenter)
             XCTAssertTrue(handle.isHidden, "the handle outlived the selection")
         }
+        // The premise of the second half: on its side a phone's next-weapon
+        // button faces the previous-weapon button, 8 pt away.
+        XCTAssertTrue(turned.contains("weaponNextButton in \(Self.phoneLandscape.size)"),
+                      "no handle had to turn: \(turned)")
+    }
+
+    /// The handle against the neighbours, by touch (review of pull request
+    /// 686). With any button selected at the default places, a touch on the
+    /// middle of any other button takes that button, and so does a touch
+    /// anywhere in another button that is within 22 pt of the handle but
+    /// not on the dot.
+    func testTheHandleTakesNoTouchInsideANeighbour() throws {
+        for window in Self.windows {
+            for selected in TouchOverlayControl.allCases {
+                for other in TouchOverlayControl.allCases where other != selected {
+                    let name = "\(selected.rawValue) selected, \(other.rawValue) touched, in \(window.size)"
+                    let view = canvas(in: window)
+                    view.selection = selected
+                    view.layoutIfNeeded()
+                    let handle = try XCTUnwrap(view.handleCenter)
+                    let frame = view.frame(for: other)
+
+                    // The point of the other button nearest the handle,
+                    // 1 pt inside it, and its middle.
+                    let gap = distance(handle, center(frame))
+                    let nearest = CGPoint(
+                        x: frame.midX + (handle.x - frame.midX) / gap * (frame.width / 2 - 1),
+                        y: frame.midY + (handle.y - frame.midY) / gap * (frame.width / 2 - 1))
+                    XCTAssertGreaterThan(distance(nearest, handle), Self.dot, "\(name): the dot is on it")
+                    for point in [center(frame), nearest] {
+                        let probe = canvas(in: window)
+                        probe.selection = selected
+                        probe.layoutIfNeeded()
+                        let before = probe.overrides
+                        XCTAssertTrue(probe.beginDrag(at: point), name)
+                        probe.continueDrag(to: CGPoint(x: point.x + 3, y: point.y + 3))
+                        probe.endDrag()
+                        XCTAssertEqual(probe.selection, topmost(at: point, in: probe), "\(name) at \(point)")
+                        XCTAssertNil(probe.overrides.diameter(for: selected),
+                                     "\(name): a touch at \(point) resized the selected button")
+                        XCTAssertNotEqual(probe.overrides, before, "\(name): the touch moved nothing")
+                    }
+                }
+            }
+        }
+    }
+
+    /// The button drawn on top at `point`: the last in the session's
+    /// drawing order whose circle holds it.
+    private func topmost(at point: CGPoint, in view: TouchLayoutEditorCanvas) -> TouchOverlayControl? {
+        TouchOverlayControl.drawOrder.last { control in
+            let frame = view.frame(for: control)
+            return distance(point, center(frame)) <= frame.width / 2
+        }
+    }
+
+    /// On a phone the small buttons are drawn under 44 pt, and a zone of
+    /// 22 pt round a point on the ring took in the button's own middle:
+    /// dragging a selected MAP by its middle resized it to the largest
+    /// size (review of pull request 686). Every selected button moves when
+    /// it is dragged from its middle, at every scale.
+    func testEverySelectedButtonMovesWhenDraggedFromItsMiddle() {
+        var underFortyFour = 0
+        for window in Self.windows {
+            for control in TouchOverlayControl.allCases {
+                let name = "\(control.rawValue) in \(window.size)"
+                // Alone on the screen's middle line, so that nothing is
+                // drawn over its middle and it has room to move.
+                var overrides = TouchOverlayLayoutOverrides.none
+                overrides[control] = layout(.none, in: window).clampedOverrideOffset(
+                    placing: control, at: CGPoint(x: window.midX, y: window.height * 0.4))
+                let view = canvas(overrides: overrides, in: window)
+                view.selection = control
+                view.layoutIfNeeded()
+                let before = view.frame(for: control)
+                if before.width < 44 { underFortyFour += 1 }
+
+                XCTAssertTrue(view.beginDrag(at: center(before)), name)
+                view.continueDrag(to: CGPoint(x: before.midX - 30, y: before.midY + 20))
+                view.endDrag()
+                view.layoutIfNeeded()
+                XCTAssertNil(view.overrides.diameter(for: control), "\(name): a drag from the middle resized it")
+                assertEqual(view.frame(for: control), before.offsetBy(dx: -30, dy: 20),
+                            "\(name): a drag from the middle did not move it")
+                XCTAssertEqual(view.selection, control)
+
+                // And anywhere else inside its circle that is not the dot:
+                // 2 pt inside the ring, a quarter turn from the handle.
+                let moved = view.frame(for: control)
+                guard let handle = view.handleCenter else { XCTFail(name); continue }
+                let radius = moved.width / 2
+                let side = CGPoint(x: moved.midX - (handle.y - moved.midY) / radius * (radius - 2),
+                                   y: moved.midY + (handle.x - moved.midX) / radius * (radius - 2))
+                XCTAssertGreaterThan(distance(side, handle), Self.dot, "\(name): the premise")
+                XCTAssertTrue(view.beginDrag(at: side), name)
+                view.continueDrag(to: CGPoint(x: side.x + 10, y: side.y))
+                view.endDrag()
+                view.layoutIfNeeded()
+                XCTAssertNil(view.overrides.diameter(for: control), "\(name): a drag from inside the ring resized it")
+                assertEqual(view.frame(for: control), moved.offsetBy(dx: 10, dy: 0), name)
+            }
+        }
+        XCTAssertGreaterThanOrEqual(underFortyFour, 8, "the premise: the small buttons on a 360 pt phone")
     }
 
     /// The handle goes where the button goes, and with its size.
@@ -199,14 +355,17 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         let before = view.frame(for: .fire)
         let middle = center(before)
         let handle = try XCTUnwrap(view.handleCenter)
+        let out = CGVector(dx: (handle.x - middle.x) / 42, dy: (handle.y - middle.y) / 42)
 
-        // Not dead on the handle: anywhere within 22 pt of its centre.
-        XCTAssertTrue(view.beginDrag(at: CGPoint(x: handle.x + 13, y: handle.y - 17)))
+        // Not dead on the handle: 10 pt outside the ring, 52 pt from the
+        // centre of a button 42 pt in radius.
+        XCTAssertTrue(view.beginDrag(at: CGPoint(x: handle.x + out.dx * 10, y: handle.y + out.dy * 10)))
         XCTAssertEqual(view.frame(for: .fire), before, "the touch alone changed something")
         XCTAssertTrue(reported.isEmpty)
 
-        // 60 pt from the centre, in a direction that is not the handle's.
-        view.continueDrag(to: CGPoint(x: middle.x + 36, y: middle.y - 48))
+        // To 70 pt from the centre, in a direction that is not the
+        // handle's: 18 pt further out, so 18 pt more radius.
+        view.continueDrag(to: CGPoint(x: middle.x + 42, y: middle.y - 56))
         view.layoutIfNeeded()
         var now = view.frame(for: .fire)
         XCTAssertEqual(now.width, 120, accuracy: 0.001)
@@ -217,8 +376,9 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         XCTAssertEqual(view.overrides[.fire], Self.fireInTheOpen[.fire], "the stored place changed")
 
         // Towards the centre makes it smaller, and the size is a whole
-        // number of reference points: 2 x 30.4 is 60.8, stored as 61.
-        view.continueDrag(to: CGPoint(x: middle.x - 30.4, y: middle.y))
+        // number of reference points: 40.4 pt from the centre is 11.6 pt
+        // further in than it landed, 84 - 23.2 is 60.8, stored as 61.
+        view.continueDrag(to: CGPoint(x: middle.x - 40.4, y: middle.y))
         view.layoutIfNeeded()
         now = view.frame(for: .fire)
         XCTAssertEqual(view.overrides.diameter(for: .fire), 61)
@@ -235,6 +395,43 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         for control in TouchOverlayControl.allCases where control != .fire {
             XCTAssertNil(view.overrides.diameter(for: control), control.rawValue)
             XCTAssertNil(view.overrides[control], control.rawValue)
+        }
+    }
+
+    /// The size follows how far the finger has gone since it landed, not
+    /// where it is: a finger that lands anywhere on the handle and wobbles
+    /// half a point changes the size by a point at most, where it used to
+    /// jump by up to 40 (review of pull request 686). One that lands and
+    /// lifts, or comes back to where it landed, changes nothing and leaves
+    /// no step to undo.
+    func testATapOnTheHandleChangesNothingAndLeavesNoStep() throws {
+        let (draft, view) = wired()
+        view.selection = .fire
+        view.layoutIfNeeded()
+        let opened = draft.overrides
+        let before = view.frame(for: .fire)
+        let handle = try XCTUnwrap(view.handleCenter)
+        let out = CGVector(dx: (handle.x - before.midX) / 42, dy: (handle.y - before.midY) / 42)
+
+        // Everywhere the handle takes a touch: on the dot, inside the ring
+        // and out, and at the far edge of its zone.
+        for reach in [CGFloat(-12), 0, 12, 21.5] {
+            let landed = CGPoint(x: handle.x + out.dx * reach, y: handle.y + out.dy * reach)
+            XCTAssertTrue(view.beginDrag(at: landed), "\(reach)")
+            view.endDrag()
+            XCTAssertEqual(draft.overrides, opened, "landing \(reach) pt along the handle changed the size")
+
+            XCTAssertTrue(view.beginDrag(at: landed))
+            view.continueDrag(to: CGPoint(x: landed.x + out.dx * 0.5, y: landed.y + out.dy * 0.5))
+            view.layoutIfNeeded()
+            XCTAssertEqual(view.frame(for: .fire).width, before.width, accuracy: 1,
+                           "half a point of wobble \(reach) pt along the handle")
+            view.continueDrag(to: landed)
+            view.endDrag()
+            view.layoutIfNeeded()
+            XCTAssertEqual(draft.overrides, opened)
+            XCTAssertEqual(view.frame(for: .fire), before)
+            XCTAssertFalse(draft.canUndo, "a touch on the handle that changed nothing left a step")
         }
     }
 
@@ -260,7 +457,8 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
     }
 
     /// 22 pt is where the handle stops. A touch further out, on nothing,
-    /// takes nothing; one on the button itself moves it, as before.
+    /// takes nothing; one inside the button's own circle and off the dot
+    /// moves the button, as before.
     func testOnlyATouchWithin22PointsOfTheHandleTakesIt() throws {
         let view = canvas(overrides: Self.fireInTheOpen)
         view.selection = .fire
@@ -283,49 +481,90 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         view.continueDrag(to: CGPoint(x: handle.x + out.dx * 30, y: handle.y + out.dy * 30))
         view.endDrag()
         view.layoutIfNeeded()
-        XCTAssertEqual(view.overrides.diameter(for: .fire), 84 + 60)
+        XCTAssertEqual(view.overrides.diameter(for: .fire), 84 + 17, "8.5 pt further out is 17 pt across")
 
-        // The far side of the button from the handle is the button.
-        let far = CGPoint(x: before.midX - out.dx * 20, y: before.midY - out.dy * 20)
-        let sized = view.frame(for: .fire)
-        XCTAssertTrue(view.beginDrag(at: far))
-        view.continueDrag(to: CGPoint(x: far.x + 40, y: far.y + 10))
+        // Inside the ring the handle is only its dot: 12 pt in from the
+        // ring is the dot, and resizes; 14 pt in is the button, and moves.
+        var sized = view.frame(for: .fire)
+        var grip = try XCTUnwrap(view.handleCenter)
+        XCTAssertTrue(view.beginDrag(at: CGPoint(x: grip.x - out.dx * 12, y: grip.y - out.dy * 12)))
+        view.continueDrag(to: CGPoint(x: grip.x - out.dx * 2, y: grip.y - out.dy * 2))
+        view.endDrag()
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.overrides.diameter(for: .fire), 84 + 17 + 20)
+        XCTAssertEqual(center(view.frame(for: .fire)).x, sized.midX, accuracy: 0.001)
+
+        sized = view.frame(for: .fire)
+        grip = try XCTUnwrap(view.handleCenter)
+        let inside = CGPoint(x: grip.x - out.dx * 14, y: grip.y - out.dy * 14)
+        XCTAssertTrue(view.beginDrag(at: inside))
+        view.continueDrag(to: CGPoint(x: inside.x + 40, y: inside.y + 10))
         view.endDrag()
         view.layoutIfNeeded()
         XCTAssertEqual(view.frame(for: .fire), sized.offsetBy(dx: 40, dy: 10))
     }
 
-    // MARK: Rule 3: the handle wins over a button underneath
+    // MARK: Rule 3: the dot wins over a button underneath it
 
-    func testATouchOnTheHandleWinsOverTheButtonUnderIt() throws {
-        // USE is put with its centre where FIRE's handle is.
+    /// The dot is kept off the other buttons wherever the ring has a clear
+    /// place. A button with none is one buried under another: FIRE with
+    /// USE at its largest set on top of it. Then the dot faces the middle
+    /// and lies on USE, and a touch on the dot takes the handle, because
+    /// the dot is what is drawn on top there. Round the dot, inside USE,
+    /// the touch is USE's.
+    func testATouchOnTheDotWinsOverTheButtonUnderItAndTheZoneRoundItDoesNot() throws {
         var overrides = Self.fireInTheOpen
-        let probe = canvas(overrides: overrides)
-        probe.selection = .fire
-        let handle = try XCTUnwrap(probe.handleCenter)
-        overrides[.use] = layout(overrides).clampedOverrideOffset(placing: .use, at: handle)
+        let fire = layout(overrides).frame(for: .fire)
+        overrides.setDiameter(160, for: .use)
+        overrides[.use] = layout(overrides).clampedOverrideOffset(placing: .use, at: center(fire))
 
-        // The premise: without FIRE selected a touch there takes USE.
+        func selected() -> TouchLayoutEditorCanvas {
+            let view = canvas(overrides: overrides)
+            view.selection = .fire
+            view.layoutIfNeeded()
+            return view
+        }
+        var view = selected()
+        let use = view.frame(for: .use)
+        XCTAssertEqual(center(use).x, fire.midX, accuracy: 0.001, "the premise: USE is centred on FIRE")
+        XCTAssertEqual(use.width, 160, accuracy: 0.001)
+        let handle = try XCTUnwrap(view.handleCenter)
+        let usable = layout(overrides).usableRect
+        let facing = TouchLayoutEditorCanvas.handleCenter(on: fire, towards: CGPoint(x: usable.midX, y: usable.midY))
+        XCTAssertEqual(handle.x, facing.x, accuracy: 0.001, "with nowhere clear the dot faces the middle")
+        XCTAssertEqual(handle.y, facing.y, accuracy: 0.001)
+
+        // On the dot, 10 pt from its middle and outside FIRE's ring.
+        let out = CGVector(dx: (handle.x - fire.midX) / 42, dy: (handle.y - fire.midY) / 42)
+        let onDot = CGPoint(x: handle.x + out.dx * 10, y: handle.y + out.dy * 10)
+
+        // The premise: with FIRE not selected a touch there takes USE.
         let unselected = canvas(overrides: overrides)
-        XCTAssertEqual(center(unselected.frame(for: .use)).x, handle.x, accuracy: 0.001)
-        XCTAssertEqual(center(unselected.frame(for: .use)).y, handle.y, accuracy: 0.001)
-        XCTAssertTrue(unselected.beginDrag(at: handle))
+        XCTAssertTrue(unselected.beginDrag(at: onDot))
         XCTAssertEqual(unselected.selection, .use)
         unselected.endDrag()
 
-        let view = canvas(overrides: overrides)
-        view.selection = .fire
-        view.layoutIfNeeded()
-        let use = view.frame(for: .use), fire = view.frame(for: .fire)
-        XCTAssertTrue(view.beginDrag(at: handle))
-        XCTAssertEqual(view.selection, .fire, "the button under the handle took the touch")
-        view.continueDrag(to: CGPoint(x: fire.midX - 70, y: fire.midY))
+        // With FIRE selected it takes the handle.
+        XCTAssertTrue(view.beginDrag(at: onDot))
+        XCTAssertEqual(view.selection, .fire, "the button under the dot took the touch")
+        view.continueDrag(to: CGPoint(x: onDot.x + out.dx * 15, y: onDot.y + out.dy * 15))
         view.endDrag()
         view.layoutIfNeeded()
         XCTAssertEqual(view.selection, .fire)
-        XCTAssertEqual(view.frame(for: .use), use, "USE moved under a touch on FIRE's handle")
-        XCTAssertEqual(view.overrides.diameter(for: .fire), 140)
+        XCTAssertEqual(view.frame(for: .use), use, "USE moved under a touch on FIRE's dot")
+        XCTAssertEqual(view.overrides.diameter(for: .fire), 84 + 30)
         XCTAssertEqual(center(view.frame(for: .fire)).x, fire.midX, accuracy: 0.001)
+
+        // 18 pt from the dot's middle, outside FIRE's ring and inside
+        // USE: within the 22 pt, and USE's.
+        view = selected()
+        let roundDot = CGPoint(x: handle.x + out.dx * 18, y: handle.y + out.dy * 18)
+        XCTAssertTrue(view.beginDrag(at: roundDot))
+        XCTAssertEqual(view.selection, .use, "the handle's zone took a touch inside another button")
+        view.continueDrag(to: CGPoint(x: roundDot.x + 20, y: roundDot.y))
+        view.endDrag()
+        XCTAssertNil(view.overrides.diameter(for: .fire))
+        XCTAssertEqual(view.overrides.diameter(for: .use), 160)
     }
 
     // MARK: Rule 4: two touches anywhere scale the selected button
@@ -479,6 +718,223 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         XCTAssertEqual(view.overrides.diameter(for: .fire), 120)
         view.endPinch()
         XCTAssertEqual(ended, 2)
+    }
+
+    // MARK: Two fingers landing at once (review of pull request 686)
+
+    /// Which finger UIKit lists first means nothing, so what two fingers
+    /// landing together pinch is worked out from where both are, and is
+    /// the same either way round.
+    func testTwoFingersLandingTogetherPinchTheSameButtonWhicheverIsFirst() {
+        let empty = CGPoint(x: 300, y: 100), elsewhere = CGPoint(x: 220, y: 160)
+        let probe = canvas(overrides: Self.fireInTheOpen)
+        let fire = probe.frame(for: .fire), use = probe.frame(for: .use), menu = probe.frame(for: .menu)
+        XCTAssertFalse(probe.beginDrag(at: empty), "the premise: nothing is there")
+        XCTAssertFalse(probe.beginDrag(at: elsewhere), "the premise: nothing is there")
+        let onFire = CGPoint(x: fire.midX + 20, y: fire.midY), onUse = CGPoint(x: use.midX + 5, y: use.midY)
+        let onMenu = CGPoint(x: menu.midX, y: menu.midY + 10)
+
+        // (selected before, the two fingers, what is pinched)
+        let cases: [(TouchOverlayControl?, CGPoint, CGPoint, TouchOverlayControl?, String)] = [
+            (.fire, empty, elsewhere, .fire, "both on empty space: the selected button"),
+            (.fire, onFire, onUse, .fire, "one on the selected button: the selected button"),
+            (.fire, onFire, empty, .fire, "one on the selected button, one on nothing"),
+            (.fire, onUse, empty, .use, "one on another button and none on the selected one: that button"),
+            (.fire, onUse, onMenu, .use, "on two other buttons: the one whose finger is nearer its centre"),
+            (nil, onUse, onMenu, .use, "nothing selected, on two buttons: the nearer its centre"),
+            (nil, onMenu, empty, .menu, "nothing selected, one on a button: that button"),
+            (nil, empty, elsewhere, nil, "nothing selected, both on empty space: nothing"),
+        ]
+        for (selected, a, b, expected, why) in cases {
+            for (first, second) in [(a, b), (b, a)] {
+                let view = canvas(overrides: Self.fireInTheOpen)
+                var ended = 0
+                view.onEnd = { ended += 1 }
+                view.selection = selected
+                view.layoutIfNeeded()
+                let before = view.overrides
+                XCTAssertEqual(view.beginPinch(landingTogether: first, second), expected != nil, why)
+                XCTAssertEqual(view.selection, expected, why)
+                let apart = distance(first, second)
+                view.continuePinch(first, CGPoint(x: first.x + (second.x - first.x) * 1.5,
+                                                  y: first.y + (second.y - first.y) * 1.5))
+                view.endPinch()
+                view.endDrag()
+                XCTAssertGreaterThan(apart, 10)
+                if let expected {
+                    XCTAssertEqual(view.overrides.diameter(for: expected),
+                                   (expected.baseDiameter * 1.5).rounded(), why)
+                    XCTAssertEqual(ended, 1, why)
+                } else {
+                    XCTAssertEqual(view.overrides, before, why)
+                    XCTAssertEqual(ended, 0, why)
+                }
+                XCTAssertEqual(view.selection, expected, "\(why): the selection did not outlive the pinch")
+                for control in TouchOverlayControl.allCases {
+                    XCTAssertEqual(view.overrides[control], before[control], "\(why): \(control.rawValue) moved")
+                }
+            }
+        }
+    }
+
+    // MARK: Through the touch handlers (review of pull request 686)
+
+    /// A touch that is where the test says it is.
+    private final class Finger: UITouch {
+        var at: CGPoint
+        init(at: CGPoint) {
+            self.at = at
+            super.init()
+        }
+        override func location(in view: UIView?) -> CGPoint { at }
+    }
+
+    func testTouchesAMoveThenASecondFingerThenOneLifting() {
+        let view = canvas(overrides: Self.fireInTheOpen)
+        var ended = 0
+        view.onEnd = { ended += 1 }
+        let start = center(view.frame(for: .fire))
+        let first = Finger(at: start)
+        view.touchesBegan([first], with: nil)
+        XCTAssertEqual(view.selection, .fire)
+        first.at = CGPoint(x: start.x - 60, y: start.y + 20)
+        view.touchesMoved([first], with: nil)
+        view.layoutIfNeeded()
+        let moved = view.frame(for: .fire)
+        XCTAssertEqual(moved.midX, start.x - 60, accuracy: 0.001)
+        XCTAssertEqual(ended, 0)
+
+        // A second finger, 100 pt from the first: the move is over.
+        let second = Finger(at: CGPoint(x: first.at.x, y: first.at.y - 100))
+        view.touchesBegan([second], with: nil)
+        XCTAssertEqual(ended, 1)
+        first.at.y += 50
+        view.touchesMoved([first], with: nil)
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.overrides.diameter(for: .fire), 126, "150 pt apart from 100")
+        XCTAssertEqual(center(view.frame(for: .fire)).x, moved.midX, accuracy: 0.001, "the move went on")
+        XCTAssertEqual(center(view.frame(for: .fire)).y, moved.midY, accuracy: 0.001, "the move went on")
+
+        // The first finger lifts: the pinch is over, and the second, still
+        // down, moves nothing.
+        view.touchesEnded([first], with: nil)
+        XCTAssertEqual(ended, 2)
+        let pinched = view.frame(for: .fire)
+        second.at = CGPoint(x: 120, y: 90)
+        view.touchesMoved([second], with: nil)
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.frame(for: .fire), pinched, "the finger left down started a move")
+        view.touchesEnded([second], with: nil)
+        XCTAssertEqual(ended, 2)
+        XCTAssertEqual(view.selection, .fire)
+
+        // And the canvas is ready for the next finger.
+        let next = Finger(at: center(view.frame(for: .use)))
+        view.touchesBegan([next], with: nil)
+        XCTAssertEqual(view.selection, .use)
+        view.touchesEnded([next], with: nil)
+    }
+
+    func testTouchesAThirdFingerIsNotFollowed() {
+        let view = canvas()
+        var ended = 0
+        view.onEnd = { ended += 1 }
+        view.selection = .use
+        let first = Finger(at: CGPoint(x: 300, y: 100)), second = Finger(at: CGPoint(x: 400, y: 100))
+        view.touchesBegan([first], with: nil)
+        view.touchesBegan([second], with: nil)
+        let third = Finger(at: center(view.frame(for: .menu)))
+        view.touchesBegan([third], with: nil)
+        XCTAssertEqual(view.selection, .use, "a third finger selected what it landed on")
+
+        // The third moving and lifting changes nothing and ends nothing.
+        third.at = CGPoint(x: 600, y: 300)
+        view.touchesMoved([third], with: nil)
+        XCTAssertTrue(view.overrides.isEmpty)
+        view.touchesEnded([third], with: nil)
+        XCTAssertEqual(ended, 0)
+
+        // The two that were followed are still a pinch.
+        second.at.x = 450
+        view.touchesMoved([second], with: nil)
+        XCTAssertEqual(view.overrides.diameter(for: .use), 96)
+        view.touchesEnded([first, second], with: nil)
+        XCTAssertEqual(ended, 1)
+        XCTAssertEqual(view.selection, .use)
+    }
+
+    func testTouchesTwoFingersLandingInOneEvent() {
+        // On empty space, with a button selected: that button, and the
+        // selection is not dropped when they lift.
+        let view = canvas()
+        var selections: [TouchOverlayControl?] = []
+        view.onSelect = { selections.append($0) }
+        view.selection = .use
+        let first = Finger(at: CGPoint(x: 300, y: 100)), second = Finger(at: CGPoint(x: 400, y: 100))
+        view.touchesBegan([first, second], with: nil)
+        second.at.x = 450
+        view.touchesMoved([second], with: nil)
+        XCTAssertEqual(view.overrides.diameter(for: .use), 96)
+        view.touchesEnded([first, second], with: nil)
+        XCTAssertEqual(view.selection, .use)
+        XCTAssertEqual(selections, [])
+
+        // One on a button and one on nothing, with nothing selected: that
+        // button, selected and pinched and not moved.
+        let other = canvas()
+        let menu = other.frame(for: .menu)
+        let on = Finger(at: center(menu)), off = Finger(at: CGPoint(x: menu.midX - 100, y: menu.midY + 100))
+        other.touchesBegan([off, on], with: nil)
+        XCTAssertEqual(other.selection, .menu)
+        on.at.x += 40
+        off.at.x -= 40
+        other.touchesMoved([on, off], with: nil)
+        other.touchesEnded([on, off], with: nil)
+        XCTAssertNotNil(other.overrides.diameter(for: .menu))
+        XCTAssertNil(other.overrides[.menu], "two fingers landing together moved the button")
+        XCTAssertEqual(other.selection, .menu)
+    }
+
+    func testTouchesACancelEndsWhatTheFingersWereDoing() {
+        // A move cancelled is a move ended, where it was.
+        let view = canvas(overrides: Self.fireInTheOpen)
+        var ended = 0
+        view.onEnd = { ended += 1 }
+        let start = center(view.frame(for: .fire))
+        let finger = Finger(at: start)
+        view.touchesBegan([finger], with: nil)
+        finger.at = CGPoint(x: start.x + 30, y: start.y)
+        view.touchesMoved([finger], with: nil)
+        view.touchesCancelled([finger], with: nil)
+        XCTAssertEqual(ended, 1)
+        view.layoutIfNeeded()
+        let moved = view.frame(for: .fire)
+        XCTAssertEqual(moved.midX, start.x + 30, accuracy: 0.001)
+        finger.at = CGPoint(x: 100, y: 100)
+        view.touchesMoved([finger], with: nil)
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.frame(for: .fire), moved, "a cancelled finger went on moving the button")
+
+        // A pinch cancelled, both fingers at once, is a pinch ended, and
+        // the canvas takes the next touch as a first finger.
+        let first = Finger(at: CGPoint(x: 300, y: 100)), second = Finger(at: CGPoint(x: 400, y: 100))
+        view.touchesBegan([first], with: nil)
+        view.touchesBegan([second], with: nil)
+        second.at.x = 450
+        view.touchesMoved([second], with: nil)
+        XCTAssertEqual(view.overrides.diameter(for: .fire), 126)
+        view.touchesCancelled([first, second], with: nil)
+        XCTAssertEqual(ended, 2)
+        XCTAssertEqual(view.selection, .fire)
+
+        let next = Finger(at: center(view.frame(for: .fire)))
+        view.touchesBegan([next], with: nil)
+        next.at.x -= 25
+        view.touchesMoved([next], with: nil)
+        view.touchesEnded([next], with: nil)
+        view.layoutIfNeeded()
+        XCTAssertEqual(ended, 3)
+        XCTAssertEqual(view.frame(for: .fire).midX, moved.midX - 25, accuracy: 0.001)
     }
 
     // MARK: Rule 6: two fingers with nothing selected change nothing

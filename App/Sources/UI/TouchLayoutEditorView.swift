@@ -15,12 +15,12 @@ import SwiftUI
 /// The canvas now follows two fingers, and a pinch resizes the selected
 /// button from anywhere on it, so a 48 pt weapon button needs no room for
 /// them. The selected button carries a handle on its ring: one more small
-/// target, but only ever one, on the side facing the middle of the screen,
-/// and a touch on it wins over a button underneath. The slider and the menu
-/// stay as they were, because they are the controls VoiceOver and Switch
-/// Control can work, which the handle and the pinch are not: the handle is
-/// not an accessibility element. All three keep to the same range and show
-/// the same size as it changes.
+/// target, but only ever one, kept clear of the other buttons, and it takes
+/// no touch that is inside a button unless the touch is on its dot. The
+/// slider and the menu stay as they were, because they are the controls
+/// VoiceOver and Switch Control can work, which the handle and the pinch
+/// are not: the handle is not an accessibility element. All three keep to
+/// the same range and show the same size as it changes.
 ///
 /// Done saves (`TouchOverlayLayoutOverrides.save`), Cancel discards, Reset
 /// shows the default positions and sizes live and is saved by Done like any
