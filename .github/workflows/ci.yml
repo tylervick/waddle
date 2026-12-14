@@ -63,8 +63,9 @@ env:
   SIMULATOR_OS_DUO: "27.1"
 
 jobs:
-  # Four jobs that start together instead of one job that ran them in a row:
-  # the shell suites here, and one unit-test leg per simulator below. Measured
+  # Separate jobs instead of one job that ran them in a row: the shell suites
+  # here (and, since 2026-12-14, the ones in helper-suites-linux, which need
+  # no Mac), and one unit-test leg per simulator below. Measured
   # over the 29 green runs before the split (2026-11-21/22), the single job was
   # a median 38.7 minutes: 8.3 of these suites, then 20.1 + 2.5 + 6.9 of the
   # three legs, each waiting for the one before it. Nothing in this job needs
@@ -109,10 +110,11 @@ jobs:
       # They guard the value both cache keys depend on, the check that stops
       # a stale engine from being shipped, and the release path.
       #
-      # This list must name EVERY Scripts/test-*.sh suite, not just the ones
-      # that guard the build: a suite missing from it is a suite nobody runs
-      # before merge. Scripts/check-suites-registered.sh, at the end of this
-      # step, refuses one that is missing (issue #454, where three were).
+      # This list and the one in helper-suites-linux below must between them
+      # name EVERY Scripts/test-*.sh suite, not just the ones that guard the
+      # build: a suite missing from both is a suite nobody runs before
+      # merge. Scripts/check-suites-registered.sh, at the end of this step,
+      # refuses one that is missing (issue #454, where three were).
       - name: Verify the build-script helpers
         run: |
           Scripts/test-engine-fingerprint.sh
@@ -211,24 +213,6 @@ jobs:
           Scripts/test-asc-jwt.sh
           Scripts/test-whats-to-test.sh
           Scripts/test-upload.sh
-          # Hermetic: gh and the feedback fetcher are stubs, and one case runs
-          # the real fetcher behind a curl stub. Guards testflight-feedback.yml,
-          # whose failure modes are a replayed backlog or a silently lost report.
-          Scripts/test-testflight-feedback-digest.sh
-          # Hermetic: the real digest behind curl and gh stubs; the curl stub
-          # refuses anything but GET. Guards apple-insights.yml, whose failure
-          # modes are a review posted twice or lost, or an account identifier
-          # printed to a public issue.
-          Scripts/test-apple-insights-digest.sh
-          # Hermetic: curl and the token minter are stubs. Guards
-          # promote-build.yml, which changes who receives a TestFlight build;
-          # its refusals (missing build, not VALID, missing group, failed
-          # read-back) are each a separate case.
-          Scripts/test-promote-build.sh
-          # Hermetic: a strict curl stub plays App Store Connect. It guards
-          # app-store-screenshots.yml, whose delete-then-upload would empty a
-          # live listing if the set-ownership check ever stopped biting.
-          Scripts/test-upload-screenshots.sh
           # The iPhone Duo inner-display leg (issue #409). The first stubs
           # orca and xcrun: the hook folds whichever simulator is selected in
           # Device Hub, so it must press nothing unless it has found its own.
@@ -238,26 +222,6 @@ jobs:
           Scripts/test-duo-pose-device-hub.sh
           Scripts/test-duo-layout-sweep.sh
           Scripts/test-capture-export.sh
-          # Hermetic too, with a stateful stub so the read-back is exercised.
-          # Guards app-store-listing.yml, which overwrites the store's text.
-          Scripts/test-update-store-listing.sh
-          Scripts/test-submit-for-review.sh
-          # Decides whether a merge to main ships a TestFlight build at all
-          # (the `testflight` job below calls testflight.yml, whose gate runs
-          # it). Hermetic: throwaway git repos in a temp dir, with a ceiling
-          # set so the no-repository cases cannot wander up into this
-          # checkout. It is the only pull-request-visible test of that gate --
-          # the workflow bash around it runs nowhere before merge.
-          Scripts/test-release-due.sh
-          # Hermetic: it clears GH_TOKEN/GITHUB_TOKEN and strips PATH itself,
-          # so it needs no credentials here and never reaches real GitHub.
-          # issue-format.yml runs it too, but that workflow fires on
-          # issues/schedule/workflow_dispatch only -- never on a pull request.
-          Scripts/test-check-issue-format.sh
-          # Hermetic: curl is a stub and the token a fake ASC_JWT. Guards the
-          # fetcher testflight-feedback.yml runs daily, which decides which
-          # TestFlight feedback is reported and marked seen.
-          Scripts/test-fetch-testflight-feedback.sh
           # Both need uv (installed above) and fetch the Pillow that
           # Scripts/build-mark.py.lock pins, with hashes; a failed download
           # says FETCH FAILED rather than failing as the artwork. They
@@ -328,6 +292,79 @@ jobs:
           # absent, orphaned assets. python3 only, no extra tooling.
           Scripts/check-icon-json.sh
 
+  # The helper suites whose scripts run on Ubuntu, on Ubuntu. Each script
+  # tested here is run by a workflow job with `runs-on: ubuntu-*` and by no
+  # macOS job: the App Store Connect workflows, issue-format.yml,
+  # testflight.yml's gate and ui-tests.yml's plan job. Until 2026-12-14 their
+  # suites ran in helper-suites above, under the macOS runner's bash 3.2 and
+  # BSD tools, which is not where the scripts run, and took a macOS runner's
+  # time on an account that gets five at once: measured over 2026-12-10 to
+  # 12-14, that job was a median 13.5 minutes and waited a median 24.6 for
+  # its runner on a pull request (p90 83). An Ubuntu job starts at once.
+  #
+  # What stays on macOS is every suite whose script a macOS job or a
+  # developer's Mac runs, and the suites that call xcrun, swiftc or uv.
+  # A suite belongs here only if its script runs on Ubuntu and nowhere else
+  # in a workflow; one that runs in both places stays above.
+  #
+  # Scripts/check-suites-registered.sh counts a suite in either job: both
+  # are in the `testflight` job's `needs:`, which is its rule.
+  helper-suites-linux:
+    name: Build-script helpers (Ubuntu)
+    runs-on: ubuntu-24.04
+    # Headroom, not a measurement.
+    timeout-minutes: 30
+    steps:
+      # Plain shallow checkout: every suite here builds its own fixtures.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Verify the build-script helpers that run on Ubuntu
+        run: |
+          # Hermetic: gh and the feedback fetcher are stubs, and one case runs
+          # the real fetcher behind a curl stub. Guards testflight-feedback.yml,
+          # whose failure modes are a replayed backlog or a silently lost report.
+          Scripts/test-testflight-feedback-digest.sh
+          # Hermetic: the real digest behind curl and gh stubs; the curl stub
+          # refuses anything but GET. Guards apple-insights.yml, whose failure
+          # modes are a review posted twice or lost, or an account identifier
+          # printed to a public issue.
+          Scripts/test-apple-insights-digest.sh
+          # Hermetic: curl and the token minter are stubs. Guards
+          # promote-build.yml, which changes who receives a TestFlight build;
+          # its refusals (missing build, not VALID, missing group, failed
+          # read-back) are each a separate case.
+          Scripts/test-promote-build.sh
+          # Hermetic: a strict curl stub plays App Store Connect. It guards
+          # app-store-screenshots.yml, whose delete-then-upload would empty a
+          # live listing if the set-ownership check ever stopped biting.
+          Scripts/test-upload-screenshots.sh
+          # Hermetic too, with a stateful stub so the read-back is exercised.
+          # Guards app-store-listing.yml, which overwrites the store's text.
+          Scripts/test-update-store-listing.sh
+          Scripts/test-submit-for-review.sh
+          # Decides whether a merge to main ships a TestFlight build at all
+          # (the `testflight` job below calls testflight.yml, whose gate runs
+          # it). Hermetic: throwaway git repos in a temp dir, with a ceiling
+          # set so the no-repository cases cannot wander up into this
+          # checkout. It is the only pull-request-visible test of that gate --
+          # the workflow bash around it runs nowhere before merge.
+          Scripts/test-release-due.sh
+          # Hermetic: it clears GH_TOKEN/GITHUB_TOKEN and strips PATH itself,
+          # so it needs no credentials here and never reaches real GitHub.
+          # issue-format.yml runs it too, but that workflow fires on
+          # issues/schedule/workflow_dispatch only -- never on a pull request.
+          Scripts/test-check-issue-format.sh
+          # Hermetic: curl is a stub and the token a fake ASC_JWT. Guards the
+          # fetcher testflight-feedback.yml runs daily, which decides which
+          # TestFlight feedback is reported and marked seen.
+          Scripts/test-fetch-testflight-feedback.sh
+          # Decides whether a push to main runs the UI tests at all
+          # (ui-tests.yml's plan job runs Scripts/ui-tests-due.sh). Throwaway
+          # git repos behind a gh stub that answers through the real jq, plus
+          # two live cases: nothing on its not-seen list is reached from
+          # ui-tests.yml, the setup action or App/project.yml.
+          Scripts/test-ui-tests-due.sh
+
   # One job per simulator, started together. They used to be three steps of
   # one job, and the order cost more than the work did. Over the same 29 green
   # runs the iPhone step was a median 20.7 minutes, of which:
@@ -360,6 +397,17 @@ jobs:
   # minutes rather than one for forty, on an account that runs five at a
   # time, so several pull requests at once queue behind each other sooner.
   #
+  # Re-measured over 2026-12-10 to 12-14 (59 runs), that last cost had come
+  # due. A leg was a median 28 minutes, not ten: about 2 compiling, 5.5 for
+  # the simulator's first boot and 17 to 23 of tests, 12 to 18 of them
+  # HeroCaptionFitTests alone. Five macOS jobs were running for 2,058 of the
+  # 5,635 minutes, and a pull request's legs waited a median 26 to 32
+  # minutes for a runner (p90 85 to 102). Going back to one job would not
+  # help: the three legs would take about 78 minutes in a row against 84
+  # side by side, so it frees no runner time to speak of and brings back
+  # three simulators on one machine. What was done instead is `max-parallel`
+  # below, the Ubuntu job above, and ui-tests.yml's Scripts/ui-tests-due.sh.
+  #
   # Not done, on purpose: building once and handing the products to the legs
   # (build-for-testing, an artifact, test-without-building), or caching
   # DerivedData. The compile is the two minutes above; an artifact hop or a
@@ -378,6 +426,18 @@ jobs:
       # sibling cancelled by fail-fast reads exactly like the unexplained
       # job-level cancellations issue #415 is counting.
       fail-fast: false
+      # A pull request starts two legs and queues the third when one ends;
+      # a push to main starts all three. The account runs five macOS jobs at
+      # a time and hands a free runner to the job that has waited longest
+      # (120 of 139 delayed starts over 2026-12-10 to 12-14 were the oldest
+      # job waiting), so a pull request that queued every leg at once stood
+      # ahead of every later merge's jobs, which are the ones a TestFlight
+      # build waits for: main's legs waited up to 107 minutes. Held back,
+      # a pull request's third leg queues behind a merge that arrived
+      # meanwhile. The cost is on an idle account, where a pull request's
+      # legs take two legs' time (about 56 minutes) instead of one. All
+      # three legs still run on every pull request.
+      max-parallel: ${{ github.event_name == 'pull_request' && 2 || 3 }}
       matrix:
         include:
           # The names are the ones the "Pick this leg's simulator" step
@@ -971,7 +1031,7 @@ jobs:
   # main's sha, there is no --pr, and there is no --no-set-current.
   revyl-main:
     name: Revyl current build
-    needs: [helper-suites, unit-tests]
+    needs: [helper-suites, helper-suites-linux, unit-tests]
     # REVYL-PAUSED 2026-11-11: see the note on changed-paths above.
     if: false && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: xcode-27
@@ -1030,9 +1090,9 @@ jobs:
   # quality: this runs only after the helper suites and every unit-test leg
   # passed on this exact commit, so a red build never reaches a tester.
   #
-  # Both names are load-bearing, and the list must grow with the jobs. What
-  # used to be one job, and so one name here, is now two: `helper-suites` and
-  # the `unit-tests` matrix, which stands for all of its legs -- a `needs:` on
+  # Every name is load-bearing, and the list must grow with the jobs. What
+  # used to be one job, and so one name here, is now three: `helper-suites`,
+  # `helper-suites-linux` and the `unit-tests` matrix, which stands for all of its legs -- a `needs:` on
   # a matrix job is satisfied only when every leg succeeded. A leg that
   # failed or was cancelled (issue #415) leaves this job skipped, because the
   # `if:` below calls no status function and so keeps its implicit
@@ -1055,7 +1115,7 @@ jobs:
   # definition for the merge path and the hand-dispatched path (dry runs,
   # retries, the cases the gate cannot see from git).
   testflight:
-    needs: [helper-suites, unit-tests]
+    needs: [helper-suites, helper-suites-linux, unit-tests]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # Read only: the called workflow pushes its build-N tag with
     # RELEASE_TAG_TOKEN rather than the job token (see testflight.yml's
