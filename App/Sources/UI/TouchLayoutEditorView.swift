@@ -19,14 +19,16 @@ import SwiftUI
 /// Done saves (`TouchOverlayLayoutOverrides.save`), Cancel discards, Reset
 /// shows the default positions and sizes live and is saved by Done like any
 /// other change.
+///
+/// What is being edited is not this view's own state: see
+/// `TouchLayoutEditorDraft`.
 struct TouchLayoutEditorView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var overrides = TouchOverlayLayoutOverrides.current()
-    @State private var selection: TouchOverlayControl?
+    @Bindable var draft: TouchLayoutEditorDraft
 
     var body: some View {
         ZStack(alignment: .top) {
-            TouchLayoutEditorCanvasRepresentable(overrides: $overrides, selection: $selection)
+            TouchLayoutEditorCanvasRepresentable(overrides: $draft.overrides, selection: $draft.selection)
                 .ignoresSafeArea()
 
             // The reader's size is the window less its safe area, which is
@@ -38,10 +40,10 @@ struct TouchLayoutEditorView: View {
                                                  left: proxy.safeAreaInsets.leading,
                                                  bottom: proxy.safeAreaInsets.bottom,
                                                  right: proxy.safeAreaInsets.trailing),
-                    overrides: $overrides, selection: $selection,
+                    overrides: $draft.overrides, selection: $draft.selection,
                     cancel: { dismiss() },
                     done: {
-                        overrides.save()
+                        draft.overrides.save()
                         dismiss()
                     })
                     .padding(.top, TouchLayoutEditorChrome.topPadding)
@@ -51,6 +53,35 @@ struct TouchLayoutEditorView: View {
         .tint(.white)
         .preferredColorScheme(.dark)
         .background(Color.black)
+    }
+}
+
+/// The layout editor's working copy: the table as the player has it now,
+/// saved or not, and the button whose size is on the slider.
+///
+/// Kept by whoever presents the editor (`SettingsPresentation`), not as
+/// `@State` in the editor, because the editor is not presented once. Turning
+/// an iPhone rebuilds the Control Feel sheet under it, and the cover goes
+/// down with the old sheet and is put up again over the new one, as a new
+/// view with new state: every button went back to where the saved layout
+/// has it, and Done saved that (issue #649). A fold does the same to every
+/// presentation of the panel (`PanelPresentation.swift`). The state that
+/// says the editor is still wanted has always outlived that; this is what
+/// it was showing.
+///
+/// `begin()` is the player opening the editor, and the only thing that
+/// loads the saved layout: an editor put up again must not.
+@MainActor
+@Observable
+final class TouchLayoutEditorDraft {
+    var overrides = TouchOverlayLayoutOverrides.none
+    var selection: TouchOverlayControl?
+
+    /// Starts over from the saved layout with nothing selected, dropping
+    /// whatever an editor closed with Cancel left here.
+    func begin(defaults: UserDefaults = .standard) {
+        overrides = .current(defaults: defaults)
+        selection = nil
     }
 }
 
@@ -305,6 +336,20 @@ struct TouchLayoutEditorSizeControl: View {
         TouchLayoutEditorCanvas.names[control] ?? control.rawValue
     }
 
+    /// The range the slider for `control` offers, or nil when there is
+    /// nothing to choose between: no room for a size above the smallest.
+    /// That is a window with no size, which is what the editor is laid out
+    /// in for a moment each time it is presented. `Slider` traps on a range
+    /// narrower than its step, and since the selection outlives a turn
+    /// (issue #649) an editor can be presented with a button already
+    /// selected, so the slider is left out until there is a range.
+    static func sliderRange(for control: TouchOverlayControl,
+                            in layout: TouchOverlayLayout) -> ClosedRange<Double>? {
+        let range = layout.diameterRange(for: control)
+        guard range.upperBound - range.lowerBound >= step else { return nil }
+        return Double(range.lowerBound) ... Double(range.upperBound)
+    }
+
     /// What the menu's label says: which button, and how big.
     static func title(for selection: TouchOverlayControl?, in layout: TouchOverlayLayout) -> String {
         guard let control = selection else { return "Button Size" }
@@ -335,16 +380,14 @@ struct TouchLayoutEditorSizeControl: View {
             }
             .accessibilityIdentifier("layoutEditorSizeMenu")
 
-            if let control = selection {
-                // The layout's range, not the stored one: every position in
-                // it draws a different size, and none draws bigger for
-                // being moved towards smaller.
-                let range = layout.diameterRange(for: control)
+            // The layout's range, not the stored one: every position in
+            // it draws a different size, and none draws bigger for
+            // being moved towards smaller.
+            if let control = selection, let range = Self.sliderRange(for: control, in: layout) {
                 Slider(value: Binding(
                     get: { Double(Self.diameter(of: control, in: layout)) },
                     set: { overrides.setDiameter(CGFloat($0), for: control) }),
-                       in: Double(range.lowerBound) ... Double(range.upperBound),
-                       step: Double(Self.step)) {
+                       in: range, step: Double(Self.step)) {
                     Text("\(Self.name(of: control)) size")
                 }
                 .accessibilityValue("\(Self.percent(of: control, in: layout)) percent")
