@@ -4,7 +4,7 @@ import SwiftUI
 /// (issue #115), opened from Control Feel's "Edit Layout…". The canvas is the
 /// UIKit `TouchLayoutEditorCanvas`, filling the screen under the safe areas
 /// so its geometry is the session overlay's; a small pill at the top centre
-/// carries Cancel, Reset and Done (`TouchLayoutEditorToolbar`). Top centre
+/// carries Cancel, Undo, Redo, Reset and Done (`TouchLayoutEditorToolbar`). Top centre
 /// because that is the one band the default arrangement leaves empty in both
 /// orientations: MAP and MENU hold the corners, the clusters are at the bottom.
 ///
@@ -18,7 +18,8 @@ import SwiftUI
 ///
 /// Done saves (`TouchOverlayLayoutOverrides.save`), Cancel discards, Reset
 /// shows the default positions and sizes live and is saved by Done like any
-/// other change.
+/// other change. Undo and Redo walk the steps taken in this visit (issue
+/// #676): a drag, one touch of the slider and each Reset are a step each.
 ///
 /// What is being edited is not this view's own state: see
 /// `TouchLayoutEditorDraft`.
@@ -28,7 +29,7 @@ struct TouchLayoutEditorView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            TouchLayoutEditorCanvasRepresentable(overrides: $draft.overrides, selection: $draft.selection)
+            TouchLayoutEditorCanvasRepresentable(draft: draft)
                 .ignoresSafeArea()
 
             // The reader's size is the window less its safe area, which is
@@ -40,10 +41,10 @@ struct TouchLayoutEditorView: View {
                                                  left: proxy.safeAreaInsets.leading,
                                                  bottom: proxy.safeAreaInsets.bottom,
                                                  right: proxy.safeAreaInsets.trailing),
-                    overrides: $draft.overrides, selection: $draft.selection,
+                    draft: draft,
                     cancel: { dismiss() },
                     done: {
-                        draft.overrides.save()
+                        draft.save()
                         dismiss()
                     })
                     .padding(.top, TouchLayoutEditorChrome.topPadding)
@@ -74,14 +75,126 @@ struct TouchLayoutEditorView: View {
 @MainActor
 @Observable
 final class TouchLayoutEditorDraft {
-    var overrides = TouchOverlayLayoutOverrides.none
-    var selection: TouchOverlayControl?
+    /// The working copy and the steps that led to it (issue #676). Here and
+    /// not in the editor's `@State` for the reason the working copy is: a
+    /// turn must not empty Undo.
+    private(set) var history = TouchLayoutEditHistory(TouchOverlayLayoutOverrides.none)
+    var selection: TouchOverlayControl? {
+        // Choosing another button is not a step, but it is where one stops:
+        // a size changed by VoiceOver's increments reports no end of its own.
+        didSet { if selection != oldValue { history.endStep() } }
+    }
 
-    /// Starts over from the saved layout with nothing selected, dropping
-    /// whatever an editor closed with Cancel left here.
+    /// The table as the player has it now. A write is part of the step in
+    /// progress until `endStep()`: a drag and a slider write many times
+    /// between finger down and finger up.
+    var overrides: TouchOverlayLayoutOverrides {
+        get { history.value }
+        set { history.value = newValue }
+    }
+
+    var canUndo: Bool { history.canUndo }
+    var canRedo: Bool { history.canRedo }
+    /// Whether anything differs from how the editor was opened, which is
+    /// when As It Was has something to do.
+    var canRevert: Bool { history.canRevert }
+
+    /// Starts over from the saved layout with nothing selected and nothing
+    /// to undo, dropping whatever an editor closed with Cancel left here.
     func begin(defaults: UserDefaults = .standard) {
-        overrides = .current(defaults: defaults)
+        history = TouchLayoutEditHistory(.current(defaults: defaults))
         selection = nil
+    }
+
+    /// Done: saves the table on screen, which after an Undo is the one
+    /// Undo went back to.
+    func save(to defaults: UserDefaults = .standard) { overrides.save(to: defaults) }
+
+    /// A gesture ended: what it changed is one step.
+    func endStep() { history.endStep() }
+    func undo() { history.undo() }
+    func redo() { history.redo() }
+    /// Reset's Default Layout: no button moved or resized, as one step.
+    func resetToDefault() { history.apply(.none) }
+    /// Reset's As It Was: the table the editor was opened with, as one step.
+    func revert() { history.revert() }
+}
+
+/// The steps taken on one value since it was opened, for Undo and Redo
+/// (issue #676).
+///
+/// It does not care what the value is, only that two can be compared: a
+/// step is the value before it, kept whole. The layout editor's is one
+/// table of offsets and sizes today.
+///
+/// `value` is written freely while a gesture is under way, and `endStep()`
+/// says the gesture is over: everything written since the last step becomes
+/// one. Nothing has to say a gesture began. Writes that no `endStep()` ever
+/// follows are not lost either: they are an open step, which Undo takes
+/// back like any other, and which empties Redo the moment it differs from
+/// the last step. So what the buttons offer is always worked out from the
+/// value itself, and cannot fall out of step with it.
+///
+/// A change made in one go (a reset, a paste) is `apply(_:)`.
+struct TouchLayoutEditHistory<Value: Equatable>: Equatable {
+    /// The value as it stands, open step included.
+    var value: Value
+    /// The value when the history began.
+    let opened: Value
+    /// The value at the end of the last step.
+    private var settled: Value
+    /// The value before each step, oldest first.
+    private var undoable: [Value] = []
+    /// The value after each step taken back, the next to put back last.
+    private var redoable: [Value] = []
+
+    init(_ value: Value) {
+        self.value = value
+        opened = value
+        settled = value
+    }
+
+    /// Whether writes have been made since the last step.
+    private var hasOpenStep: Bool { value != settled }
+
+    var canUndo: Bool { hasOpenStep || !undoable.isEmpty }
+    /// A change made after an Undo empties Redo, and an open step is one.
+    var canRedo: Bool { !hasOpenStep && !redoable.isEmpty }
+    var canRevert: Bool { value != opened }
+
+    /// Closes the open step, if anything was written. A gesture that ended
+    /// where it began is no step.
+    mutating func endStep() {
+        guard hasOpenStep else { return }
+        undoable.append(settled)
+        redoable.removeAll()
+        settled = value
+    }
+
+    /// Replaces the value as a step of its own.
+    mutating func apply(_ new: Value) {
+        endStep()
+        value = new
+        endStep()
+    }
+
+    /// Back to the value the history began with, as a step.
+    mutating func revert() { apply(opened) }
+
+    mutating func undo() {
+        endStep()
+        guard let previous = undoable.popLast() else { return }
+        redoable.append(value)
+        value = previous
+        settled = previous
+    }
+
+    mutating func redo() {
+        endStep()
+        guard let next = redoable.popLast() else { return }
+        undoable.append(value)
+        value = next
+        settled = next
     }
 }
 
@@ -105,8 +218,7 @@ struct TouchLayoutEditorChrome: View {
     /// out in, and the insets that were taken off it.
     let safeAreaSize: CGSize
     var safeAreaInsets: UIEdgeInsets = .zero
-    @Binding var overrides: TouchOverlayLayoutOverrides
-    @Binding var selection: TouchOverlayControl?
+    @Bindable var draft: TouchLayoutEditorDraft
     let cancel: () -> Void
     let done: () -> Void
 
@@ -163,7 +275,7 @@ struct TouchLayoutEditorChrome: View {
             buttons: Self.defaultFrames(in: safeAreaSize, insets: safeAreaInsets)
         ) {
             ViewThatFits(in: .vertical) {
-                if selection == nil { stack(withHint: true) }
+                if draft.selection == nil { stack(withHint: true) }
                 stack(withHint: false)
             }
         }
@@ -171,7 +283,10 @@ struct TouchLayoutEditorChrome: View {
 
     private func stack(withHint: Bool) -> some View {
         VStack(spacing: Self.spacing) {
-            TouchLayoutEditorToolbar(cancel: cancel, reset: { overrides = .none }, done: done)
+            TouchLayoutEditorToolbar(
+                canUndo: draft.canUndo, canRedo: draft.canRedo, canRevert: draft.canRevert,
+                cancel: cancel, undo: { draft.undo() }, redo: { draft.redo() },
+                resetToDefault: { draft.resetToDefault() }, revert: { draft.revert() }, done: done)
             if withHint {
                 Text(Self.hint)
                     .font(.footnote)
@@ -179,8 +294,9 @@ struct TouchLayoutEditorChrome: View {
                     .multilineTextAlignment(.center)
             }
             TouchLayoutEditorSizeControl(
-                overrides: $overrides, selection: $selection,
-                layout: Self.layout(in: safeAreaSize, insets: safeAreaInsets, overrides: overrides))
+                overrides: $draft.overrides, selection: $draft.selection,
+                layout: Self.layout(in: safeAreaSize, insets: safeAreaInsets, overrides: draft.overrides),
+                endStep: { draft.endStep() })
                 .frame(maxWidth: TouchLayoutEditorSizeControl.maximumWidth)
         }
     }
@@ -224,15 +340,28 @@ struct TouchLayoutEditorChromeFit: Layout {
     }
 }
 
-/// Cancel, Reset and Done, in the pill at the top of the layout editor.
+/// Cancel, Undo, Redo, Reset and Done, in the pill at the top of the layout
+/// editor.
 ///
 /// The band between MAP and MENU is narrow on a phone held upright
-/// (`availableWidth(in:)`), and the three words do not fit across it at every
-/// text size: at the largest accessibility size they need about 480 pt. A row
+/// (`availableWidth(in:)`), and the five do not fit across it at every text
+/// size: at the largest accessibility size they need about 620 pt. A row
 /// that is merely squeezed breaks each word two letters to a line (issue
-/// #422), so the words are never squeezed. Each is one line at its own width,
-/// and when the row does not fit the offered width the three stand in a
-/// column instead, which fits at every size.
+/// #422), so nothing is ever squeezed. Each word is one line at its own
+/// width, and the toolbar is the first of three arrangements that fits the
+/// offered width:
+///
+/// 1. One row of all five.
+/// 2. Two rows: the three words, as the toolbar was before Undo (issue
+///    #676), over the two arrows. This is a phone held upright from the
+///    text size above the default.
+/// 3. A column of three, which fits at every size: Cancel, a menu, Done.
+///    The menu holds Undo, Redo and Reset's two choices. Five lines, or
+///    four with the arrows sharing one, do not fit: at the two largest
+///    text sizes on a closed iPhone Duo or a 360 pt phone the column of
+///    three words already came within 12 pt of the buttons under the size
+///    control (`TouchLayoutEditorChrome.availableHeight`), and a toolbar a
+///    line taller covers them.
 struct TouchLayoutEditorToolbar: View {
     /// Kept clear between the toolbar and each of MAP and MENU.
     static let clearance: CGFloat = 8
@@ -252,7 +381,12 @@ struct TouchLayoutEditorToolbar: View {
         return max(minimumWidth, band - clearance * 2)
     }
 
-    static let rowSpacing: CGFloat = 18
+    /// Between two neighbours in a row. It was 18 pt between three words;
+    /// at 12 pt the row of five fits the band of a phone held upright at
+    /// the default text size. Each button's touch area takes in half the
+    /// gap on either side (`target`), so the arrows are not the 19 pt
+    /// targets they are drawn as.
+    static let rowSpacing: CGFloat = 12
     static let columnSpacing: CGFloat = 10
     static let horizontalPadding: CGFloat = 16
     static let verticalPadding: CGFloat = 8
@@ -260,40 +394,148 @@ struct TouchLayoutEditorToolbar: View {
     /// whole width at each end, and would cut across the first and last word.
     static let columnCornerRadius: CGFloat = 22
 
+    static let undoSymbol = "arrow.uturn.backward"
+    static let redoSymbol = "arrow.uturn.forward"
+    static let moreSymbol = "ellipsis.circle"
+
+    /// Whether there is a step to take back, one to put back, and anything
+    /// that differs from how the editor was opened.
+    var canUndo = false
+    var canRedo = false
+    var canRevert = false
     let cancel: () -> Void
-    let reset: () -> Void
+    var undo: () -> Void = {}
+    var redo: () -> Void = {}
+    /// Reset's two choices (issue #676): the shipped layout, and the one
+    /// the editor was opened with.
+    var resetToDefault: () -> Void = {}
+    var revert: () -> Void = {}
     let done: () -> Void
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: Self.rowSpacing) { buttons }
-                .padding(.horizontal, Self.horizontalPadding)
-                .padding(.vertical, Self.verticalPadding)
-                .background(Color.white.opacity(0.12), in: Capsule())
-            VStack(spacing: Self.columnSpacing) { buttons }
-                .padding(.horizontal, Self.horizontalPadding)
-                .padding(.vertical, Self.verticalPadding)
-                .background(Color.white.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: Self.columnCornerRadius))
+            HStack(spacing: 0) {
+                cancelButton
+                undoButton
+                redoButton
+                resetMenu
+                doneButton
+            }
+            .modifier(Pill(shape: Capsule()))
+
+            VStack(spacing: Self.columnSpacing) {
+                HStack(spacing: 0) {
+                    cancelButton
+                    resetMenu
+                    doneButton
+                }
+                HStack(spacing: Self.rowSpacing) {
+                    undoButton
+                    redoButton
+                }
+            }
+            .modifier(Pill(shape: RoundedRectangle(cornerRadius: Self.columnCornerRadius)))
+
+            VStack(spacing: Self.columnSpacing) {
+                cancelButton
+                moreMenu
+                doneButton
+            }
+            .modifier(Pill(shape: RoundedRectangle(cornerRadius: Self.columnCornerRadius)))
         }
+    }
+
+    /// The pill round an arrangement. The padding at its sides is less
+    /// half a gap, which every button carries inside itself.
+    private struct Pill<Background: Shape>: ViewModifier {
+        let shape: Background
+
+        func body(content: Content) -> some View {
+            content
+                .padding(.horizontal, TouchLayoutEditorToolbar.horizontalPadding
+                         - TouchLayoutEditorToolbar.rowSpacing / 2)
+                .padding(.vertical, TouchLayoutEditorToolbar.verticalPadding)
+                .background(Color.white.opacity(0.12), in: shape)
+        }
+    }
+
+    /// A button's label with half the gap to each neighbour inside it, so
+    /// that a touch in the gap goes to the nearer button and not to the
+    /// canvas underneath.
+    private func target(_ label: some View) -> some View {
+        label
+            .padding(.horizontal, Self.rowSpacing / 2)
+            .contentShape(Rectangle())
     }
 
     /// `fixedSize` is what keeps a word whole: without it a label offered
     /// less than its width wraps inside the word rather than overflow.
-    @ViewBuilder private var buttons: some View {
-        Button("Cancel", action: cancel)
-            .lineLimit(1)
-            .fixedSize()
+    private func word(_ text: String) -> some View {
+        target(Text(text).lineLimit(1).fixedSize())
+    }
+
+    private var cancelButton: some View {
+        Button(action: cancel) { word("Cancel") }
             .accessibilityIdentifier("layoutEditorCancelButton")
-        Button("Reset", action: reset)
-            .lineLimit(1)
-            .fixedSize()
-            .accessibilityIdentifier("layoutEditorResetButton")
-        Button("Done", action: done)
-            .fontWeight(.semibold)
-            .lineLimit(1)
-            .fixedSize()
+    }
+
+    private var doneButton: some View {
+        Button(action: done) { word("Done").fontWeight(.semibold) }
             .accessibilityIdentifier("layoutEditorDoneButton")
+    }
+
+    private var undoButton: some View {
+        Button(action: undo) { target(Image(systemName: Self.undoSymbol)) }
+            .disabled(!canUndo)
+            .accessibilityLabel("Undo")
+            .accessibilityIdentifier("layoutEditorUndoButton")
+    }
+
+    private var redoButton: some View {
+        Button(action: redo) { target(Image(systemName: Self.redoSymbol)) }
+            .disabled(!canRedo)
+            .accessibilityLabel("Redo")
+            .accessibilityIdentifier("layoutEditorRedoButton")
+    }
+
+    /// Reset's two choices. No confirmation before either: Undo takes a
+    /// reset back.
+    @ViewBuilder private var resetChoices: some View {
+        Button("Default Layout", action: resetToDefault)
+            .accessibilityIdentifier("layoutEditorResetToDefaultButton")
+        Button("As It Was", action: revert)
+            .disabled(!canRevert)
+            .accessibilityIdentifier("layoutEditorRevertButton")
+    }
+
+    private var resetMenu: some View {
+        Menu {
+            resetChoices
+        } label: {
+            word("Reset")
+        }
+        .accessibilityIdentifier("layoutEditorResetButton")
+    }
+
+    /// The column's middle line: Undo, Redo and Reset's choices in one
+    /// menu, under the identifier the Reset menu has in a row.
+    private var moreMenu: some View {
+        Menu {
+            Button(action: undo) { Label("Undo", systemImage: Self.undoSymbol) }
+                .disabled(!canUndo)
+                .accessibilityIdentifier("layoutEditorUndoButton")
+            Button(action: redo) { Label("Redo", systemImage: Self.redoSymbol) }
+                .disabled(!canRedo)
+                .accessibilityIdentifier("layoutEditorRedoButton")
+            // A Divider and not a Section: a button in a menu's Section
+            // loses its accessibility identifier.
+            Divider()
+            resetChoices
+        } label: {
+            target(Image(systemName: Self.moreSymbol))
+        }
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("layoutEditorResetButton")
     }
 }
 
@@ -312,6 +554,10 @@ struct TouchLayoutEditorSizeControl: View {
     /// The canvas's layout for the table as it stands: it knows what each
     /// size is drawn at here, and which sizes draw differently.
     let layout: TouchOverlayLayout
+    /// Called when a touch of the slider begins and when it ends, so that
+    /// one touch is one step to undo however many sizes it passed through
+    /// (issue #676).
+    var endStep: () -> Void = {}
 
     /// The widest the control is drawn. The band between MAP and MENU is
     /// over a thousand points on an iPad, and a slider that long is all
@@ -387,9 +633,9 @@ struct TouchLayoutEditorSizeControl: View {
                 Slider(value: Binding(
                     get: { Double(Self.diameter(of: control, in: layout)) },
                     set: { overrides.setDiameter(CGFloat($0), for: control) }),
-                       in: range, step: Double(Self.step)) {
-                    Text("\(Self.name(of: control)) size")
-                }
+                       in: range, step: Double(Self.step),
+                       label: { Text("\(Self.name(of: control)) size") },
+                       onEditingChanged: { _ in endStep() })
                 .accessibilityValue("\(Self.percent(of: control, in: layout)) percent")
                 .accessibilityIdentifier("layoutEditorSizeSlider")
             }
@@ -401,29 +647,43 @@ struct TouchLayoutEditorSizeControl: View {
     }
 }
 
-/// Hosts the UIKit canvas and keeps the SwiftUI copy of the table and the
-/// canvas's working copy equal in both directions: a drag reports up through
-/// `onChange`, Reset and the size slider flow down through `updateUIView`.
-/// The selection goes both ways the same way. Equality is checked before
-/// writing down so the round trip settles instead of looping.
-private struct TouchLayoutEditorCanvasRepresentable: UIViewRepresentable {
-    @Binding var overrides: TouchOverlayLayoutOverrides
-    @Binding var selection: TouchOverlayControl?
+/// Hosts the UIKit canvas and keeps the draft's table and the canvas's
+/// working copy equal in both directions: a drag reports up through
+/// `onChange`, and Undo, Redo, Reset and the size slider flow down through
+/// `updateUIView`. The selection goes both ways the same way. Equality is
+/// checked before writing down so the round trip settles instead of looping.
+///
+/// The canvas also says when a gesture is over (`onEnd`), which is where a
+/// step to undo stops (issue #676).
+struct TouchLayoutEditorCanvasRepresentable: UIViewRepresentable {
+    let draft: TouchLayoutEditorDraft
+
+    /// Everything the canvas tells the draft. Apart from the view so that
+    /// the tests drive the editor's own wiring.
+    static func connect(_ canvas: TouchLayoutEditorCanvas, to draft: TouchLayoutEditorDraft) {
+        canvas.onChange = { [draft] in draft.overrides = $0 }
+        canvas.onSelect = { [draft] in draft.selection = $0 }
+        canvas.onEnd = { [draft] in draft.endStep() }
+    }
+
+    /// Everything the draft tells the canvas.
+    static func update(_ canvas: TouchLayoutEditorCanvas, from draft: TouchLayoutEditorDraft) {
+        if canvas.overrides != draft.overrides {
+            canvas.overrides = draft.overrides
+        }
+        if canvas.selection != draft.selection {
+            canvas.selection = draft.selection
+        }
+    }
 
     func makeUIView(context: Context) -> TouchLayoutEditorCanvas {
-        let canvas = TouchLayoutEditorCanvas(overrides: overrides)
-        canvas.selection = selection
-        canvas.onChange = { overrides = $0 }
-        canvas.onSelect = { selection = $0 }
+        let canvas = TouchLayoutEditorCanvas(overrides: draft.overrides)
+        canvas.selection = draft.selection
+        Self.connect(canvas, to: draft)
         return canvas
     }
 
     func updateUIView(_ canvas: TouchLayoutEditorCanvas, context: Context) {
-        if canvas.overrides != overrides {
-            canvas.overrides = overrides
-        }
-        if canvas.selection != selection {
-            canvas.selection = selection
-        }
+        Self.update(canvas, from: draft)
     }
 }

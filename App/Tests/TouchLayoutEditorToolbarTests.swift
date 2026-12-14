@@ -3,18 +3,21 @@ import UIKit
 import XCTest
 @testable import Waddle
 
-/// The layout editor's Cancel / Reset / Done toolbar at every text size
-/// (issue #422). In the band between MAP and MENU of a closed iPhone Duo the
+/// The layout editor's toolbar at every text size (issue #422): Cancel,
+/// Undo, Redo, Reset and Done since issue #676, and Cancel, Reset and Done
+/// before it. In the band between MAP and MENU of a closed iPhone Duo the
 /// three words used to share one squeezed row, and at the largest
 /// accessibility size each broke two letters to a line.
 ///
 /// The toolbar is measured as SwiftUI lays it out, in a hosting controller,
 /// with the text size set in the environment so the answer does not follow
 /// the simulator's own setting. What a whole word needs is measured
-/// separately, from `UIFont`, and the two are compared: a toolbar one line
-/// tall cannot have broken a word, and a taller one must be exactly as wide
-/// as its widest whole word needs. The squeezed row was neither (204 pt tall
-/// and 251 pt wide where the widest word needs about 190).
+/// separately, from `UIFont`, and what an arrow needs by hosting the symbol
+/// alone, and the two are compared: a toolbar one line tall cannot have
+/// broken a word, and a taller one must be exactly as wide as the whole
+/// words of one of its other two arrangements need. The squeezed row was
+/// neither (204 pt tall and 251 pt wide where the widest word needs about
+/// 190).
 @MainActor
 final class TouchLayoutEditorToolbarTests: XCTestCase {
 
@@ -26,10 +29,59 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
                                              CGSize(width: 466, height: 678)]
 
     private func fittedSize(_ size: DynamicTypeSize, offered width: CGFloat) -> CGSize {
-        let toolbar = TouchLayoutEditorToolbar(cancel: {}, reset: {}, done: {})
+        let toolbar = TouchLayoutEditorToolbar(cancel: {}, done: {})
             .environment(\.dynamicTypeSize, size)
         let host = UIHostingController(rootView: toolbar)
         return host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
+
+    /// The size a symbol is drawn at `size`, alone: a font cannot say
+    /// (docs/learnings/words-broken-mid-word-at-accessibility-sizes.md).
+    private func symbol(_ name: String, _ size: DynamicTypeSize) -> CGSize {
+        let image = Image(systemName: name).environment(\.dynamicTypeSize, size)
+        return UIHostingController(rootView: image)
+            .sizeThatFits(in: CGSize(width: CGFloat(2000), height: CGFloat(2000)))
+    }
+
+    /// What the toolbar's three arrangements come to at `size`, from its
+    /// parts measured one at a time.
+    private struct Arrangements {
+        let lineHeight: CGFloat
+        /// All five in one row.
+        let row: CGSize
+        /// The three words over the two arrows.
+        let twoRows: CGSize
+        /// Cancel, the menu's symbol, Done.
+        let column: CGSize
+    }
+
+    private func arrangements(_ size: DynamicTypeSize) -> Arrangements {
+        let (widths, lineHeight) = words(size)
+        let undo = symbol(TouchLayoutEditorToolbar.undoSymbol, size)
+        let redo = symbol(TouchLayoutEditorToolbar.redoSymbol, size)
+        let more = symbol(TouchLayoutEditorToolbar.moreSymbol, size)
+        let spacing = TouchLayoutEditorToolbar.rowSpacing
+        let sides = TouchLayoutEditorToolbar.horizontalPadding * 2
+        let ends = TouchLayoutEditorToolbar.verticalPadding * 2
+        let gap = TouchLayoutEditorToolbar.columnSpacing
+        let threeWords = widths.reduce(0, +) + spacing * 2
+        return Arrangements(
+            lineHeight: lineHeight,
+            row: CGSize(width: threeWords + undo.width + redo.width + spacing * 2 + sides,
+                        height: max(lineHeight, undo.height, redo.height) + ends),
+            twoRows: CGSize(width: threeWords + sides,
+                            height: lineHeight + max(undo.height, redo.height) + gap + ends),
+            column: CGSize(width: max(widths.max() ?? 0, more.width) + sides,
+                           height: lineHeight * 2 + max(lineHeight, more.height) + gap * 2 + ends))
+    }
+
+    /// Which of the three a toolbar `height` tall is, by how many lines
+    /// that is: 1, 2 or 3.
+    private func lines(_ height: CGFloat, _ size: DynamicTypeSize) -> Int {
+        let expected = arrangements(size)
+        if height < (expected.row.height + expected.twoRows.height) / 2 { return 1 }
+        if height < (expected.twoRows.height + expected.column.height) / 2 { return 2 }
+        return 3
     }
 
     /// The width each word needs on one line at `size`, and the line's height.
@@ -63,37 +115,48 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
             for size in DynamicTypeSize.allCases {
                 let fitted = fittedSize(size, offered: band)
                 let (widths, lineHeight) = words(size)
-                let context = "\(size) in \(band) pt: toolbar \(fitted), words \(widths), line \(lineHeight)"
-                let padding = TouchLayoutEditorToolbar.horizontalPadding * 2
+                let expected = arrangements(size)
+                let context = "\(size) in \(band) pt: toolbar \(fitted), words \(widths), line \(lineHeight), "
+                    + "arrangements \(expected)"
 
                 XCTAssertLessThanOrEqual(fitted.width, band + 0.5,
                                          "the toolbar is wider than the band between MAP and MENU: \(context)")
 
-                if fitted.height < lineHeight * 1.5 + TouchLayoutEditorToolbar.verticalPadding * 2 {
-                    // One line tall: a row, and as wide as three whole words.
-                    let row = widths.reduce(0, +) + TouchLayoutEditorToolbar.rowSpacing * 2 + padding
-                    XCTAssertEqual(fitted.width, row, accuracy: 6, "a row of other than whole words: \(context)")
-                } else {
+                switch lines(fitted.height, size) {
+                case 1:
+                    // One line tall: a row, and as wide as three whole
+                    // words and two arrows.
+                    XCTAssertEqual(fitted.width, expected.row.width, accuracy: 6,
+                                   "a row of other than whole words: \(context)")
+                    XCTAssertEqual(fitted.height, expected.row.height, accuracy: 6,
+                                   "a row of other than one line: \(context)")
+                    XCTAssertLessThan(fitted.height, lineHeight * 1.5 + TouchLayoutEditorToolbar.verticalPadding * 2,
+                                      "a row taller than a line: \(context)")
+                case 2:
+                    // Two lines: the three whole words in a row, and the
+                    // arrows under them.
+                    XCTAssertEqual(fitted.width, expected.twoRows.width, accuracy: 6,
+                                   "two lines tall, and not a row of three whole words: \(context)")
+                    XCTAssertEqual(fitted.height, expected.twoRows.height, accuracy: 6,
+                                   "two rows of other than two lines: \(context)")
+                default:
                     // Taller: it must be the column, as wide as its widest
                     // whole word and three lines tall. A squeezed row is
                     // wider than that and its words are in pieces.
-                    let column = (widths.max() ?? 0) + padding
-                    XCTAssertEqual(fitted.width, column, accuracy: 4,
-                                   "taller than one line, and not a column of whole words: \(context)")
-                    let height = lineHeight * 3 + TouchLayoutEditorToolbar.columnSpacing * 2
-                        + TouchLayoutEditorToolbar.verticalPadding * 2
-                    XCTAssertEqual(fitted.height, height, accuracy: 6,
+                    XCTAssertEqual(fitted.width, expected.column.width, accuracy: 4,
+                                   "taller than two lines, and not a column of whole words: \(context)")
+                    XCTAssertEqual(fitted.height, expected.column.height, accuracy: 6,
                                    "a column of other than three lines: \(context)")
                 }
             }
         }
     }
 
-    /// Both arrangements are really used on a closed Duo: a row at the
-    /// default size, where nothing was wrong and nothing should move, and
-    /// the column at the largest accessibility size, where the row does not
-    /// fit. Without this the test above could pass on a toolbar that is
-    /// always a column.
+    /// Every arrangement is really used on a closed Duo: a row at the
+    /// default size, where nothing was wrong and nothing should move, the
+    /// column at the largest accessibility size, where no row fits, and
+    /// two rows at the largest ordinary size between them. Without this
+    /// the test above could pass on a toolbar that is always a column.
     func testADefaultSizeRowAndALargestSizeColumn() {
         let band = TouchLayoutEditorToolbar.availableWidth(in: Self.closedDuoSafeAreas[0])
         let chrome = TouchLayoutEditorToolbar.verticalPadding * 2
@@ -101,17 +164,53 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
                           words(.large).lineHeight * 1.5 + chrome)
         XCTAssertGreaterThan(fittedSize(.accessibility5, offered: band).height,
                              words(.accessibility5).lineHeight * 2.5 + chrome)
+        XCTAssertEqual(lines(fittedSize(.large, offered: band).height, .large), 1)
+        XCTAssertEqual(lines(fittedSize(.xxxLarge, offered: band).height, .xxxLarge), 2)
+        XCTAssertEqual(lines(fittedSize(.accessibility5, offered: band).height, .accessibility5), 3)
+    }
+
+    /// The row of five is what an ordinary phone held upright shows at the
+    /// default text size, not only a Duo: 402 pt wide less nothing.
+    func testAnUprightPhoneHasTheRowAtTheDefaultTextSize() {
+        let band = TouchLayoutEditorToolbar.availableWidth(in: CGSize(width: 402, height: 778))
+        let fitted = fittedSize(.large, offered: band)
+        XCTAssertEqual(lines(fitted.height, .large), 1, "\(fitted) in \(band)")
+        XCTAssertEqual(fitted.width, arrangements(.large).row.width, accuracy: 6)
+    }
+
+    /// The column is never taller than the column of three words was
+    /// before Undo, by more than its menu's symbol is taller than a word:
+    /// the chrome has no height to give it at the largest text sizes
+    /// (`testTheChromeNeverCoversAButtonAtItsDefaultPlace`). Undo and Redo
+    /// as lines of their own would be two lines more.
+    func testTheColumnIsThreeLinesAtEveryTextSize() {
+        for size in DynamicTypeSize.allCases {
+            let fitted = fittedSize(size, offered: TouchLayoutEditorToolbar.minimumWidth)
+            let lineHeight = words(size).lineHeight
+            let threeWords = lineHeight * 3 + TouchLayoutEditorToolbar.columnSpacing * 2
+                + TouchLayoutEditorToolbar.verticalPadding * 2
+            // Narrower than any row at the small sizes, where the column
+            // is as wide as the widest word.
+            guard fitted.width <= arrangements(size).column.width + 4 else { continue }
+            XCTAssertEqual(lines(fitted.height, size), 3, "\(size): \(fitted)")
+            XCTAssertLessThan(fitted.height, threeWords + lineHeight * 0.25, "\(size): \(fitted)")
+        }
+        // And the loop above did look at the column, at the size that matters.
+        let largest = fittedSize(.accessibility5, offered: TouchLayoutEditorToolbar.minimumWidth)
+        XCTAssertLessThanOrEqual(largest.width, arrangements(.accessibility5).column.width + 4)
     }
 
     /// Where there is room for the row it is used, whatever the text size:
-    /// an open Duo held upright (951x669) has a band wider than the three
-    /// words at the largest accessibility size.
+    /// an open Duo held upright (951x669) has a band wider than the five
+    /// at the largest accessibility size.
     func testAWideWindowKeepsTheRowAtTheLargestTextSize() {
         let band = TouchLayoutEditorToolbar.availableWidth(in: CGSize(width: 867, height: 669))
         let fitted = fittedSize(.accessibility5, offered: band)
         XCTAssertLessThan(fitted.height, words(.accessibility5).lineHeight * 1.5
                           + TouchLayoutEditorToolbar.verticalPadding * 2)
         XCTAssertLessThanOrEqual(fitted.width, band + 0.5)
+        XCTAssertEqual(fitted.width, arrangements(.accessibility5).row.width, accuracy: 6,
+                       "the row at the largest text size is not all five")
     }
 
     /// The width the toolbar is offered is the band between MAP and MENU as
@@ -243,9 +342,10 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
     /// offered the safe area.
     private func chromeRect(_ size: DynamicTypeSize, in safeArea: CGSize, insets: UIEdgeInsets,
                             selection: TouchOverlayControl?) -> CGRect {
+        let draft = TouchLayoutEditorDraft()
+        draft.selection = selection
         let chrome = TouchLayoutEditorChrome(
-            safeAreaSize: safeArea, safeAreaInsets: insets, overrides: .constant(.none),
-            selection: .constant(selection), cancel: {}, done: {})
+            safeAreaSize: safeArea, safeAreaInsets: insets, draft: draft, cancel: {}, done: {})
             .environment(\.dynamicTypeSize, size)
         let fitted = UIHostingController(rootView: chrome).sizeThatFits(in: safeArea)
         return CGRect(x: (safeArea.width - fitted.width) / 2, y: TouchLayoutEditorChrome.topPadding,
@@ -255,7 +355,7 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
     /// The chrome as the two rects it is drawn in, each centred: the
     /// toolbar on top at its own size, and what is under it. One box round
     /// both would be wrong sideways at the largest text sizes, where the
-    /// toolbar is a 480 pt row a long way above USE and the size control
+    /// toolbar is a row hundreds of points wide a long way above USE and the size control
     /// under it, 320 pt at most, does not reach USE's column.
     ///
     /// What is under the toolbar is the size control alone when the chrome
