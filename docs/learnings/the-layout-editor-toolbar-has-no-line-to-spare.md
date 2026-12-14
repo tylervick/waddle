@@ -22,19 +22,39 @@ button's touch area takes in half the gap on either side so that the arrows
 are not 19 pt targets. Above the default size a phone gets two rows: the
 three words as they were, over the two arrows.
 
-## A column of five, or of four, covers the buttons under it
+## A fourth line covers the buttons under it in two places, so the column is three
 
-At the two largest accessibility sizes on a closed iPhone Duo or a 360 pt
-phone, with a button selected, the old column of three words plus the size
-control already ended 11.4 pt above the previous-weapon button. A line at
-that size is 61 pt. `testTheChromeNeverCoversAButtonAtItsDefaultPlace`
-failed nine ways on a column of five lines, and a column of four with the
-arrows sharing a line cannot pass either: three gaps and both paddings would
-have to come to 25 pt between them.
+At the largest accessibility size on a closed iPhone Duo and on a 360 pt
+phone, with the previous-weapon button selected, the old column of three
+words plus the size control already ended 11.4 pt above that button. A line
+at that size is 61 pt. `testTheChromeNeverCoversAButtonAtItsDefaultPlace`
+failed nine ways on a column of five lines, at the two largest sizes. A
+column of four (the arrows sharing a line) fails in those two places only,
+and passes at every other size and window: the reviewer of pull request 684
+measured that, after the first version of this file said four lines "cannot
+pass" from the arithmetic of one case.
 
-The column is therefore still three lines: Cancel, a menu, Done. The menu
-(`ellipsis.circle`, "More") holds Undo, Redo and Reset's two choices. Before
-adding anything to this toolbar, run that test: the room is gone.
+The toolbar picks its arrangement by width alone, so that it is the same
+size alone as in the chrome, and so it cannot be four lines where there is
+height and three where there is not. What it does instead is keep every
+column to three lines and put Undo, Redo and Reset on the middle one:
+
+| arrangement | where |
+|---|---|
+| Cancel / Undo Redo Reset / Done | an upright phone at accessibility 1 to 3 |
+| the same, Reset as a symbol | an upright phone at accessibility 4 and 5 |
+| Cancel / a menu / Done, Undo and Redo in the menu | accessibility 5 on a 360 pt phone, and narrower windows |
+
+The arrows and a symbol need 243 pt at the largest size; the bands are 272,
+266 and 242 pt. So Undo and Redo are out of sight in one place among the
+windows the editor is shown in, and
+`testUndoAndRedoAreInTheMenuOnlyWhereTheArrowsDoNotFitTheBand` holds it to
+that one. Before adding anything to this toolbar, run that test and the
+chrome's: the room is gone.
+
+Two things to take from it. A limit worked out from the tightest case says
+nothing about the others, so say which case it was. And when a control has
+to give way, shrinking it (a word to a symbol) comes before hiding it.
 
 ## A button in a `Section` inside a `Menu` loses its accessibility identifier
 
@@ -54,11 +74,11 @@ so do they after a `Divider()`, which is what the menu uses now.
 
 ## The check
 
-`TouchLayoutEditorToolbarTests` measures all three arrangements at every
-text size and holds the column to three lines
-(`testTheColumnIsThreeLinesAtEveryTextSize`).
-`TouchLayoutEditorTests.testUndoAndRedoWorkFromTheMenuAtTheLargestTextSize`
-launches at the largest accessibility size and takes every choice from the
-menu by its identifier.
+`TouchLayoutEditorToolbarTests` measures all five arrangements at every
+text size, holds every column to three lines
+(`testEveryColumnIsThreeLinesAtEveryTextSize`), and fails a toolbar that
+passed over an arrangement the band had room for.
+`TouchLayoutEditorTests.testUndoAndRedoWorkAtTheLargestTextSize` launches at
+the largest accessibility size and takes every choice by its identifier.
 
-**Provenance:** issue #676, 2026-12-13.
+**Provenance:** issue #676, 2026-12-13; review of pull request 684, 2026-12-14.

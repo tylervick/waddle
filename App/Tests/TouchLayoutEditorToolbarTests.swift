@@ -43,7 +43,7 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
             .sizeThatFits(in: CGSize(width: CGFloat(2000), height: CGFloat(2000)))
     }
 
-    /// What the toolbar's three arrangements come to at `size`, from its
+    /// What the toolbar's five arrangements come to at `size`, from its
     /// parts measured one at a time.
     private struct Arrangements {
         let lineHeight: CGFloat
@@ -51,8 +51,34 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
         let row: CGSize
         /// The three words over the two arrows.
         let twoRows: CGSize
-        /// Cancel, the menu's symbol, Done.
-        let column: CGSize
+        /// Cancel, then the arrows and the word Reset, then Done.
+        let columnWithReset: CGSize
+        /// Cancel, then the arrows and Reset's symbol, then Done.
+        let columnWithSymbol: CGSize
+        /// Cancel, the menu's symbol, Done: Undo and Redo are in the menu.
+        let columnWithMenu: CGSize
+
+        /// In the order the toolbar tries them.
+        var inOrder: [(name: String, size: CGSize)] {
+            [("row", row), ("two rows", twoRows), ("column with Reset", columnWithReset),
+             ("column with a symbol", columnWithSymbol), ("column with a menu", columnWithMenu)]
+        }
+    }
+
+    /// Which arrangement a toolbar of `fitted` size is: the first, in the
+    /// toolbar's order, that it matches in width and height. Nil for a
+    /// toolbar that is none of them, which is what a squeezed one is.
+    private func arrangement(of fitted: CGSize, _ size: DynamicTypeSize) -> String? {
+        arrangements(size).inOrder.first {
+            abs($0.size.width - fitted.width) <= 6 && abs($0.size.height - fitted.height) <= 6
+        }?.name
+    }
+
+    /// Whether Undo and Redo are in the menu in a toolbar of `fitted` size:
+    /// it is the last column, and narrower than the column that shows them.
+    private func arrowsAreInTheMenu(_ fitted: CGSize, _ size: DynamicTypeSize) -> Bool {
+        let expected = arrangements(size)
+        return lines(fitted.height, size) == 3 && fitted.width < expected.columnWithSymbol.width - 3
     }
 
     private func arrangements(_ size: DynamicTypeSize) -> Arrangements {
@@ -71,8 +97,14 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
                         height: max(lineHeight, undo.height, redo.height) + ends),
             twoRows: CGSize(width: threeWords + sides,
                             height: lineHeight + max(undo.height, redo.height) + gap + ends),
-            column: CGSize(width: max(widths.max() ?? 0, more.width) + sides,
-                           height: lineHeight * 2 + max(lineHeight, more.height) + gap * 2 + ends))
+            columnWithReset: CGSize(
+                width: max(widths.max() ?? 0, undo.width + redo.width + widths[1] + spacing * 2) + sides,
+                height: lineHeight * 2 + max(lineHeight, undo.height, redo.height) + gap * 2 + ends),
+            columnWithSymbol: CGSize(
+                width: max(widths.max() ?? 0, undo.width + redo.width + more.width + spacing * 2) + sides,
+                height: lineHeight * 2 + max(lineHeight, undo.height, redo.height, more.height) + gap * 2 + ends),
+            columnWithMenu: CGSize(width: max(widths.max() ?? 0, more.width) + sides,
+                                   height: lineHeight * 2 + max(lineHeight, more.height) + gap * 2 + ends))
     }
 
     /// Which of the three a toolbar `height` tall is, by how many lines
@@ -80,7 +112,7 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
     private func lines(_ height: CGFloat, _ size: DynamicTypeSize) -> Int {
         let expected = arrangements(size)
         if height < (expected.row.height + expected.twoRows.height) / 2 { return 1 }
-        if height < (expected.twoRows.height + expected.column.height) / 2 { return 2 }
+        if height < (expected.twoRows.height + expected.columnWithMenu.height) / 2 { return 2 }
         return 3
     }
 
@@ -140,13 +172,26 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
                     XCTAssertEqual(fitted.height, expected.twoRows.height, accuracy: 6,
                                    "two rows of other than two lines: \(context)")
                 default:
-                    // Taller: it must be the column, as wide as its widest
-                    // whole word and three lines tall. A squeezed row is
-                    // wider than that and its words are in pieces.
-                    XCTAssertEqual(fitted.width, expected.column.width, accuracy: 4,
-                                   "taller than two lines, and not a column of whole words: \(context)")
-                    XCTAssertEqual(fitted.height, expected.column.height, accuracy: 6,
+                    // Taller: it must be a column, three lines tall and as
+                    // wide as its widest line of whole words and symbols.
+                    // A squeezed row is wider than that and its words are
+                    // in pieces.
+                    let columns = [expected.columnWithReset, expected.columnWithSymbol, expected.columnWithMenu]
+                    XCTAssertTrue(columns.contains { abs($0.width - fitted.width) <= 4 },
+                                  "taller than two lines, and not a column of whole words: \(context)")
+                    XCTAssertEqual(fitted.height, expected.columnWithMenu.height, accuracy: 6,
                                    "a column of other than three lines: \(context)")
+                }
+
+                // And it is the first arrangement that fits: nothing the
+                // band has room for was passed over. An arrangement within
+                // 3 pt of the band is left to the layout to judge.
+                let name = arrangement(of: fitted, size)
+                XCTAssertNotNil(name, "none of the five arrangements: \(context)")
+                for earlier in expected.inOrder {
+                    if earlier.name == name { break }
+                    XCTAssertGreaterThan(earlier.size.width, band - 3,
+                                         "the \(earlier.name) fits and \(name ?? "nothing") was drawn: \(context)")
                 }
             }
         }
@@ -178,26 +223,76 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
         XCTAssertEqual(fitted.width, arrangements(.large).row.width, accuracy: 6)
     }
 
-    /// The column is never taller than the column of three words was
-    /// before Undo, by more than its menu's symbol is taller than a word:
-    /// the chrome has no height to give it at the largest text sizes
-    /// (`testTheChromeNeverCoversAButtonAtItsDefaultPlace`). Undo and Redo
-    /// as lines of their own would be two lines more.
-    func testTheColumnIsThreeLinesAtEveryTextSize() {
+    /// No column is taller than the column of three words was before Undo,
+    /// by more than a symbol is taller than a word: the chrome has no
+    /// height to give it at the largest text size
+    /// (`testTheChromeNeverCoversAButtonAtItsDefaultPlace`). A fourth line
+    /// would be about a line more.
+    func testEveryColumnIsThreeLinesAtEveryTextSize() {
+        var widthsSeen = Set<Int>()
         for size in DynamicTypeSize.allCases {
-            let fitted = fittedSize(size, offered: TouchLayoutEditorToolbar.minimumWidth)
             let lineHeight = words(size).lineHeight
             let threeWords = lineHeight * 3 + TouchLayoutEditorToolbar.columnSpacing * 2
                 + TouchLayoutEditorToolbar.verticalPadding * 2
-            // Narrower than any row at the small sizes, where the column
-            // is as wide as the widest word.
-            guard fitted.width <= arrangements(size).column.width + 4 else { continue }
-            XCTAssertEqual(lines(fitted.height, size), 3, "\(size): \(fitted)")
-            XCTAssertLessThan(fitted.height, threeWords + lineHeight * 0.25, "\(size): \(fitted)")
+            let expected = arrangements(size)
+            // Offered each column's own width, and the least there is.
+            for offered in [expected.columnWithReset.width + 1, expected.columnWithSymbol.width + 1,
+                            TouchLayoutEditorToolbar.minimumWidth] {
+                let fitted = fittedSize(size, offered: offered)
+                guard lines(fitted.height, size) == 3 else { continue }
+                widthsSeen.insert(Int(fitted.width))
+                XCTAssertLessThan(fitted.height, threeWords + lineHeight * 0.25, "\(size), \(offered): \(fitted)")
+            }
         }
-        // And the loop above did look at the column, at the size that matters.
-        let largest = fittedSize(.accessibility5, offered: TouchLayoutEditorToolbar.minimumWidth)
-        XCTAssertLessThanOrEqual(largest.width, arrangements(.accessibility5).column.width + 4)
+        XCTAssertGreaterThan(widthsSeen.count, 12, "the loop above did not look at more than one column")
+    }
+
+    /// Where Undo and Redo are buttons and where they are in the menu
+    /// (review of #684). They are in the menu only where the two arrows and
+    /// a symbol are wider than the band between MAP and MENU, and in the
+    /// windows the editor is shown in that is one place: the largest text
+    /// size on a 360 pt phone held upright. Everywhere else, at every text
+    /// size, they are drawn.
+    func testUndoAndRedoAreInTheMenuOnlyWhereTheArrowsDoNotFitTheBand() {
+        var inTheMenu: [String] = []
+        for window in Self.windows {
+            let band = TouchLayoutEditorToolbar.availableWidth(in: window.safeArea)
+            for size in DynamicTypeSize.allCases {
+                let fitted = fittedSize(size, offered: band)
+                let needed = arrangements(size).columnWithSymbol.width
+                let context = "\(window.name), \(size): toolbar \(fitted) in \(band), the arrows need \(needed)"
+                if arrowsAreInTheMenu(fitted, size) {
+                    inTheMenu.append("\(window.name), \(size)")
+                    XCTAssertGreaterThan(needed, band - 3, "the arrows fit and are in the menu: \(context)")
+                } else {
+                    XCTAssertLessThan(needed, band + 3, "the arrows are drawn where they do not fit: \(context)")
+                }
+            }
+        }
+        XCTAssertEqual(inTheMenu, ["iPhone 13 mini upright, accessibility5"])
+    }
+
+    /// The menu is still what a window narrower than any phone's gets, at
+    /// the size where nothing else fits it.
+    func testTheNarrowestWindowHasTheMenuAtTheLargestTextSize() {
+        let fitted = fittedSize(.accessibility5, offered: TouchLayoutEditorToolbar.minimumWidth)
+        XCTAssertTrue(arrowsAreInTheMenu(fitted, .accessibility5), "\(fitted)")
+        XCTAssertEqual(arrangement(of: fitted, .accessibility5), "column with a menu")
+    }
+
+    /// An upright phone above the ordinary sizes: the word Reset beside
+    /// the arrows while it fits, and its symbol after that.
+    func testAnUprightPhoneKeepsTheArrowsAtEveryAccessibilitySize() {
+        let band = TouchLayoutEditorToolbar.availableWidth(in: CGSize(width: 402, height: 778))
+        var drawn: [String] = []
+        for size in [DynamicTypeSize.accessibility1, .accessibility2, .accessibility3,
+                     .accessibility4, .accessibility5] {
+            let fitted = fittedSize(size, offered: band)
+            XCTAssertFalse(arrowsAreInTheMenu(fitted, size), "\(size): \(fitted) in \(band)")
+            drawn.append(arrangement(of: fitted, size) ?? "none")
+        }
+        XCTAssertTrue(drawn.contains("column with Reset"), "\(drawn)")
+        XCTAssertEqual(drawn.last, "column with a symbol", "\(drawn)")
     }
 
     /// Where there is room for the row it is used, whatever the text size:

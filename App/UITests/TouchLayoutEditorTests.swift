@@ -1,4 +1,3 @@
-import UIKit
 import XCTest
 
 /// End to end for issue #115: a button dragged in the layout editor is where
@@ -522,12 +521,14 @@ final class TouchLayoutEditorTests: XCTestCase {
     }
 
     /// The toolbar where no row fits (issue #676): at the largest
-    /// accessibility text size on a phone it is a column of Cancel, a menu
-    /// and Done, and Undo, Redo and Reset's choices are in the menu, where
-    /// they do what they do as buttons. An iPad's band holds the row at
-    /// every text size, and there the same steps go through the buttons.
+    /// accessibility text size on a phone it is a column, with Undo, Redo
+    /// and Reset's symbol on its middle line, and they do what they do in a
+    /// row. An iPad's band holds the row at every text size. Only a phone
+    /// 360 pt wide, which CI has none of, has Undo and Redo in a menu at
+    /// this size (`TouchLayoutEditorToolbarTests`), and the steps below go
+    /// through that menu if the toolbar is ever drawn that way here.
     @MainActor
-    func testUndoAndRedoWorkFromTheMenuAtTheLargestTextSize() throws {
+    func testUndoAndRedoWorkAtTheLargestTextSize() throws {
         let app = launchClean(arguments: ["-UIPreferredContentSizeCategoryName",
                                           "UICTContentSizeCategoryAccessibilityXXXL"])
         addTeardownBlock {
@@ -541,9 +542,11 @@ final class TouchLayoutEditorTests: XCTestCase {
         let editorFire = app.buttons["layoutEditor.fireButton"]
         let menu = app.buttons["layoutEditorResetButton"]
         let folded = !app.buttons["layoutEditorUndoButton"].exists
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            XCTAssertTrue(folded, "a row of five at the largest text size on a phone")
-        }
+        XCTAssertFalse(folded, "Undo is not a button at the largest text size on this device, "
+                       + "whose band has room for it")
+        XCTAssertEqual(menu.label, "Reset",
+                       "the Reset menu is not read out as Reset")
+        attachScreenshot(named: "editor-at-the-largest-text-size")
 
         /// Takes `identifier` from the menu when the toolbar is the
         /// column, and taps it in the row otherwise.
