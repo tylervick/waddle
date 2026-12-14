@@ -1,8 +1,9 @@
+import UIKit
 import XCTest
 
 /// End to end for issue #115: a button dragged in the layout editor is where
 /// the player left it in the next engine session, after the app has been
-/// relaunched; Reset puts it back. The editor and the session overlay share
+/// relaunched; Reset's Default Layout puts it back. The editor and the session overlay share
 /// `TouchOverlayLayout`, so the in-game frame is compared against the frame
 /// the editor showed after the drag, not against a number.
 final class TouchLayoutEditorTests: XCTestCase {
@@ -15,11 +16,12 @@ final class TouchLayoutEditorTests: XCTestCase {
     /// orientation the last test left, and on a landscape phone the Edit
     /// Layout row is below the fold of Control Feel's lazy `Form`, so it is
     /// absent from the hierarchy and `openLayoutEditor` fails on it.
-    private func launchClean() -> XCUIApplication {
+    private func launchClean(arguments: [String] = []) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.provideFreedoom()
         app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+        app.launchArguments += arguments
         app.launch()
         return app
     }
@@ -33,6 +35,9 @@ final class TouchLayoutEditorTests: XCTestCase {
         XCTAssertTrue(controlFeel.waitForExistence(timeout: 10), "Control Feel row missing")
         controlFeel.tap()
         let edit = app.buttons["editLayoutButton"]
+        // Control Feel's form is lazy, and at an accessibility text size
+        // the row is below what it has built: scroll until it is there.
+        for _ in 0..<8 where !edit.waitForExistence(timeout: 2) { app.swipeUp() }
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "Edit Layout button missing from Control Feel")
         edit.tap()
         XCTAssertTrue(app.buttons["layoutEditor.fireButton"].waitForExistence(timeout: 10),
@@ -58,9 +63,13 @@ final class TouchLayoutEditorTests: XCTestCase {
     /// room: the thumb stops at the end however much further the touch goes.
     /// And nothing is believed until it is read back
     /// (docs/learnings/xcuitest-slider-drag-distance-is-not-thumb-travel.md).
+    ///
+    /// Returns how many drags it made, which is how many times the slider
+    /// was touched.
     @MainActor
+    @discardableResult
     private func slide(_ slider: XCUIElement, to position: CGFloat,
-                       file: StaticString = #filePath, line: UInt = #line) {
+                       file: StaticString = #filePath, line: UInt = #line) -> Int {
         let app = XCUIApplication()
         let origin = app.coordinate(withNormalizedOffset: .zero)
         let atAnEnd = position <= 0 || position >= 1
@@ -69,7 +78,7 @@ final class TouchLayoutEditorTests: XCTestCase {
         for _ in 0..<8 {
             let now = settledPosition(of: slider)
             readings.append(now)
-            if abs(now - position) <= tolerance { return }
+            if abs(now - position) <= tolerance { return readings.count - 1 }
 
             let frame = slider.frame, window = app.frame
             // The thumb's centre stops half a thumb short of each end of the
@@ -86,9 +95,23 @@ final class TouchLayoutEditorTests: XCTestCase {
                 .press(forDuration: 0.25, thenDragTo: origin.withOffset(CGVector(dx: target, dy: frame.midY)))
         }
         let last = settledPosition(of: slider)
-        if abs(last - position) <= tolerance { return }
+        if abs(last - position) <= tolerance { return readings.count }
         XCTFail("the slider never reached \(position): it read \(readings + [last]) after each of eight drags",
                 file: file, line: line)
+        return readings.count
+    }
+
+    /// Opens the toolbar's Reset menu (issue #676) and takes one of its two
+    /// choices: `layoutEditorResetToDefaultButton` or `layoutEditorRevertButton`.
+    @MainActor
+    private func chooseFromReset(_ identifier: String, in app: XCUIApplication,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        app.buttons["layoutEditorResetButton"].tap()
+        let choice = app.buttons[identifier]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "Reset's menu does not offer \(identifier)",
+                      file: file, line: line)
+        choice.tap()
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5), "Reset's menu stayed up", file: file, line: line)
     }
 
     /// The slider's position once two readings in a row agree. The thumb
@@ -164,11 +187,11 @@ final class TouchLayoutEditorTests: XCTestCase {
         let exit = app.staticTexts["engineExitLabel"]
         XCTAssertTrue(exit.waitForExistence(timeout: 90), "session did not end")
 
-        // Reset in the editor restores the default position, live.
+        // Reset's Default Layout in the editor restores the default position, live.
         openLayoutEditor(app)
         let movedStill = editorFire.frame
         XCTAssertEqual(movedStill.midX, after.midX, accuracy: 24, "the editor forgot the saved layout")
-        app.buttons["layoutEditorResetButton"].tap()
+        chooseFromReset("layoutEditorResetToDefaultButton", in: app)
         let restored = editorFire.frame
         XCTAssertEqual(restored.midX, before.midX, accuracy: 24, "Reset did not restore FIRE horizontally")
         XCTAssertEqual(restored.midY, before.midY, accuracy: 24, "Reset did not restore FIRE vertically")
@@ -370,11 +393,207 @@ final class TouchLayoutEditorTests: XCTestCase {
         openLayoutEditor(app)
         XCTAssertEqual(editorFire.frame.width, fireAfter.width, accuracy: 1, "the editor forgot FIRE's size")
         XCTAssertEqual(editorUse.frame.width, useAfter.width, accuracy: 1, "the editor forgot USE's size")
-        app.buttons["layoutEditorResetButton"].tap()
+        chooseFromReset("layoutEditorResetToDefaultButton", in: app)
         XCTAssertEqual(editorFire.frame.width, fireBefore.width, accuracy: 0.5, "Reset did not restore FIRE's size")
         XCTAssertEqual(editorUse.frame.width, useBefore.width, accuracy: 0.5, "Reset did not restore USE's size")
         XCTAssertEqual(editorFire.frame.midX, fireBefore.midX, accuracy: 4, "Reset did not restore FIRE's place")
         app.buttons["layoutEditorDoneButton"].tap()
+    }
+
+    /// Issue #676: Undo, Redo and the two Resets, end to end. FIRE is
+    /// dragged; Undo shows it back and Redo shows it moved; one touch of
+    /// the size slider is one step; Default Layout and As It Was are a step
+    /// each, and Undo brings back what they removed; Done saves the moved
+    /// place, which a relaunch still has.
+    ///
+    /// The drag is in FIRE's own widths, as everywhere here
+    /// (docs/learnings/ui-test-geometry-must-come-from-the-device.md).
+    @MainActor
+    func testUndoRedoAndResetAreStepsAndDoneSavesWhatIsOnScreen() throws {
+        var app = launchClean()
+        addTeardownBlock {
+            let cleanup = XCUIApplication()
+            cleanup.provideFreedoom()
+            cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+            cleanup.launch()
+            cleanup.terminate()
+        }
+
+        openLayoutEditor(app)
+        let editorFire = app.buttons["layoutEditor.fireButton"]
+        let undo = app.buttons["layoutEditorUndoButton"]
+        let redo = app.buttons["layoutEditorRedoButton"]
+        XCTAssertTrue(undo.exists && redo.exists, "the toolbar has no Undo or no Redo")
+        XCTAssertEqual(undo.label, "Undo")
+        XCTAssertEqual(redo.label, "Redo")
+        XCTAssertFalse(undo.isEnabled, "Undo is offered in an editor nothing has been done in")
+        XCTAssertFalse(redo.isEnabled, "Redo is offered in an editor nothing has been done in")
+        let before = editorFire.frame
+
+        // Nothing differs from how the editor opened, so As It Was is not
+        // offered; and Default Layout on the default layout is no step.
+        app.buttons["layoutEditorResetButton"].tap()
+        let revert = app.buttons["layoutEditorRevertButton"]
+        XCTAssertTrue(revert.waitForExistence(timeout: 5), "Reset's menu does not offer As It Was")
+        XCTAssertFalse(revert.isEnabled, "As It Was is offered with nothing changed")
+        app.buttons["layoutEditorResetToDefaultButton"].tap()
+        XCTAssertTrue(revert.waitForNonExistence(timeout: 5), "Reset's menu stayed up")
+        XCTAssertFalse(undo.isEnabled, "a reset that changed nothing is a step")
+
+        let from = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: before.midX, dy: before.midY))
+        let move = CGVector(dx: -1.5 * before.width, dy: -2.8 * before.width)
+        from.press(forDuration: 0.3, thenDragTo: from.withOffset(move))
+        let moved = editorFire.frame
+        XCTAssertEqual(moved.midX, before.midX + move.dx, accuracy: 24, "FIRE did not follow the drag horizontally")
+        XCTAssertEqual(moved.midY, before.midY + move.dy, accuracy: 24, "FIRE did not follow the drag vertically")
+        XCTAssertTrue(undo.isEnabled, "nothing to undo after a drag")
+        XCTAssertFalse(redo.isEnabled)
+
+        // One Undo for the whole drag, and exactly back.
+        undo.tap()
+        XCTAssertEqual(editorFire.frame.midX, before.midX, accuracy: 0.5, "Undo did not put FIRE back")
+        XCTAssertEqual(editorFire.frame.midY, before.midY, accuracy: 0.5, "Undo did not put FIRE back")
+        XCTAssertFalse(undo.isEnabled, "the drag was more than one step")
+        XCTAssertTrue(redo.isEnabled, "nothing to redo after an Undo")
+        redo.tap()
+        XCTAssertEqual(editorFire.frame.midX, moved.midX, accuracy: 0.5, "Redo did not move FIRE again")
+        XCTAssertEqual(editorFire.frame.midY, moved.midY, accuracy: 0.5, "Redo did not move FIRE again")
+        XCTAssertFalse(redo.isEnabled)
+
+        // The drag selected FIRE, and Undo and Redo left that alone: its
+        // slider is still up. One touch of it is one step, however many
+        // sizes the thumb passed, so as many Undos as touches is enough to
+        // have FIRE its first size again, with the drag still in place.
+        let slider = app.sliders["layoutEditorSizeSlider"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 5), "FIRE is no longer selected after Undo and Redo")
+        let touches = slide(slider, to: 1)
+        XCTAssertGreaterThan(editorFire.frame.width, moved.width + 8, "FIRE did not grow")
+        var undos = 0
+        while undos < touches, editorFire.frame.width > moved.width + 0.5 {
+            undo.tap()
+            undos += 1
+        }
+        XCTAssertEqual(editorFire.frame.width, moved.width, accuracy: 0.5,
+                       "\(touches) Undos did not take back \(touches) touches of the slider")
+        XCTAssertEqual(editorFire.frame.midX, moved.midX, accuracy: 0.5, "undoing the size undid the drag")
+        XCTAssertEqual(editorFire.frame.midY, moved.midY, accuracy: 0.5, "undoing the size undid the drag")
+        XCTAssertTrue(undo.isEnabled, "the drag is no longer there to undo")
+
+        // Default Layout is one step: one Undo and FIRE is moved again.
+        chooseFromReset("layoutEditorResetToDefaultButton", in: app)
+        XCTAssertEqual(editorFire.frame.midX, before.midX, accuracy: 0.5, "Default Layout did not restore FIRE")
+        XCTAssertEqual(editorFire.frame.midY, before.midY, accuracy: 0.5, "Default Layout did not restore FIRE")
+        XCTAssertFalse(redo.isEnabled, "a reset after an Undo left something to redo")
+        undo.tap()
+        XCTAssertEqual(editorFire.frame.midX, moved.midX, accuracy: 0.5,
+                       "Undo did not bring back what Default Layout cleared")
+        XCTAssertEqual(editorFire.frame.midY, moved.midY, accuracy: 0.5,
+                       "Undo did not bring back what Default Layout cleared")
+
+        // As It Was is the layout the editor opened with, and one step too.
+        chooseFromReset("layoutEditorRevertButton", in: app)
+        XCTAssertEqual(editorFire.frame.midX, before.midX, accuracy: 0.5, "As It Was did not restore FIRE")
+        XCTAssertEqual(editorFire.frame.midY, before.midY, accuracy: 0.5, "As It Was did not restore FIRE")
+        undo.tap()
+        XCTAssertEqual(editorFire.frame.midX, moved.midX, accuracy: 0.5,
+                       "Undo did not bring back what As It Was removed")
+        XCTAssertEqual(editorFire.frame.midY, moved.midY, accuracy: 0.5,
+                       "Undo did not bring back what As It Was removed")
+        attachScreenshot(named: "editor-after-undo-of-reset")
+
+        // Done saves what is on screen: FIRE moved, at its first size.
+        app.buttons["layoutEditorDoneButton"].tap()
+        XCTAssertTrue(app.buttons["controlFeelDoneButton"].waitForExistence(timeout: 5))
+        app.buttons["controlFeelDoneButton"].tap()
+
+        app.terminate()
+        app = XCUIApplication()
+        app.provideFreedoom(keepingStore: true)
+        app.launch()
+        openLayoutEditor(app)
+        let reopened = editorFire.frame
+        XCTAssertEqual(reopened.midX, moved.midX, accuracy: 1, "the saved place is not the one on screen at Done")
+        XCTAssertEqual(reopened.midY, moved.midY, accuracy: 1, "the saved place is not the one on screen at Done")
+        XCTAssertEqual(reopened.width, moved.width, accuracy: 0.5, "the saved size is not the one on screen at Done")
+        XCTAssertFalse(undo.isEnabled, "the steps outlived the editor being closed")
+        XCTAssertFalse(redo.isEnabled, "the steps outlived the editor being closed")
+        app.buttons["layoutEditorCancelButton"].tap()
+    }
+
+    /// The toolbar where no row fits (issue #676): at the largest
+    /// accessibility text size on a phone it is a column of Cancel, a menu
+    /// and Done, and Undo, Redo and Reset's choices are in the menu, where
+    /// they do what they do as buttons. An iPad's band holds the row at
+    /// every text size, and there the same steps go through the buttons.
+    @MainActor
+    func testUndoAndRedoWorkFromTheMenuAtTheLargestTextSize() throws {
+        let app = launchClean(arguments: ["-UIPreferredContentSizeCategoryName",
+                                          "UICTContentSizeCategoryAccessibilityXXXL"])
+        addTeardownBlock {
+            let cleanup = XCUIApplication()
+            cleanup.provideFreedoom()
+            cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+            cleanup.launch()
+            cleanup.terminate()
+        }
+        openLayoutEditor(app)
+        let editorFire = app.buttons["layoutEditor.fireButton"]
+        let menu = app.buttons["layoutEditorResetButton"]
+        let folded = !app.buttons["layoutEditorUndoButton"].exists
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertTrue(folded, "a row of five at the largest text size on a phone")
+        }
+
+        /// Takes `identifier` from the menu when the toolbar is the
+        /// column, and taps it in the row otherwise.
+        func choose(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
+            let button = app.buttons[identifier]
+            let inMenu = folded || identifier == "layoutEditorRevertButton"
+            if inMenu { menu.tap() }
+            XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(identifier)", file: file, line: line)
+            XCTAssertTrue(button.isEnabled, "\(identifier) is not offered", file: file, line: line)
+            button.tap()
+            if inMenu {
+                XCTAssertTrue(button.waitForNonExistence(timeout: 5), "the menu stayed up", file: file, line: line)
+            }
+        }
+
+        if folded {
+            // Nothing done yet: the menu offers neither.
+            menu.tap()
+            let undo = app.buttons["layoutEditorUndoButton"]
+            XCTAssertTrue(undo.waitForExistence(timeout: 5), "the menu does not offer Undo")
+            XCTAssertFalse(undo.isEnabled, "Undo is offered in an editor nothing has been done in")
+            XCTAssertFalse(app.buttons["layoutEditorRedoButton"].isEnabled)
+            XCTAssertFalse(app.buttons["layoutEditorRevertButton"].isEnabled)
+            attachScreenshot(named: "editor-menu-at-the-largest-text-size")
+            // Default Layout on the default layout: closes the menu, and is no step.
+            app.buttons["layoutEditorResetToDefaultButton"].tap()
+            XCTAssertTrue(undo.waitForNonExistence(timeout: 5), "the menu stayed up")
+        }
+
+        let before = editorFire.frame
+        let from = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: before.midX, dy: before.midY))
+        let move = CGVector(dx: -1.5 * before.width, dy: -1.2 * before.width)
+        from.press(forDuration: 0.3, thenDragTo: from.withOffset(move))
+        let moved = editorFire.frame
+        XCTAssertEqual(moved.midX, before.midX + move.dx, accuracy: 24, "FIRE did not follow the drag")
+        XCTAssertEqual(moved.midY, before.midY + move.dy, accuracy: 24, "FIRE did not follow the drag")
+
+        choose("layoutEditorUndoButton")
+        XCTAssertEqual(editorFire.frame.midX, before.midX, accuracy: 0.5, "Undo did not put FIRE back")
+        XCTAssertEqual(editorFire.frame.midY, before.midY, accuracy: 0.5, "Undo did not put FIRE back")
+        choose("layoutEditorRedoButton")
+        XCTAssertEqual(editorFire.frame.midX, moved.midX, accuracy: 0.5, "Redo did not move FIRE again")
+        XCTAssertEqual(editorFire.frame.midY, moved.midY, accuracy: 0.5, "Redo did not move FIRE again")
+        choose("layoutEditorRevertButton")
+        XCTAssertEqual(editorFire.frame.midX, before.midX, accuracy: 0.5, "As It Was did not restore FIRE")
+        choose("layoutEditorUndoButton")
+        XCTAssertEqual(editorFire.frame.midX, moved.midX, accuracy: 0.5,
+                       "Undo did not bring back what As It Was removed")
+        app.buttons["layoutEditorCancelButton"].tap()
     }
 
     /// Issue #649: turning the device with the editor open keeps what has

@@ -48,6 +48,11 @@ final class TouchLayoutEditorCanvas: UIView {
     /// keep its own copy current (and save it on Done).
     var onChange: ((TouchOverlayLayoutOverrides) -> Void)?
 
+    /// Called when a gesture that began on a button ends, so the host knows
+    /// where one step to undo stops (issue #676): once per drag, however
+    /// many movements `onChange` reported.
+    var onEnd: (() -> Void)?
+
     /// The control the size control is for, ringed in yellow. Set by a touch
     /// here or by the host (its menu, which is how VoiceOver chooses one).
     var selection: TouchOverlayControl? {
@@ -177,7 +182,9 @@ final class TouchLayoutEditorCanvas: UIView {
 
     /// The button keeps its ring: it is still the selected one.
     func endDrag() {
+        guard drag != nil else { return }
         drag = nil
+        onEnd?()
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
