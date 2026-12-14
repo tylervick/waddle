@@ -172,6 +172,29 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
         XCTAssertFalse(draft.canUndo, "turning the device was a step to undo")
     }
 
+    /// An editor put up again after a turn is a new canvas, laid out once
+    /// with no size before it has its window (issue #649). It must not
+    /// call the layout upright for that moment: the draft keeps the shape
+    /// it had until the canvas has bounds to say otherwise.
+    func testACanvasWithNoSizeYetDoesNotChangeTheShape() {
+        let (draft, canvas, _) = openedEditor()
+        turn(canvas, to: Self.sidewaysWindow, draft: draft)
+        XCTAssertEqual(draft.shape, .sideways)
+
+        let again = TouchLayoutEditorCanvas(layouts: draft.layouts)
+        TouchLayoutEditorCanvasRepresentable.connect(again, to: draft)
+        again.setNeedsLayout()
+        again.layoutIfNeeded()
+        XCTAssertEqual(draft.shape, .sideways, "a canvas with no size reported a shape")
+
+        again.frame = Self.sidewaysWindow
+        again.layoutIfNeeded()
+        XCTAssertEqual(draft.shape, .sideways)
+        again.frame = Self.uprightWindow
+        again.layoutIfNeeded()
+        XCTAssertEqual(draft.shape, .upright)
+    }
+
     /// Rule 7. A drag made with the upright layout showing changes Upright
     /// only. Sideways, the button is where the sideways layout has it,
     /// which is its default; back upright the change is still there,

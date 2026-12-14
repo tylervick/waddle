@@ -140,8 +140,10 @@ final class TouchLayoutEditorCanvas: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Not before there are bounds: an editor put up again after a turn
+        // is first laid out with no size, which reads as upright.
         let shape = self.shape
-        if shape != reportedShape {
+        if !bounds.isEmpty, shape != reportedShape {
             reportedShape = shape
             onShape?(shape)
         }
