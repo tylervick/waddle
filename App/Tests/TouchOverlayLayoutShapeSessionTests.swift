@@ -148,4 +148,75 @@ final class TouchOverlayLayoutShapeSessionTests: XCTestCase {
         XCTAssertNotEqual(expected(tabletop).midX, expected(upright).midX, accuracy: 20,
                           "the premise: the two layouts put FIRE in different places here")
     }
+
+    // MARK: The editor and the session agree (review of pull request 685)
+
+    /// `view` as the whole of a window of `size` whose safe area is
+    /// `insets` in from its edges, laid out. Returns the window, which has
+    /// to outlive the reading.
+    private func host(_ view: UIView, in size: CGSize, insets: UIEdgeInsets) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+                                  "no scene to put a window in")
+        let controller = UIViewController()
+        controller.view = view
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.rootViewController = controller
+        window.isHidden = false
+        // Whatever the device's own safe area is, make the view's exactly
+        // `insets`.
+        window.layoutIfNeeded()
+        let own = view.safeAreaInsets
+        controller.additionalSafeAreaInsets = UIEdgeInsets(
+            top: insets.top - own.top, left: insets.left - own.left,
+            bottom: insets.bottom - own.bottom, right: insets.right - own.right)
+        window.setNeedsLayout()
+        window.layoutIfNeeded()
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        return window
+    }
+
+    /// In one window the editor's canvas and the session's overlay name the
+    /// same layout, though their safe areas differ: the editor keeps the
+    /// status bar and the session hides it. With the shape taken from the
+    /// safe area, as it first was, a nearly square iPad window was sideways
+    /// in the editor and upright in play, so the layout the player edited
+    /// was not the one drawn.
+    func testTheEditorAndTheSessionNameTheSameLayoutInANearlySquareWindow() throws {
+        // An iPad's: the status bar and the home indicator in the editor,
+        // the home indicator alone in play.
+        let editorInsets = UIEdgeInsets(top: 32, left: 0, bottom: 28, right: 0)
+        let sessionInsets = UIEdgeInsets(top: 0, left: 0, bottom: 20, right: 0)
+        let sizes = [CGSize(width: 1000, height: 1040), CGSize(width: 1000, height: 1021),
+                     CGSize(width: 1000, height: 1059), CGSize(width: 1000, height: 1000),
+                     CGSize(width: 1000, height: 999), CGSize(width: 1040, height: 1000),
+                     CGSize(width: 1000, height: 1100)]
+        var disagreedBefore = 0
+        for size in sizes {
+            let canvas = TouchLayoutEditorCanvas(layouts: .none)
+            let overlay = overlay(.none)
+            let editorWindow = try host(canvas, in: size, insets: editorInsets)
+            let sessionWindow = try host(overlay, in: size, insets: sessionInsets)
+            defer { editorWindow.isHidden = true; sessionWindow.isHidden = true }
+
+            // The premise: each view has its bounds and its own safe area.
+            XCTAssertEqual(canvas.bounds.size, size)
+            XCTAssertEqual(overlay.bounds.size, size)
+            XCTAssertEqual(canvas.safeAreaInsets, editorInsets, "\(size)")
+            XCTAssertEqual(overlay.safeAreaInsets, sessionInsets, "\(size)")
+
+            XCTAssertEqual(canvas.shape, overlay.layoutShape,
+                           "\(size): the editor shows one layout and the session draws another")
+            XCTAssertEqual(canvas.shape, size.height >= size.width ? .upright : .sideways, "\(size)")
+
+            func bySafeArea(_ insets: UIEdgeInsets) -> TouchLayoutShape {
+                let safe = CGRect(origin: .zero, size: size).inset(by: insets).size
+                return safe.height >= safe.width ? .upright : .sideways
+            }
+            if bySafeArea(editorInsets) != bySafeArea(sessionInsets) { disagreedBefore += 1 }
+        }
+        XCTAssertGreaterThanOrEqual(disagreedBefore, 3,
+                                    "none of these windows is one the safe-area rule split, so this proves nothing")
+    }
 }

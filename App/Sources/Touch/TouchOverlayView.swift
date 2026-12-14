@@ -826,9 +826,10 @@ final class TouchOverlayView: UIView {
 
     /// Which of the player's three layouts this window draws (issue #677).
     /// Asked each time the layout is computed, so a session that is turned,
-    /// or stood half open, changes layout without restarting.
+    /// or stood half open, changes layout without restarting. From the
+    /// bounds alone, as the editor's canvas takes it, so the two agree.
     var layoutShape: TouchLayoutShape {
-        TouchLayoutShape(bounds: bounds, safeAreaInsets: safeAreaInsets, split: halfOpenSplit)
+        TouchLayoutShape(bounds: bounds, split: halfOpenSplit)
     }
 
     /// The engine's picture rect or, until it answers, the same prediction

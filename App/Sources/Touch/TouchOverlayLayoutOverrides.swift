@@ -1,6 +1,5 @@
 import CoreGraphics
 import Foundation
-import UIKit
 
 /// Where the player put each overlay button (issue #115): an offset from
 /// the control's default center, in *reference* points (`TouchOverlayLayout`
@@ -163,20 +162,30 @@ enum TouchLayoutShape: String, CaseIterable, Hashable {
     /// An iPhone Duo standing half open with the fold across the window.
     case tabletop
 
-    /// The shape of a window whose safe area is `safeAreaSize`. A half-open
-    /// split decides it alone: the controls are then in the lower half,
-    /// whatever the window measures. A square window is upright.
-    init(safeAreaSize: CGSize, split: HalfOpenSplit? = nil) {
+    /// The shape of a window of `windowSize`. A half-open split decides it
+    /// alone: the controls are then in the lower half, whatever the window
+    /// measures. A square window is upright.
+    ///
+    /// The window's whole size, and not its size less the safe area as
+    /// issue #677 first had it. The editor and the session do not have the
+    /// same safe area in the same window: the editor keeps the status bar
+    /// and the session hides it, about 32 pt on an iPad
+    /// (docs/learnings/the-layout-editor-and-the-session-scale-differently-on-ipad.md).
+    /// So an iPad window 1000 by 1040 was sideways in the editor (1000 by
+    /// 980 safe) and upright in play (1000 by 1020), and the player edited
+    /// one layout and was shown another (review of pull request 685). The
+    /// window is the one thing the two share.
+    init(windowSize: CGSize, split: HalfOpenSplit? = nil) {
         if split != nil {
             self = .tabletop
         } else {
-            self = safeAreaSize.height >= safeAreaSize.width ? .upright : .sideways
+            self = windowSize.height >= windowSize.width ? .upright : .sideways
         }
     }
 
-    /// The shape of a view's window, from its bounds and safe area.
-    init(bounds: CGRect, safeAreaInsets: UIEdgeInsets, split: HalfOpenSplit? = nil) {
-        self.init(safeAreaSize: bounds.inset(by: safeAreaInsets).size, split: split)
+    /// The shape of the window a full-window view with `bounds` is in.
+    init(bounds: CGRect, split: HalfOpenSplit? = nil) {
+        self.init(windowSize: bounds.size, split: split)
     }
 
     /// What the player reads: "Upright", "Sideways", "Tabletop".
@@ -237,8 +246,14 @@ struct TouchOverlayLayoutSet: Equatable {
     /// copied. Left in place it would come back: a player who then reset
     /// all three removes the new key (`save(to:)`), and the next launch
     /// would find the old layout with no new one and migrate it again.
-    /// Where both keys are present the new one is the player's later word
-    /// and the old one is dropped unread.
+    ///
+    /// Where both keys are present the new one is kept and the old one is
+    /// dropped unread. That is a trade, not the later word winning: an old
+    /// key beside a new one was written after it, by an older build run
+    /// again (which reads no layout after the migration, so it wrote from
+    /// the defaults). Taking it would replace three layouts with that one,
+    /// and only a TestFlight tester can go back a build; so what the older
+    /// build's editor saved is what is lost.
     static func migrate(in defaults: UserDefaults = .standard) {
         guard let legacy = defaults.object(forKey: legacyUserDefaultsKey) else { return }
         if defaults.object(forKey: userDefaultsKey) == nil, let data = legacy as? Data {
