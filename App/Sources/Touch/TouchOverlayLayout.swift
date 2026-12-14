@@ -108,6 +108,11 @@ struct TouchOverlayLayout {
     let overrides: TouchOverlayLayoutOverrides
 
     private let usable: CGRect
+    /// Where controls may be placed: the window less its safe area, or the
+    /// part of that below the fold when the device stands half open. The
+    /// layout editor aims a selected button's resize handle at its middle
+    /// (issue #678).
+    var usableRect: CGRect { usable }
     private let topRowY: CGFloat
     private let bottomLimit: CGFloat
 
