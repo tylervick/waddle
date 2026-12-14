@@ -261,7 +261,16 @@ final class TouchLayoutEditorTests: XCTestCase {
         let smallest = max(useBefore.width * range.min / base.use, 44)
         XCTAssertEqual(useAfter.width, smallest, accuracy: 2,
                        "USE is not at the smallest size: \(useAfter) from \(useBefore)")
-        XCTAssertLessThan(useAfter.width, useBefore.width - 8, "USE did not shrink")
+        // How far that is depends on the screen, so the least that counts as
+        // shrinking is half of it and not a number of points. A closed
+        // iPhone Duo draws USE at 47.2 pt and stops it at 44.2: the 3 pt
+        // between them is all the shrinking there is, and "by more than
+        // 8 pt" failed there on an app that was right (issue #674).
+        let room = useBefore.width - smallest
+        XCTAssertGreaterThan(room, 2, "USE has no room to shrink on this screen, so this proves nothing: "
+                             + "\(useBefore) with a smallest size of \(smallest)")
+        XCTAssertLessThan(useAfter.width, useBefore.width - room / 2,
+                          "USE did not shrink: \(useAfter) from \(useBefore)")
         XCTAssertEqual(editorFire.frame.width, fireAfter.width, accuracy: 0.5,
                        "resizing USE changed FIRE")
 
@@ -331,7 +340,8 @@ final class TouchLayoutEditorTests: XCTestCase {
         XCTAssertEqual(inGameUse.width, max(useAfter.width * sessionScale, 44), accuracy: 1,
                        "in-game USE is not the size the editor showed: \(inGameUse) vs \(useAfter)")
         XCTAssertGreaterThan(inGameFire.width, fireBefore.width * 1.5, "in-game FIRE is not enlarged")
-        XCTAssertLessThan(inGameUse.width, useBefore.width - 8, "in-game USE is not shrunk")
+        XCTAssertLessThan(inGameUse.width, (useBefore.width - room / 2) * sessionScale,
+                          "in-game USE is not shrunk: \(inGameUse) from \(useBefore)")
         attachScreenshot(named: "play-fire-enlarged-use-shrunk")
 
         // The hit area is the size shown. Two taps on FIRE, one press:
