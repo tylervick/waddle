@@ -399,6 +399,91 @@ final class TouchLayoutEditorTests: XCTestCase {
         app.buttons["layoutEditorDoneButton"].tap()
     }
 
+    /// Issue #678: the selected button is resized where it stands, by the
+    /// handle on its ring. FIRE is dragged into the open, which selects it
+    /// and shows the handle; the handle dragged away from FIRE's centre
+    /// makes FIRE bigger without moving it, and the slider goes up with
+    /// it; one Undo takes the whole handle drag back and leaves the move.
+    ///
+    /// The pinch is not driven here: its rules are proven by
+    /// `TouchLayoutEditorResizeTests`, on the canvas's own entry points.
+    ///
+    /// Distances are in FIRE's own widths, as everywhere here
+    /// (docs/learnings/ui-test-geometry-must-come-from-the-device.md).
+    @MainActor
+    func testDraggingTheHandleResizesFireAndTheSliderFollows() throws {
+        let app = launchClean()
+        addTeardownBlock {
+            let cleanup = XCUIApplication()
+            cleanup.provideFreedoom()
+            cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+            cleanup.launch()
+            cleanup.terminate()
+        }
+
+        openLayoutEditor(app)
+        let editorFire = app.buttons["layoutEditor.fireButton"]
+        let slider = app.sliders["layoutEditorSizeSlider"]
+        let handle = app.otherElements["layoutEditor.resizeHandle"]
+        let undo = app.buttons["layoutEditorUndoButton"]
+        XCTAssertFalse(handle.exists, "a resize handle with no button selected")
+        let fireDefault = editorFire.frame
+
+        // Out of the corner, so that FIRE has room to grow where it stands
+        // and its handle is on nothing else. The drag selects it.
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let from = origin.withOffset(CGVector(dx: fireDefault.midX, dy: fireDefault.midY))
+        from.press(forDuration: 0.3, thenDragTo: from.withOffset(
+            CGVector(dx: -1.5 * fireDefault.width, dy: -2.8 * fireDefault.width)))
+        XCTAssertTrue(slider.waitForExistence(timeout: 5), "dragging FIRE did not offer its size")
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), "the selected button has no resize handle")
+
+        let fireBefore = editorFire.frame
+        let sliderBefore = settledPosition(of: slider)
+        XCTAssertEqual(fireBefore.width, fireDefault.width, accuracy: 0.5, "the premise: the move resized nothing")
+
+        // The handle is on FIRE's ring.
+        let grip = CGPoint(x: handle.frame.midX, y: handle.frame.midY)
+        let out = CGVector(dx: grip.x - fireBefore.midX, dy: grip.y - fireBefore.midY)
+        let radius = hypot(out.dx, out.dy)
+        XCTAssertEqual(radius, fireBefore.width / 2, accuracy: 2,
+                       "the handle at \(handle.frame) is not on FIRE's ring: \(fireBefore)")
+
+        // Straight out from FIRE's centre through the handle, to 0.9 of a
+        // width from the centre: FIRE should come out 1.8 widths across,
+        // which is inside the range on every screen (151 of 160).
+        let reach = 0.9 * fireBefore.width
+        let start = origin.withOffset(CGVector(dx: grip.x, dy: grip.y))
+        let end = origin.withOffset(CGVector(dx: fireBefore.midX + out.dx / radius * reach,
+                                             dy: fireBefore.midY + out.dy / radius * reach))
+        start.press(forDuration: 0.3, thenDragTo: end)
+
+        let fireAfter = editorFire.frame
+        attachScreenshot(named: "layout-editor-handle-resize")
+        XCTAssertEqual(fireAfter.width, 1.8 * fireBefore.width, accuracy: 0.15 * fireBefore.width,
+                       "FIRE is not twice the finger's distance from its centre across: "
+                       + "\(fireAfter) from \(fireBefore)")
+        XCTAssertGreaterThan(fireAfter.width, 1.4 * fireBefore.width,
+                             "dragging the handle outwards did not make FIRE bigger")
+        XCTAssertEqual(fireAfter.width, fireAfter.height, accuracy: 0.5)
+        XCTAssertEqual(fireAfter.midX, fireBefore.midX, accuracy: 2, "the handle moved FIRE: \(fireAfter)")
+        XCTAssertEqual(fireAfter.midY, fireBefore.midY, accuracy: 2, "the handle moved FIRE: \(fireAfter)")
+        let sliderAfter = settledPosition(of: slider)
+        XCTAssertGreaterThan(sliderAfter, sliderBefore + 0.2,
+                             "the slider did not follow the handle: \(sliderBefore) to \(sliderAfter)")
+        // The handle went out with the ring.
+        XCTAssertEqual(hypot(handle.frame.midX - fireAfter.midX, handle.frame.midY - fireAfter.midY),
+                       fireAfter.width / 2, accuracy: 2, "the handle did not stay on FIRE's ring")
+
+        // One step: Undo takes the size back and leaves the move.
+        undo.tap()
+        XCTAssertEqual(editorFire.frame.width, fireBefore.width, accuracy: 0.5,
+                       "one Undo did not take the whole handle drag back")
+        XCTAssertEqual(editorFire.frame.midX, fireBefore.midX, accuracy: 2, "Undo took the move back as well")
+        XCTAssertEqual(settledPosition(of: slider), sliderBefore, accuracy: 0.01)
+        app.buttons["layoutEditorCancelButton"].tap()
+    }
+
     /// Issue #676: Undo, Redo and the two Resets, end to end. FIRE is
     /// dragged; Undo shows it back and Redo shows it moved; one touch of
     /// the size slider is one step; Default Layout and As It Was are a step

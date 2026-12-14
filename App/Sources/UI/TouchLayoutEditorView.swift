@@ -10,16 +10,23 @@ import SwiftUI
 ///
 /// Under the pill is the size control (`TouchLayoutEditorSizeControl`, issue
 /// #647): a menu naming the selected button and, once one is selected, a
-/// slider for its diameter. A slider and not a pinch or a drag handle: the
-/// canvas is single-touch and a 48 pt weapon button has no room for two
-/// fingers; a handle would be one more small target in a cluster whose
-/// buttons already touch; and a slider is a control VoiceOver and Switch
-/// Control can already work, which neither of the others is.
+/// slider for its diameter. The slider was once the only way to resize, and
+/// the reasons given here for that have each been answered (issue #678).
+/// The canvas now follows two fingers, and a pinch resizes the selected
+/// button from anywhere on it, so a 48 pt weapon button needs no room for
+/// them. The selected button carries a handle on its ring: one more small
+/// target, but only ever one, on the side facing the middle of the screen,
+/// and a touch on it wins over a button underneath. The slider and the menu
+/// stay as they were, because they are the controls VoiceOver and Switch
+/// Control can work, which the handle and the pinch are not: the handle is
+/// not an accessibility element. All three keep to the same range and show
+/// the same size as it changes.
 ///
 /// Done saves (`TouchOverlayLayoutOverrides.save`), Cancel discards, Reset
 /// shows the default positions and sizes live and is saved by Done like any
 /// other change. Undo and Redo walk the steps taken in this visit (issue
-/// #676): a drag, one touch of the slider and each Reset are a step each.
+/// #676): a drag, a handle drag, a pinch, one touch of the slider and each
+/// Reset are a step each.
 ///
 /// What is being edited is not this view's own state: see
 /// `TouchLayoutEditorDraft`.
@@ -212,7 +219,7 @@ struct TouchLayoutEditHistory<Value: Equatable>: Equatable {
 struct TouchLayoutEditorChrome: View {
     static let topPadding: CGFloat = 4
     static let spacing: CGFloat = 6
-    static let hint = "Drag a button where your thumb wants it. Tap one to change its size."
+    static let hint = "Drag to move a button. Tap one, then drag its dot or pinch to resize."
 
     /// The window less its safe area, which is the rect this view is laid
     /// out in, and the insets that were taken off it.
@@ -694,8 +701,10 @@ struct TouchLayoutEditorSizeControl: View {
 }
 
 /// Hosts the UIKit canvas and keeps the draft's table and the canvas's
-/// working copy equal in both directions: a drag reports up through
-/// `onChange`, and Undo, Redo, Reset and the size slider flow down through
+/// working copy equal in both directions: a drag, a handle drag and a pinch
+/// report up through `onChange`, which is how the slider and the menu's
+/// percentage follow them (issue #678), and Undo, Redo, Reset and the size
+/// slider flow down through
 /// `updateUIView`. The selection goes both ways the same way. Equality is
 /// checked before writing down so the round trip settles instead of looping.
 ///
