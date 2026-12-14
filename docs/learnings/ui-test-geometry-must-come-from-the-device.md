@@ -16,6 +16,12 @@ Each had baked an iPhone's shape into a number:
   a phone and 74.5 pt on a 13" iPad, so centre + 34 pt landed *on* the
   button. Offset from the button's frame edge instead, and assert the side
   effect a hit would have (a menu opening) did not happen.
+- **"Changed by more than N points" is a screen's worth of room.** The
+  resize test asked USE to shrink by more than 8 pt. A closed iPhone Duo
+  draws it at 47.2 pt and the 44 pt floor stops it at 44.2, so the app was
+  right and the test red on every run there (issue #674). Take the least
+  change that counts from what the screen leaves: half the distance between
+  the default and the limit, and fail outright if that distance is nothing.
 - **"Fills the width" is a phone's half, not a rule.** A 4:3 picture fills
   whichever side of its area runs out first; an iPad's upper half is wider
   than 4:3, so the picture fills the height.
