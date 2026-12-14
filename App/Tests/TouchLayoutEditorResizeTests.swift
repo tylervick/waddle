@@ -74,8 +74,8 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
     /// One whole handle drag: finger down on the middle of the selected
     /// button's handle, then to each of `distances` from the centre the
     /// button had when the finger landed, along `direction`, then up. The
-    /// finger lands on the ring, so at each distance the button comes out
-    /// twice that across.
+    /// finger lands on the ring and goes the dead band further than each
+    /// distance, so at each one the button comes out twice that across.
     private func dragHandle(of control: TouchOverlayControl, on view: TouchLayoutEditorCanvas,
                             to distances: [CGFloat], direction: CGVector = CGVector(dx: -1, dy: 0),
                             file: StaticString = #filePath, line: UInt = #line) {
@@ -87,9 +87,12 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         }
         XCTAssertTrue(view.beginDrag(at: handle), "the handle did not take the touch", file: file, line: line)
         let length = hypot(direction.dx, direction.dy)
+        let ring = view.frame(for: control).width / 2
         for distance in distances {
-            view.continueDrag(to: CGPoint(x: middle.x + direction.dx / length * distance,
-                                          y: middle.y + direction.dy / length * distance))
+            let band = TouchLayoutEditorCanvas.handleDeadBand
+            let reach = max(distance + (distance > ring ? band : distance < ring ? -band : 0), 0)
+            view.continueDrag(to: CGPoint(x: middle.x + direction.dx / length * reach,
+                                          y: middle.y + direction.dy / length * reach))
             view.layoutIfNeeded()
         }
         view.endDrag()
@@ -363,9 +366,10 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         XCTAssertEqual(view.frame(for: .fire), before, "the touch alone changed something")
         XCTAssertTrue(reported.isEmpty)
 
-        // To 70 pt from the centre, in a direction that is not the
-        // handle's: 18 pt further out, so 18 pt more radius.
-        view.continueDrag(to: CGPoint(x: middle.x + 42, y: middle.y - 56))
+        // To 74 pt from the centre, in a direction that is not the
+        // handle's: 22 pt further out, which less the 4 pt dead band is
+        // 18 pt more radius.
+        view.continueDrag(to: CGPoint(x: middle.x + 44.4, y: middle.y - 59.2))
         view.layoutIfNeeded()
         var now = view.frame(for: .fire)
         XCTAssertEqual(now.width, 120, accuracy: 0.001)
@@ -376,9 +380,10 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         XCTAssertEqual(view.overrides[.fire], Self.fireInTheOpen[.fire], "the stored place changed")
 
         // Towards the centre makes it smaller, and the size is a whole
-        // number of reference points: 40.4 pt from the centre is 11.6 pt
-        // further in than it landed, 84 - 23.2 is 60.8, stored as 61.
-        view.continueDrag(to: CGPoint(x: middle.x - 40.4, y: middle.y))
+        // number of reference points: 36.4 pt from the centre is 15.6 pt
+        // further in than it landed, 11.6 pt past the dead band, and
+        // 84 - 23.2 is 60.8, stored as 61.
+        view.continueDrag(to: CGPoint(x: middle.x - 36.4, y: middle.y))
         view.layoutIfNeeded()
         now = view.frame(for: .fire)
         XCTAssertEqual(view.overrides.diameter(for: .fire), 61)
@@ -399,12 +404,15 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
     }
 
     /// The size follows how far the finger has gone since it landed, not
-    /// where it is: a finger that lands anywhere on the handle and wobbles
-    /// half a point changes the size by a point at most, where it used to
-    /// jump by up to 40 (review of pull request 686). One that lands and
-    /// lifts, or comes back to where it landed, changes nothing and leaves
-    /// no step to undo.
-    func testATapOnTheHandleChangesNothingAndLeavesNoStep() throws {
+    /// where it is, and not until it has gone `handleDeadBand`. A finger
+    /// that landed anywhere on the handle used to make the size jump by up
+    /// to 40 points on half a point of wobble, and after that was put
+    /// right 0.3 pt along the radius still took FIRE from 84 to 85 and
+    /// left a step (both reviews of pull request 686). A touch that stays
+    /// within 4 pt of where it landed, whichever way it goes, changes
+    /// nothing and leaves no step to undo.
+    func testATouchOnTheHandleThatStaysInTheDeadBandChangesNothingAndLeavesNoStep() throws {
+        XCTAssertEqual(TouchLayoutEditorCanvas.handleDeadBand, 4)
         let (draft, view) = wired()
         view.selection = .fire
         view.layoutIfNeeded()
@@ -412,6 +420,7 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         let before = view.frame(for: .fire)
         let handle = try XCTUnwrap(view.handleCenter)
         let out = CGVector(dx: (handle.x - before.midX) / 42, dy: (handle.y - before.midY) / 42)
+        let across = CGVector(dx: -out.dy, dy: out.dx)
 
         // Everywhere the handle takes a touch: on the dot, inside the ring
         // and out, and at the far edge of its zone.
@@ -421,18 +430,71 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
             view.endDrag()
             XCTAssertEqual(draft.overrides, opened, "landing \(reach) pt along the handle changed the size")
 
+            // A tap that wanders: out, in, sideways and at a slant, each
+            // 3.9 pt from where it landed at most.
             XCTAssertTrue(view.beginDrag(at: landed))
-            view.continueDrag(to: CGPoint(x: landed.x + out.dx * 0.5, y: landed.y + out.dy * 0.5))
-            view.layoutIfNeeded()
-            XCTAssertEqual(view.frame(for: .fire).width, before.width, accuracy: 1,
-                           "half a point of wobble \(reach) pt along the handle")
-            view.continueDrag(to: landed)
+            let wanders: [(CGFloat, CGFloat)] = [(0.3, 0), (3.9, 0), (-3.9, 0), (0, 3.9), (0, -3.9),
+                                                 (2.7, 2.7), (-2.7, -2.7)]
+            for (along, sideways) in wanders {
+                view.continueDrag(to: CGPoint(x: landed.x + out.dx * along + across.dx * sideways,
+                                              y: landed.y + out.dy * along + across.dy * sideways))
+                view.layoutIfNeeded()
+                XCTAssertEqual(draft.overrides, opened,
+                               "\(along) pt out and \(sideways) pt across, \(reach) pt along the handle")
+                XCTAssertEqual(view.frame(for: .fire), before)
+            }
             view.endDrag()
-            view.layoutIfNeeded()
             XCTAssertEqual(draft.overrides, opened)
-            XCTAssertEqual(view.frame(for: .fire), before)
-            XCTAssertFalse(draft.canUndo, "a touch on the handle that changed nothing left a step")
+            XCTAssertFalse(draft.canUndo, "a touch that stayed in the dead band left a step")
         }
+    }
+
+    /// Past the dead band the size changes, and from where it was: the
+    /// band is taken off the change and not jumped over. The first point
+    /// of radius comes at 5 pt out, not five at once, and the same going
+    /// in. Coming back inside the band puts the size back, and that drag
+    /// is no step.
+    func testAHandleDragPastTheDeadBandSizesFromWhereTheButtonWas() throws {
+        let (draft, view) = wired()
+        view.selection = .fire
+        view.layoutIfNeeded()
+        let opened = draft.overrides
+        let before = view.frame(for: .fire)
+        let handle = try XCTUnwrap(view.handleCenter)
+        let out = CGVector(dx: (handle.x - before.midX) / 42, dy: (handle.y - before.midY) / 42)
+        func point(_ along: CGFloat) -> CGPoint {
+            CGPoint(x: handle.x + out.dx * (6 + along), y: handle.y + out.dy * (6 + along))
+        }
+
+        // The finger lands 6 pt outside the ring. (pt moved along the
+        // radius, the diameter that gives)
+        XCTAssertTrue(view.beginDrag(at: point(0)))
+        let moves: [(CGFloat, CGFloat)] = [(4.2, 84), (4.6, 85), (5, 86), (6.5, 89), (14, 104), (4.6, 85),
+                                           (3, 84), (-4.2, 84), (-4.6, 83), (-5, 82), (-14, 64), (-3, 84),
+                                           (9, 94)]
+        for (along, diameter) in moves {
+            view.continueDrag(to: point(along))
+            view.layoutIfNeeded()
+            XCTAssertEqual(draft.overrides.diameter(for: .fire) ?? 84, diameter, "\(along) pt along the radius")
+            XCTAssertEqual(view.frame(for: .fire).midX, before.midX, accuracy: 0.001)
+            XCTAssertEqual(view.frame(for: .fire).midY, before.midY, accuracy: 0.001)
+        }
+        view.endDrag()
+        XCTAssertEqual(draft.overrides.diameter(for: .fire), 94)
+        draft.undo()
+        XCTAssertEqual(draft.overrides, opened, "one handle drag was more than one step")
+        XCTAssertFalse(draft.canUndo)
+
+        // Out past the band and back inside it: the size it had, and no step.
+        view.overrides = draft.overrides // as `updateUIView` does after an Undo
+        view.layoutIfNeeded()
+        XCTAssertTrue(view.beginDrag(at: point(0)))
+        view.continueDrag(to: point(20))
+        XCTAssertEqual(draft.overrides.diameter(for: .fire), 116)
+        view.continueDrag(to: point(1))
+        view.endDrag()
+        XCTAssertEqual(draft.overrides, opened)
+        XCTAssertFalse(draft.canUndo, "a handle drag that ended where it began left a step")
     }
 
     /// The diameter is in reference points whatever the window's scale:
@@ -478,17 +540,18 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         view.selection = .fire
         XCTAssertTrue(view.beginDrag(at: CGPoint(x: handle.x + out.dx * 21.5, y: handle.y + out.dy * 21.5)),
                       "21.5 pt outside the ring is still the handle")
-        view.continueDrag(to: CGPoint(x: handle.x + out.dx * 30, y: handle.y + out.dy * 30))
+        view.continueDrag(to: CGPoint(x: handle.x + out.dx * 34, y: handle.y + out.dy * 34))
         view.endDrag()
         view.layoutIfNeeded()
-        XCTAssertEqual(view.overrides.diameter(for: .fire), 84 + 17, "8.5 pt further out is 17 pt across")
+        XCTAssertEqual(view.overrides.diameter(for: .fire), 84 + 17,
+                       "12.5 pt further out, 8.5 pt past the dead band, is 17 pt across")
 
         // Inside the ring the handle is only its dot: 12 pt in from the
         // ring is the dot, and resizes; 14 pt in is the button, and moves.
         var sized = view.frame(for: .fire)
         var grip = try XCTUnwrap(view.handleCenter)
         XCTAssertTrue(view.beginDrag(at: CGPoint(x: grip.x - out.dx * 12, y: grip.y - out.dy * 12)))
-        view.continueDrag(to: CGPoint(x: grip.x - out.dx * 2, y: grip.y - out.dy * 2))
+        view.continueDrag(to: CGPoint(x: grip.x + out.dx * 2, y: grip.y + out.dy * 2))
         view.endDrag()
         view.layoutIfNeeded()
         XCTAssertEqual(view.overrides.diameter(for: .fire), 84 + 17 + 20)
@@ -507,8 +570,10 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
     // MARK: Rule 3: the dot wins over a button underneath it
 
     /// The dot is kept off the other buttons wherever the ring has a clear
-    /// place. A button with none is one buried under another: FIRE with
-    /// USE at its largest set on top of it. Then the dot faces the middle
+    /// place. A button can have none: one hemmed in by enlarged neighbours
+    /// (the next-weapon button beside a previous-weapon button made 140 pt
+    /// or more), or one buried under another, which is the case here: FIRE
+    /// with USE at its largest set on top of it. Then the dot faces the middle
     /// and lies on USE, and a touch on the dot takes the handle, because
     /// the dot is what is drawn on top there. Round the dot, inside USE,
     /// the touch is USE's.
@@ -547,7 +612,7 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         // With FIRE selected it takes the handle.
         XCTAssertTrue(view.beginDrag(at: onDot))
         XCTAssertEqual(view.selection, .fire, "the button under the dot took the touch")
-        view.continueDrag(to: CGPoint(x: onDot.x + out.dx * 15, y: onDot.y + out.dy * 15))
+        view.continueDrag(to: CGPoint(x: onDot.x + out.dx * 19, y: onDot.y + out.dy * 19))
         view.endDrag()
         view.layoutIfNeeded()
         XCTAssertEqual(view.selection, .fire)
@@ -706,9 +771,9 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         view.layoutIfNeeded()
         let middle = center(view.frame(for: .fire))
         XCTAssertTrue(view.beginDrag(at: try XCTUnwrap(view.handleCenter)))
-        let finger = CGPoint(x: middle.x - 50, y: middle.y)
+        let finger = CGPoint(x: middle.x - 54, y: middle.y)
         view.continueDrag(to: finger)
-        XCTAssertEqual(view.overrides.diameter(for: .fire), 100)
+        XCTAssertEqual(view.overrides.diameter(for: .fire), 100, "12 pt out, 8 pt past the dead band")
 
         XCTAssertTrue(view.beginPinch(finger, CGPoint(x: finger.x, y: finger.y - 100)))
         XCTAssertEqual(ended, 1)
@@ -1072,11 +1137,11 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
 
         XCTAssertTrue(view.beginDrag(at: try XCTUnwrap(view.handleCenter)))
         // With the finger still down, after each movement.
-        view.continueDrag(to: CGPoint(x: fire.midX - 63, y: fire.midY))
+        view.continueDrag(to: CGPoint(x: fire.midX - 67, y: fire.midY))
         XCTAssertEqual(shown(draft).slider, 126)
         XCTAssertEqual(shown(draft).title, "Fire size: 150%")
-        view.continueDrag(to: CGPoint(x: fire.midX, y: fire.midY + 21))
-        XCTAssertEqual(shown(draft).slider, 44, "2 x 21 is 42, under the range")
+        view.continueDrag(to: CGPoint(x: fire.midX, y: fire.midY + 15))
+        XCTAssertEqual(shown(draft).slider, 44, "27 pt in, 23 pt past the dead band, is 38, under the range")
         XCTAssertEqual(shown(draft).title, "Fire size: 52%")
         view.endDrag()
         XCTAssertEqual(shown(draft).slider, 44)

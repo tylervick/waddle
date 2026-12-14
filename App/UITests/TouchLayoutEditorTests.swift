@@ -450,9 +450,10 @@ final class TouchLayoutEditorTests: XCTestCase {
                        "the handle at \(handle.frame) is not on FIRE's ring: \(fireBefore)")
 
         // Straight out from FIRE's centre through the handle, to 0.9 of a
-        // width from the centre: FIRE should come out 1.8 widths across,
-        // which is inside the range on every screen (151 of 160).
-        let reach = 0.9 * fireBefore.width
+        // width and the handle's 4 pt dead band from the centre: FIRE
+        // should come out 1.8 widths across, which is inside the range on
+        // every screen (151 of 160).
+        let reach = 0.9 * fireBefore.width + 4
         let start = origin.withOffset(CGVector(dx: grip.x, dy: grip.y))
         let end = origin.withOffset(CGVector(dx: fireBefore.midX + out.dx / radius * reach,
                                              dy: fireBefore.midY + out.dy / radius * reach))
