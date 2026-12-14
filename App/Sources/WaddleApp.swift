@@ -11,6 +11,7 @@ struct WaddleApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isAdopting = false
     @State private var adoptionQueued = false
+    @State private var foregroundReturn = ForegroundReturn()
 
     init() {
         // The canvas boots this app only as a host for #Preview content; its
@@ -264,8 +265,6 @@ struct WaddleApp: App {
                         BreadcrumbLog.shared.record(
                             .scenePhase(from: Self.phaseName(oldPhase),
                                         to: Self.phaseName(newPhase)))
-                        // Launch is covered by .task above; this catches files dropped
-                        // into Documents via the Files app while we were backgrounded.
                         // What the one-time pass did (issue #587) is owed
                         // to the player until it has been on screen: off
                         // when the app leaves the foreground, back when it
@@ -275,11 +274,23 @@ struct WaddleApp: App {
                         } else {
                             ImportNotices.shared.withdrawHeld()
                         }
-                        guard oldPhase == .background, newPhase == .active else { return }
-                        // And files removed or put back in the store there,
-                        // which no event reported while the app was suspended.
+                        // Not `oldPhase == .background`: the way back passes
+                        // through `.inactive` (`ForegroundReturn`).
+                        guard foregroundReturn.isReturn(to: newPhase) else { return }
+                        // Files removed or put back while the app was away,
+                        // which no event reported while it was suspended:
+                        // everything drawn from the files reads them again.
+                        //
+                        // Not an adoption pass. One has been written here
+                        // since July and never ran (the guard above was
+                        // `oldPhase == .background`), and adoption cannot yet
+                        // tell a file still being copied in from a finished
+                        // one: it would move the first to Import Failed, or
+                        // store a truncated SoundFont and delete the
+                        // original. Issue #661 is that; until then a file
+                        // dropped into Documents is adopted at launch, as
+                        // it always was.
                         library.storeMayHaveChangedOnDisk()
-                        Task { await runAdoption() }
                     }
                     // The same when a game starts over the shelf, and ends.
                     .onReceive(NotificationCenter.default.publisher(for: .gameSessionDidChange)) { _ in

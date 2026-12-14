@@ -99,6 +99,9 @@ final class LibraryService {
     /// A change to the store that the app did not make, or may not have
     /// seen: moves `filesRevision` and posts `.libraryDidChange`, once for a burst
     /// (an import writes, renames and removes in the folder within a moment).
+    /// Everything that listens re-reads what it draws from the disk, so on
+    /// a return from the background this also covers what no watch does,
+    /// the SoundFont folder that Files lists among them.
     func storeMayHaveChangedOnDisk() {
         guard !storeChangePending else { return }
         storeChangePending = true

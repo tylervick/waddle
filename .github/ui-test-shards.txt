@@ -43,6 +43,7 @@
 1 DuoLayoutSweepTests
 1 EngineErrorAlertDismissalTests
 1 EngineSmokeTests
+1 FilesChangedBehindTheAppTests
 1 FilesScreenTests
 1 GamePageTests
 1 GlobalsDiffProbeTests
