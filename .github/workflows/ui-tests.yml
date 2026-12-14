@@ -23,6 +23,12 @@ name: UI Tests
 # actually needed. Deliberately weaker and much cheaper. Revisit if something
 # breaks that a post-merge signal catches too late.
 #
+# Not every merge runs the suite. A push to main whose changes the UI tests
+# cannot see (the release path, docs, the shell suites) since the last green
+# run that ran the shards is planned and then skipped: Scripts/ui-tests-due.sh
+# decides, and the plan job's "Decide whether this push needs the UI tests"
+# step says why it is there.
+#
 # One run per merge was the intent here, for attribution: a red run should
 # name the merge that broke it. The `concurrency:` block below does not give
 # that. main's runs share a group, so they run one after another, and a
@@ -120,9 +126,12 @@ jobs:
   # (issue #599); a pull request's smoke run and a filtered dispatch stay one
   # job each, running exactly the filter they ran before. Which legs:
   # a pull request runs the phone's shell smoke only; a push to main runs the
-  # full suite on both devices; the nightly runs the iPad alone, because
-  # main's pushes already cover the phone and the night is for the device
-  # nobody runs by hand; a dispatch runs the leg it names.
+  # full suite on both devices, unless Scripts/ui-tests-due.sh finds nothing
+  # the suite can see has changed since it last passed there, in which case
+  # it runs neither; the nightly runs the iPad alone, because the phone is
+  # covered by every push to main that changes something the suite can see
+  # and the night is for the device nobody runs by hand; a dispatch runs
+  # the leg it names.
   #
   # On ubuntu, not a macOS runner: it only reads files, and a macOS job here
   # would take one of the account's five for seconds of work and queue
@@ -131,17 +140,24 @@ jobs:
     name: Plan UI test jobs
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # actions: read for "Decide whether this push needs the UI tests", which
+    # lists this workflow's earlier runs and their jobs.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       shared-build: ${{ steps.plan.outputs.shared-build }}
       ui-test-changes: ${{ steps.changes.outputs.list }}
+      due: ${{ steps.due.outputs.due }}
     steps:
       # The whole history, so a pull request's merge base is here to diff
-      # against. Only this ubuntu job pays for it. The values are strings:
+      # against, and a push's last green run (Scripts/ui-tests-due.sh). Only
+      # this ubuntu job pays for it. The values are strings:
       # `cond && 0 || 1` is always 1, because 0 is falsy in an expression.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && '0' || '1' }}
 
       # Every UI test class in exactly one shard, read from the sources: an
       # early warning before any runner is spent, and the same check ci.yml's
@@ -170,6 +186,51 @@ jobs:
             [ -z "$list" ] || printf '%s\n' "$list"
             echo "WADDLE_UI_TEST_CHANGES"
           } >> "$GITHUB_OUTPUT"
+
+      # A push to main only. Measured over 2026-12-10 to 12-14, a push's
+      # four shards were about 320 runner-minutes on an account that runs
+      # five macOS jobs at a time, and five of nineteen merges changed
+      # nothing the suite can see (archive.sh, the notices guard and its
+      # manifest, whats-to-test.sh, a README). Scripts/ui-tests-due.sh
+      # answers `no` only when nothing outside its exclusion list has
+      # changed since the newest green run on main that ran the shards; the
+      # `build` and `ui-tests` jobs are then skipped, and this run is green
+      # having tested nothing (the script never measures from such a run).
+      #
+      # `due` is "no" in that one case. Every other event leaves it empty,
+      # and a script that cannot answer (the API is down) writes "yes" with
+      # a warning: the jobs below run unless the answer is exactly "no".
+      # The nightly iPad run and a dispatch are never asked.
+      - name: Decide whether this push needs the UI tests
+        id: due
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if due="$(Scripts/ui-tests-due.sh 2> "$RUNNER_TEMP/ui-tests-due.txt")"; then
+            cat "$RUNNER_TEMP/ui-tests-due.txt"
+          else
+            cat "$RUNNER_TEMP/ui-tests-due.txt"
+            echo "::warning title=UI tests run without a base::Scripts/ui-tests-due.sh could not answer, so the suite runs."
+            due=yes
+          fi
+          case "$due" in
+            yes|no) ;;
+            *) echo "::warning::unexpected answer \"$due\" from Scripts/ui-tests-due.sh; the suite runs."; due=yes ;;
+          esac
+          echo "due=$due" >> "$GITHUB_OUTPUT"
+          if [ "$due" = no ]; then
+            echo "::notice title=UI tests not run::Nothing the UI tests can see has changed since they last passed on main. See this job's log for the run that verdict comes from."
+            {
+              echo "### UI tests not run for this push"
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/ui-tests-due.txt"
+              echo '```'
+              echo
+              echo "Scripts/ui-tests-due.sh lists what the suite cannot see. Dispatch this workflow to run it anyway."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # Inputs go through env rather than ${{ }} interpolation into the
       # script, so a value with shell metacharacters cannot break out.
@@ -245,7 +306,9 @@ jobs:
   build:
     name: Build for UI tests
     needs: plan
-    if: needs.plan.outputs.shared-build == 'true'
+    # Not for a push Scripts/ui-tests-due.sh answered `no` for (see the plan
+    # job); anything but exactly "no" builds.
+    if: needs.plan.outputs.shared-build == 'true' && needs.plan.outputs.due != 'no'
     runs-on: xcode-27
     # About 10 minutes with a warm engine cache. A cold cache builds SDL,
     # OpenAL and the engine first, which ci.yml's legs take about 25 for.
@@ -291,8 +354,9 @@ jobs:
     # `build` is skipped for a pull request or a filtered dispatch, which
     # build in their one job as before. Without this condition a skipped
     # `build` would skip every test job with it. A failed `build` still
-    # skips the shards, and the run is red for the build.
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    # skips the shards, and the run is red for the build. A push the plan
+    # job found nothing to test for (`due` is exactly "no") skips them too.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.due != 'no' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     name: ${{ matrix.name }}
     runs-on: xcode-27
     # Sized from the longest shard, the iPad's first. Before the split
