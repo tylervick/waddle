@@ -355,13 +355,25 @@ struct TouchLayoutEditorChromeFit: Layout {
 /// 2. Two rows: the three words, as the toolbar was before Undo (issue
 ///    #676), over the two arrows. This is a phone held upright from the
 ///    text size above the default.
-/// 3. A column of three, which fits at every size: Cancel, a menu, Done.
-///    The menu holds Undo, Redo and Reset's two choices. Five lines, or
-///    four with the arrows sharing one, do not fit: at the two largest
-///    text sizes on a closed iPhone Duo or a 360 pt phone the column of
-///    three words already came within 12 pt of the buttons under the size
-///    control (`TouchLayoutEditorChrome.availableHeight`), and a toolbar a
-///    line taller covers them.
+/// 3. A column of three lines: Cancel, then Undo, Redo and Reset on one
+///    line, then Done. This is a phone held upright at the first three
+///    accessibility sizes.
+/// 4. The same with Reset drawn as a symbol, where its word does not fit
+///    beside the arrows: a phone held upright at the two largest sizes.
+/// 5. Cancel, a menu, Done, with Undo, Redo and Reset's two choices in the
+///    menu. It fits at every size, and is used only where the arrows and a
+///    symbol are wider than the band: the largest text size on a 360 pt
+///    phone, and windows narrower than a phone's.
+///
+/// Which one is drawn follows from the offered width alone, so the toolbar
+/// is the same size wherever it is measured. The column is never more than
+/// three lines. At the largest text size on a closed iPhone Duo and on a
+/// 360 pt phone, with the previous-weapon button selected, the column of
+/// three words that was here before Undo ended 11 pt above the buttons
+/// under the size control (`TouchLayoutEditorChrome.availableHeight`), and
+/// a fourth line there covers them; at every other size and window a
+/// fourth line would have fitted, but a toolbar that chose by height would
+/// be one size alone and another in the chrome.
 struct TouchLayoutEditorToolbar: View {
     /// Kept clear between the toolbar and each of MAP and MENU.
     static let clearance: CGFloat = 8
@@ -433,6 +445,28 @@ struct TouchLayoutEditorToolbar: View {
                     undoButton
                     redoButton
                 }
+            }
+            .modifier(Pill(shape: RoundedRectangle(cornerRadius: Self.columnCornerRadius)))
+
+            VStack(spacing: Self.columnSpacing) {
+                cancelButton
+                HStack(spacing: 0) {
+                    undoButton
+                    redoButton
+                    resetMenu
+                }
+                doneButton
+            }
+            .modifier(Pill(shape: RoundedRectangle(cornerRadius: Self.columnCornerRadius)))
+
+            VStack(spacing: Self.columnSpacing) {
+                cancelButton
+                HStack(spacing: 0) {
+                    undoButton
+                    redoButton
+                    resetSymbolMenu
+                }
+                doneButton
             }
             .modifier(Pill(shape: RoundedRectangle(cornerRadius: Self.columnCornerRadius)))
 
@@ -517,7 +551,19 @@ struct TouchLayoutEditorToolbar: View {
         .accessibilityIdentifier("layoutEditorResetButton")
     }
 
-    /// The column's middle line: Undo, Redo and Reset's choices in one
+    /// The Reset menu where its word does not fit beside the arrows: a
+    /// symbol that is not a third arrow, read out as "Reset".
+    private var resetSymbolMenu: some View {
+        Menu {
+            resetChoices
+        } label: {
+            target(Image(systemName: Self.moreSymbol))
+        }
+        .accessibilityLabel("Reset")
+        .accessibilityIdentifier("layoutEditorResetButton")
+    }
+
+    /// The last column's middle line: Undo, Redo and Reset's choices in one
     /// menu, under the identifier the Reset menu has in a row.
     private var moreMenu: some View {
         Menu {
@@ -661,9 +707,22 @@ struct TouchLayoutEditorCanvasRepresentable: UIViewRepresentable {
     /// Everything the canvas tells the draft. Apart from the view so that
     /// the tests drive the editor's own wiring.
     static func connect(_ canvas: TouchLayoutEditorCanvas, to draft: TouchLayoutEditorDraft) {
-        canvas.onChange = { [draft] in draft.overrides = $0 }
+        // A drag's first movement closes whatever step was open before it:
+        // a size changed by VoiceOver's increments reports no end, and a
+        // drag of the same button changes no selection to close it either.
+        var dragging = false
+        canvas.onChange = { [draft] in
+            if !dragging {
+                dragging = true
+                draft.endStep()
+            }
+            draft.overrides = $0
+        }
         canvas.onSelect = { [draft] in draft.selection = $0 }
-        canvas.onEnd = { [draft] in draft.endStep() }
+        canvas.onEnd = { [draft] in
+            dragging = false
+            draft.endStep()
+        }
     }
 
     /// Everything the draft tells the canvas.

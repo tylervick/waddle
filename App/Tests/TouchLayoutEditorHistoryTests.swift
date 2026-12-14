@@ -215,6 +215,33 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
         XCTAssertFalse(draft.canUndo)
     }
 
+    /// The same with one button: its size changed with no touch to end,
+    /// and then a drag of it, which changes no selection. The drag is its
+    /// own step (review of #684: one Undo took back both).
+    func testADragAfterAnUnendedSizeChangeOfTheSameButtonIsItsOwnStep() {
+        let draft = openedDraft()
+        let view = canvas(for: draft)
+        let before = draft.overrides
+        draft.selection = .fire
+        draft.overrides.setDiameter(90, for: .fire)
+        draft.overrides.setDiameter(96, for: .fire)
+        let afterSize = draft.overrides
+
+        drag(.fire, by: CGVector(dx: -120, dy: -80), movements: 6, on: view, draft: draft)
+        XCTAssertEqual(draft.selection, .fire)
+        let afterDrag = draft.overrides
+        XCTAssertNotEqual(afterDrag[.fire], afterSize[.fire], "the premise: the drag moved FIRE")
+
+        draft.undo()
+        XCTAssertEqual(draft.overrides, afterSize, "Undo of the drag took the size back with it")
+        draft.undo()
+        XCTAssertEqual(draft.overrides, before)
+        XCTAssertFalse(draft.canUndo)
+        draft.redo()
+        draft.redo()
+        XCTAssertEqual(draft.overrides, afterDrag)
+    }
+
     // MARK: Rule 4
 
     func testDefaultLayoutIsOneStepAndOneUndoRestoresEveryPositionAndSize() {
