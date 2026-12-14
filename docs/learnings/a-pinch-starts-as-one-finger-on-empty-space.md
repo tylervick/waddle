@@ -37,6 +37,13 @@ on the ring made the size jump by up to 40 points on its first half-point
 of movement, and left a step to undo (review of pull request 686). A grab
 point is kept for a move for the same reason.
 
+That was still not a tap. With the size following the change exactly,
+0.3 pt along the radius took FIRE from 84 to 85 and left a one-point step,
+and a real finger's tap moves more than that (second review). So the
+first `handleDeadBand` (4 pt) of the change is left out: taken off it, not
+jumped over, so the size starts from where it was as the finger leaves the
+band, and comes back to it if the finger does.
+
 ## A 44 pt target on the ring of a button under 44 pt covers the button
 
 The scale is under 1 on every phone, and MAP, MENU and the weapon buttons

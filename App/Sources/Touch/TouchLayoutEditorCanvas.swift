@@ -87,6 +87,14 @@ final class TouchLayoutEditorCanvas: UIView {
     /// `takesHandle(_:in:)` is the whole rule.
     static let handleDiameter: CGFloat = 26
     static let handleGrabRadius: CGFloat = 22
+    /// How far the finger's distance from the button's centre has to change
+    /// before a handle drag changes the size, and how much of the change
+    /// is then left out. A finger that only taps the handle still moves:
+    /// 0.3 pt along the radius was enough to take FIRE from 84 to 85 and
+    /// leave a step to undo (second review of pull request 686). The band
+    /// is taken off the change, not jumped over, so the size starts from
+    /// where it was as the finger leaves it.
+    static let handleDeadBand: CGFloat = 4
     /// How far apart the places tried for the handle are, round the ring.
     static let handleAngleStep: CGFloat = .pi / 90
     /// The handle is not an accessibility element; this is for UI tests.
@@ -105,9 +113,9 @@ final class TouchLayoutEditorCanvas: UIView {
         ///
         /// `reach` is how far from that centre the finger landed and
         /// `diameter` what the button was drawn at then, in points: the
-        /// size follows the change in the finger's distance, so a finger
-        /// that lands a little off the ring and does not move changes
-        /// nothing.
+        /// size follows the change in the finger's distance, less
+        /// `handleDeadBand`, so a finger that lands a little off the ring
+        /// and only taps changes nothing.
         case resize(TouchOverlayControl, center: CGPoint, reach: CGFloat, diameter: CGFloat)
     }
 
@@ -202,7 +210,8 @@ final class TouchLayoutEditorCanvas: UIView {
     /// other lay half across it. When it is not clear the dot is turned
     /// round the ring to the nearest place that is, tried every
     /// `handleAngleStep` on either side. A button with no clear place at
-    /// all (one buried under another) keeps the dot facing the middle.
+    /// all (one buried under another, or hemmed in by enlarged neighbours)
+    /// keeps the dot facing the middle, where it may lie on another button.
     static func handleCenter(on frame: CGRect, towards middle: CGPoint,
                              clearOf others: [CGRect] = [], inside usable: CGRect? = nil) -> CGPoint {
         let radius = min(frame.width, frame.height) / 2
@@ -347,7 +356,7 @@ final class TouchLayoutEditorCanvas: UIView {
     /// point under the finger, clamped into the window by the layout. One
     /// held by its handle keeps its centre, and its radius changes by as
     /// much as the finger's distance from that centre has changed since it
-    /// landed. Either way the new table is reported.
+    /// landed, less `handleDeadBand`. Either way the new table is reported.
     func continueDrag(to point: CGPoint) {
         switch drag {
         case let .move(control, grab):
@@ -355,7 +364,9 @@ final class TouchLayoutEditorCanvas: UIView {
             overrides[control] = layout.clampedOverrideOffset(placing: control, at: center)
         case let .resize(control, center, reach, diameter):
             let layout = self.layout
-            let drawn = diameter + 2 * (hypot(point.x - center.x, point.y - center.y) - reach)
+            let change = hypot(point.x - center.x, point.y - center.y) - reach
+            let counted = max(abs(change) - Self.handleDeadBand, 0) * (change < 0 ? -1 : 1)
+            let drawn = diameter + 2 * counted
             setDiameter(drawn / layout.scale, for: control, in: layout)
         case nil:
             return
