@@ -91,7 +91,17 @@ struct GamePageView: View {
     /// fold shows the same dialog (`PanelPresentation.swift`). Nil keeps it
     /// to this view, which is right for a page nothing else will draw.
     var presentation: GamePagePresentation?
+    /// The shelf's Get Freedoom download, the one its tile shows. While
+    /// this game is waiting on it the page shows it too, where its buttons
+    /// are (`FreedoomDownloadActions`, issue #568). Nil where there is no
+    /// shelf behind the page (a preview, a test).
+    var getFreedoom: GetFreedoom?
 
+    /// Whether this game is waiting on the Get Freedoom download
+    /// (`LibraryService.needsFreedoomDownload`), as last read. State, read
+    /// again when the library's files change, and not asked of the disk in
+    /// `body` (`docs/learnings/swiftui-does-not-see-the-file-system.md`).
+    @State private var needsFreedoomDownload = false
     @State private var ownPresentation = GamePagePresentation()
     /// `LibraryService.filesRevision` as last read; see `TitleArtView`.
     @State private var filesRevision = 0
@@ -195,6 +205,8 @@ struct GamePageView: View {
         // Play, which lands while the page is up).
         .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange)) { _ in
             filesRevision = library.filesRevision
+            // A deleted game cannot be read at all (issue #574).
+            needsFreedoomDownload = !game.isGone && library.needsFreedoomDownload(game)
         }
         // A session started from this page's own Play or Continue runs over
         // the page without taking it off screen, so `onAppear` does not run
@@ -470,8 +482,11 @@ struct GamePageView: View {
     /// label did not, the labels wrapped: "Contin-" / "ue" and "New" /
     /// "Game" on a closed iPhone Duo held sideways at the default text size
     /// (issue #468), the fault the shelf's hero had in #424.
+    ///
+    /// While the game is waiting on the Get Freedoom download, that
+    /// download is shown here too (`FreedoomDownloadActions`, issue #568).
     private var actionsRow: some View {
-        Group {
+        FreedoomDownloadActions(model: needsFreedoomDownload ? getFreedoom : nil) {
             switch measurements.buttonArrangement {
             case .row:
                 HStack(spacing: ShelfHeroLayout.buttonRowSpacing) { primaryActions }
@@ -772,6 +787,7 @@ struct GamePageView: View {
         if case .base(let chosen)? = shown.pendingEdit { baseSelection = chosen }
         complevel = game.complevel
         scheme = game.schemeOverrideRaw.flatMap(TouchControlScheme.init(rawValue:))
+        needsFreedoomDownload = library.needsFreedoomDownload(game)
     }
 
     private var saveWarningTitle: String {

@@ -82,6 +82,124 @@ OUT7="$(ARCHIVE_PRINT_ONLY=1 EXPORT_OPTIONS_PLIST=App/ExportOptions-ci.plist \
 grep -q 'App/ExportOptions-ci.plist' <<<"$OUT7" || fail "export plist override ignored"
 pass "EXPORT_OPTIONS_PLIST override honoured"
 
+# --- archive.sh's guards before the archive ------------------------------
+# archive.sh cannot be run for real here (see the header), but everything it
+# does BEFORE its first xcodebuild can: a copy of it in a throwaway tree finds
+# that tree's Scripts/ through its own ROOT, so the guards beside it are
+# stubs that log their arguments, xcodegen is a stub that logs and succeeds
+# (or fails, for 7e, while $TMP/xcodegen.fail exists), and xcodebuild is a
+# stub that logs, records where it was run from, and fails, which ends the
+# run where the real work would begin.
+FAKE="$TMP/tree"
+mkdir -p "$FAKE/Scripts" "$FAKE/App" "$TMP/guardbin"
+cp "$ROOT/Scripts/archive.sh" "$FAKE/Scripts/archive.sh"
+cat > "$FAKE/Scripts/check-engine-fresh.sh" <<STUB
+#!/bin/sh
+echo "fresh" >> "$TMP/guard.log"
+STUB
+cat > "$FAKE/Scripts/check-bundled-notices.sh" <<STUB
+#!/bin/sh
+echo "notices \$* tree=\${BUNDLED_NOTICES_TREE-unset}" >> "$TMP/guard.log"
+exit "\$(cat "$TMP/notices.status")"
+STUB
+cat > "$TMP/guardbin/xcodegen" <<STUB
+#!/bin/sh
+echo "xcodegen \$*" >> "$TMP/guard.log"
+if [ -f "$TMP/xcodegen.fail" ]; then
+  echo "stub xcodegen: the spec is broken" >&2
+  exit 65
+fi
+STUB
+cat > "$TMP/guardbin/xcodebuild" <<STUB
+#!/bin/sh
+echo "xcodebuild \$*" >> "$TMP/guard.log"
+pwd -P > "$TMP/xcodebuild.cwd"
+exit 64
+STUB
+chmod +x "$FAKE/Scripts/"*.sh "$TMP/guardbin/"*
+run_fake_archive() { env -u ASC_KEY_PATH -u ASC_KEY_ID -u ASC_ISSUER_ID \
+                         -u BUILD_NUMBER -u EXPORT_OPTIONS_PLIST -u ARCHIVE_PRINT_ONLY \
+                         PATH="$TMP/guardbin:/usr/bin:/bin" "$@" \
+                         "$BASH32" "$FAKE/Scripts/archive.sh"; }
+
+# 7a. THE ISSUE #633 GUARD. The release job built every engine library from
+#     source and uploaded the result without ever checking the notices
+#     against those trees. A failing notices check must stop archive.sh
+#     before xcodegen and xcodebuild, and it must be asked with
+#     --require-build: without the flag a missing tree is a `skip -` and
+#     exit 0, which is the unchecked upload again.
+: > "$TMP/guard.log"; echo 1 > "$TMP/notices.status"
+if run_fake_archive > "$TMP/g7a" 2>&1; then
+  fail "archive.sh carried on past a failing bundled-notices check"
+fi
+[ "$(cat "$TMP/guard.log")" = "fresh
+notices --require-build tree=unset" ] \
+  || fail "a failing notices check should be the last thing archive.sh runs; ran: $(cat "$TMP/guard.log")"
+pass "a failing bundled-notices check stops archive.sh before xcodegen and xcodebuild"
+
+# 7b. A passing check lets it through to the build, in that order: the
+#     guards, then xcodegen, then the archive. (The stub xcodebuild ends the
+#     run.) Without this, 7a would also pass on an archive.sh that died for
+#     some other reason.
+: > "$TMP/guard.log"; echo 0 > "$TMP/notices.status"
+if run_fake_archive > "$TMP/g7b" 2>&1; then
+  fail "the stub xcodebuild should have ended the run"
+fi
+[ "$(sed -n 1,3p "$TMP/guard.log")" = "fresh
+notices --require-build tree=unset
+xcodegen generate" ] \
+  || fail "expected the guards, then xcodegen; ran: $(cat "$TMP/guard.log")"
+[ "$(sed -n 4p "$TMP/guard.log" | cut -d' ' -f1)" = xcodebuild ] \
+  || fail "expected the archive after the guards; ran: $(cat "$TMP/guard.log")"
+[ "$(cat "$TMP/xcodebuild.cwd")" = "$(cd "$FAKE" && pwd -P)" ] \
+  || fail "the archive must run from the repo root, where App/Waddle.xcodeproj resolves; ran from: $(cat "$TMP/xcodebuild.cwd")"
+pass "a passing bundled-notices check lets archive.sh go on to the build, from the repo root"
+
+# 7c. BUNDLED_NOTICES_TREE is the guard's test hook and points it at another
+#     checkout. Left exported in a release shell it would vouch for the wrong
+#     tree, so archive.sh must not pass it on.
+: > "$TMP/guard.log"
+run_fake_archive BUNDLED_NOTICES_TREE="$TMP/elsewhere" > "$TMP/g7c" 2>&1 || true
+grep -qx 'notices --require-build tree=unset' "$TMP/guard.log" \
+  || fail "archive.sh passed BUNDLED_NOTICES_TREE on to the notices check: $(cat "$TMP/guard.log")"
+pass "archive.sh checks its own tree even with BUNDLED_NOTICES_TREE exported"
+
+# 7d. ARCHIVE_PRINT_ONLY prints and runs nothing: no guard, no build. With
+#     the notices stub set to fail, a guard that ran would also fail the run.
+: > "$TMP/guard.log"; echo 1 > "$TMP/notices.status"
+OUT7D="$(run_fake_archive ARCHIVE_PRINT_ONLY=1 2>&1)" \
+  || fail "ARCHIVE_PRINT_ONLY=1 failed: $OUT7D"
+grep -q '^ARCHIVE: ' <<<"$OUT7D" || fail "ARCHIVE_PRINT_ONLY=1 printed no ARCHIVE line"
+[ ! -s "$TMP/guard.log" ] || fail "ARCHIVE_PRINT_ONLY=1 ran: $(cat "$TMP/guard.log")"
+pass "ARCHIVE_PRINT_ONLY prints without running any guard"
+
+# 7e. THE ISSUE #663 GUARD. `cd App && xcodegen generate && cd ROOT` is an
+#     `&&` list, and a failure inside one does not trip `set -e`: a failing
+#     xcodegen let archive.sh carry on, still inside App/, to an xcodebuild
+#     that reported "'App/Waddle.xcodeproj' does not exist". The run failed
+#     either way; what was wrong is that the last error a release read was
+#     not the real one. A failing xcodegen must end the run there, with its
+#     own message the last thing printed and xcodebuild never reached. (7b
+#     pins the other half: a successful xcodegen leaves the archive running
+#     from the repo root.)
+: > "$TMP/guard.log"; echo 0 > "$TMP/notices.status"; : > "$TMP/xcodegen.fail"
+if run_fake_archive > "$TMP/g7e" 2>&1; then
+  fail "archive.sh succeeded with a failing xcodegen"
+else
+  STATUS7E=$?
+fi
+rm -f "$TMP/xcodegen.fail"
+if grep -q '^xcodebuild' "$TMP/guard.log"; then
+  fail "archive.sh carried on to xcodebuild past a failing xcodegen; ran: $(cat "$TMP/guard.log")"
+fi
+[ "$(tail -n 1 "$TMP/guard.log")" = "xcodegen generate" ] \
+  || fail "expected the run to reach xcodegen and end there; ran: $(cat "$TMP/guard.log")"
+[ "$STATUS7E" = 65 ] \
+  || fail "archive.sh should exit with xcodegen's status 65, got $STATUS7E"
+[ "$(tail -n 1 "$TMP/g7e")" = "stub xcodegen: the spec is broken" ] \
+  || fail "xcodegen's error should be the last thing printed; output: $(cat "$TMP/g7e")"
+pass "a failing xcodegen stops archive.sh with its own error, before xcodebuild"
+
 # --- upload.sh ---------------------------------------------------------
 # Stub xcrun so nothing is uploaded. upload.sh does NOT reset PATH, so a
 # stub works here (unlike archive.sh's export step).

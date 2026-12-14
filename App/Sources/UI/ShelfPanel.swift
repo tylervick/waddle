@@ -688,6 +688,10 @@ final class ShelfPanelModel {
 
     var play: (Game, LaunchMode) -> Void = { _, _ in }
     var changed: () -> Void = {}
+    /// The shelf's Get Freedoom download, for a game's page in the panel to
+    /// show beside the tile's (issue #568). The shelf's, registered as the
+    /// two closures above are.
+    var getFreedoom: GetFreedoom?
 
     /// Whether Details and Settings open in the panel (`true`) or the way a
     /// phone has them, as a pushed page and a sheet (`false`).
@@ -722,7 +726,8 @@ struct ShelfPanelView: View {
                              onPlay: { model.play($0, $1) },
                              onChanged: { model.changed() },
                              onClose: { model.panel = nil },
-                             presentation: model.gamePagePresentation(for: game))
+                             presentation: model.gamePagePresentation(for: game),
+                             getFreedoom: model.getFreedoom)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { model.panel = nil }
@@ -792,7 +797,8 @@ struct LowerHalfPanelView: View {
                                  // The resting page closes to the shelf's
                                  // next answer; `changed` has already asked.
                                  onClose: { model.panel = nil },
-                                 presentation: model.gamePagePresentation(for: game))
+                                 presentation: model.gamePagePresentation(for: game),
+                                 getFreedoom: model.getFreedoom)
                         .toolbar {
                             if model.panel != nil {
                                 ToolbarItem(placement: .confirmationAction) {

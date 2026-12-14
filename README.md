@@ -101,7 +101,8 @@ OPL3, Apple's ALAC codec, Woof!'s CC BY artwork and others), compiled into
 the same binary or packed into `woof.pk3`; each notice is in
 [`App/Resources/Licenses/BUNDLED-COMPONENTS.txt`](App/Resources/Licenses/BUNDLED-COMPONENTS.txt),
 and [`Scripts/check-bundled-notices.sh`](Scripts/check-bundled-notices.sh)
-fails CI when anything shipped is not covered.
+fails CI, and stops `Scripts/archive.sh` before a release archive, when
+anything shipped is not covered.
 The engine's provenance and the iOS patch set carried on top of upstream
 are documented in [`Engine/WOOF_UPSTREAM.md`](Engine/WOOF_UPSTREAM.md).
 

@@ -190,9 +190,22 @@ final class PlayTabTests: XCTestCase {
         XCTAssertTrue(offer.waitForExistence(timeout: 5), "Play on the game's page did not offer the download")
 
         // Accepting it is the Get Freedoom tile's own download, with its
-        // own failure state.
+        // own failure state, and the page says so itself, in the tile's
+        // words, with nobody going back to the shelf for it (issue #568).
+        // Play is back beside it, to offer the download again.
         offer.buttons["freedoomOfferGet"].firstMatch.tap()
         XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
+        let pageFailure = app.descendants(matching: .any).matching(identifier: "gamePageFreedoomFailure").firstMatch
+        XCTAssertTrue(pageFailure.waitForExistence(timeout: 15),
+                      "the download failed and the game's page does not say so")
+        XCTAssertEqual(pageFailure.label, "You're offline")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "gamePage").firstMatch.exists,
+                      "the failure was not read on the game's page")
+        XCTAssertTrue(play.exists, "the page has no Play to offer the download again")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "game-page-freedoom-failed"
+        shot.lifetime = .keepAlways
+        add(shot)
         returnToShelf(app)
         let failure = app.staticTexts["getFreedoomFailure"]
         XCTAssertTrue(failure.waitForExistence(timeout: 15), "accepting the offer did not run the tile's download")
@@ -232,14 +245,14 @@ final class PlayTabTests: XCTestCase {
         XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
 
         // The download fails at once, offline, with the page still up. While
-        // it runs Play offers nothing, so Play is tried until it has ended.
-        var offeredAgain = false
-        let deadline = Date().addingTimeInterval(20)
-        while !offeredAgain, Date() < deadline {
-            play.tap()
-            offeredAgain = offer.waitForExistence(timeout: 3)
-        }
-        XCTAssertTrue(offeredAgain, "Play on the game's page offered nothing after the download failed")
+        // it runs the page shows the download where Play was (issue #568),
+        // so Play is tapped once the page says it has failed.
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "gamePageFreedoomFailure").firstMatch
+            .waitForExistence(timeout: 20), "the download failed and the game's page does not say so")
+        XCTAssertTrue(play.waitForExistence(timeout: 5), "Play did not come back after the download failed")
+        play.tap()
+        XCTAssertTrue(offer.waitForExistence(timeout: 5),
+                      "Play on the game's page offered nothing after the download failed")
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "gamePage").firstMatch.exists,
                       "the offer is not on the game's page")
         offer.buttons["Cancel"].tap()
@@ -249,6 +262,41 @@ final class PlayTabTests: XCTestCase {
         returnToShelf(app)
         XCTAssertFalse(offer.waitForExistence(timeout: 3), "an offer came up on the shelf, detached from any tap")
         XCTAssertEqual(app.staticTexts["getFreedoomFailure"].label, "You're offline")
+    }
+
+    /// While the Get Freedoom download runs, the page of a game waiting on
+    /// it shows the download where its Play was: the tile's own progress
+    /// words and its Cancel, and no button that looks as if it starts a
+    /// game (issue #568). Before, the page stood unchanged for the whole
+    /// download, with a Play that did nothing.
+    ///
+    /// The download is held in its downloading state by the tile's own seam
+    /// (`WADDLE_TEST_GET_FREEDOOM`), so nothing is fetched. A game that is
+    /// not waiting on the download keeps its Play whatever the tile does:
+    /// `testPlayOnAGamesPageSaysAFileIsMissingOnThePage` and the rest of
+    /// the suite open pages with no download in sight.
+    @MainActor
+    func testAGamesPageShowsTheFreedoomDownloadWhereItsPlayWas() {
+        let app = XCUIApplication()
+        app.provideFreedoom()
+        app.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+        app.launchEnvironment["WADDLE_TEST_FREEDOOM_FILES_MISSING"] = "1"
+        app.launchEnvironment["WADDLE_TEST_GET_FREEDOOM"] = "downloading"
+        app.launch()
+
+        openGamePage(app, tile: "playFreedoom1")
+        let status = app.descendants(matching: .any).matching(identifier: "gamePageFreedoomStatus").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "the page does not show that Freedoom is downloading")
+        XCTAssertEqual(status.label, "Freedoom, downloading, 10.2 MB of 24.1 MB")
+        let cancel = app.buttons["gamePageFreedoomCancel"]
+        XCTAssertTrue(cancel.exists, "the page's download has no Cancel")
+        XCTAssertEqual(cancel.label, "Cancel Download")
+        XCTAssertFalse(app.buttons["playButton"].exists, "Play is still on the page while Freedoom downloads")
+        XCTAssertFalse(app.buttons["continueButton"].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "game-page-freedoom-downloading"
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     /// What the shelf draws follows the files when they arrive, with nobody

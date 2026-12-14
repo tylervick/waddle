@@ -37,8 +37,21 @@ final class SettingsPresentation {
     var path: [Route] = []
     /// Control Feel: a sheet on a flat device, pushed in the lower half.
     var showControlFeel = false
-    /// The layout editor, over Control Feel.
-    var showLayoutEditor = false
+    /// The layout editor, over Control Feel. Opened by `openLayoutEditor`.
+    private(set) var showLayoutEditor = false
+    /// What the layout editor is showing, unsaved changes included, for as
+    /// long as it is up and however many times it is presented (issue #649).
+    let layoutEditorDraft = TouchLayoutEditorDraft()
+
+    /// The player opening the layout editor: it starts from the saved
+    /// layout. Not for putting it up again after a turn or a fold, which
+    /// `showLayoutEditor` staying true already asks for.
+    func openLayoutEditor(defaults: UserDefaults = .standard) {
+        layoutEditorDraft.begin(defaults: defaults)
+        showLayoutEditor = true
+    }
+
+    func closeLayoutEditor() { showLayoutEditor = false }
     /// Files' "File in use" alert.
     var filesDeleteBlocked: [FilesView.BlockedFile] = []
     /// Files' "Delete … and its saves?" confirmation: the batch waiting on

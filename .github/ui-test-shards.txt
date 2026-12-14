@@ -63,6 +63,7 @@
 2 ShipUITests
 2 SoftKeyboardTests
 2 SoundFontSessionTests
+2 TargetAppLogMirrorTests
 2 TouchControlsTests
 2 TouchLayoutEditorTests
 2 TouchMenuTests
