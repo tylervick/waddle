@@ -19,7 +19,8 @@ enum TouchLayoutEditorStyle {
 
     // MARK: Over the canvas
 
-    static let surface = Color(red: 0.173, green: 0.173, blue: 0.184).opacity(0.94)
+    /// Solid: anything behind a card, a label or the game, would read through it.
+    static let surface = Color(red: 0.173, green: 0.173, blue: 0.184)
     static let surfaceEdge = Color.white.opacity(0.10)
     static let shadow = Color.black.opacity(0.5)
     static let cornerRadius: CGFloat = 22
