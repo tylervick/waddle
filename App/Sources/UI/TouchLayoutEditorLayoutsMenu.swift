@@ -213,19 +213,20 @@ struct TouchLayoutEditorLayoutsMenu: View {
                 .font(.footnote)
                 .foregroundStyle(TouchLayoutEditorStyle.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            if !isSame {
-                ForEach(others) { window in
-                    let isCopy = draft.layouts[window.shape] == draft.overrides
-                    Button { draft.copy(to: window.shape) } label: {
-                        Label(isCopy ? "\(window.name) is the same" : "Copy to \(window.name)",
-                              systemImage: isCopy ? "checkmark" : "doc.on.doc")
-                            .font(.subheadline)
-                            .opacity(isCopy ? 0.5 : 1)
-                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                            .contentShape(Rectangle())
+            // Only to a shape that has something else: a copy over the same
+            // arrangement is nothing to offer.
+            let differing = isSame ? [] : others.filter { draft.layouts[$0.shape] != draft.overrides }
+            if !differing.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(differing) { window in
+                        Button { draft.copy(to: window.shape) } label: {
+                            Label("Copy to \(window.name)", systemImage: "doc.on.doc")
+                                .font(.subheadline)
+                                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("layoutEditorCopyTo.\(window.shape.rawValue)")
                     }
-                    .disabled(isCopy)
-                    .accessibilityIdentifier("layoutEditorCopyTo.\(window.shape.rawValue)")
                 }
                 .padding(.top, 2)
             }

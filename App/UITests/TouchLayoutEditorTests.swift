@@ -31,6 +31,8 @@ final class TouchLayoutEditorTests: XCTestCase {
         XCTAssertTrue(gear.waitForExistence(timeout: 10), "gear missing from the shelf")
         gear.tap()
         let controlFeel = app.buttons["controlFeelButton"]
+        // Below the fold on a closed iPhone Duo at an accessibility size.
+        for _ in 0..<8 where !controlFeel.waitForExistence(timeout: 2) { app.swipeUp() }
         XCTAssertTrue(controlFeel.waitForExistence(timeout: 10), "Control Feel row missing")
         controlFeel.tap()
         let edit = app.buttons["editLayoutButton"]
@@ -748,7 +750,7 @@ final class TouchLayoutEditorTests: XCTestCase {
             XCTAssertFalse(app.buttons["layoutEditorCopyTo.upright"].exists,
                            "the menu offers a copy of the layout on screen to itself")
             toSideways.tap()
-            XCTAssertFalse(toSideways.isEnabled, "a copy that has been made is still offered")
+            XCTAssertTrue(toSideways.waitForNonExistence(timeout: 5), "a copy that has been made is still offered")
         }
         XCTAssertEqual(editorFire.frame.midX, moved.midX, accuracy: 2, "the copy moved FIRE in the layout it was made from")
 
