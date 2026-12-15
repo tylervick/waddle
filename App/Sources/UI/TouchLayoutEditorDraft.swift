@@ -43,6 +43,11 @@ final class TouchLayoutEditorDraft {
         didSet {
             guard shape != oldValue else { return }
             history.endStep()
+            // A touch of a slider belongs to the layout it began in, as a
+            // drag on the canvas does: what it would still write after the
+            // turn is dropped, so it neither reaches the new layout nor
+            // makes a second step.
+            if slidingFrom != nil { slideIsOver = true }
             slidingFrom = nil
         }
     }
@@ -104,7 +109,19 @@ final class TouchLayoutEditorDraft {
     /// however many sizes it passed through.
     func slide(began: Bool) {
         endStep()
+        slideIsOver = false
         slidingFrom = began ? overrides : nil
+    }
+
+    /// The window changed shape during the touch of a slider that is still
+    /// going on, which has written its last.
+    private var slideIsOver = false
+
+    /// What a card's slider writes: a change to the layout on screen,
+    /// unless the touch it belongs to began in another shape.
+    func slid(_ change: (inout TouchOverlayLayoutOverrides) -> Void) {
+        guard !slideIsOver else { return }
+        change(&overrides)
     }
 
     func undo() { history.undo() }

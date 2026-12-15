@@ -404,4 +404,32 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
         draft.undo()
         XCTAssertFalse(draft.hasChanges)
     }
+
+    /// A touch of the card's slider that spans a turn (review of pull
+    /// request 703): with the layouts kept apart, what it writes after the
+    /// turn reaches neither layout, and the touch is one step in the layout
+    /// it began in.
+    func testASliderTouchThatSpansATurnEndsInTheLayoutItBeganIn() {
+        let draft = TouchLayoutEditorDraft()
+        draft.shape = .upright
+        draft.keepApart()
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(100, for: .fire) }
+        draft.slid { $0.setDiameter(110, for: .fire) }
+        draft.shape = .sideways
+        draft.slid { $0.setDiameter(120, for: .fire) }
+        draft.slid { $0.setOpacity(0.5, for: .fire) }
+        draft.slide(began: false)
+        XCTAssertEqual(draft.layouts[.upright].diameter(for: .fire), 110)
+        XCTAssertEqual(draft.layouts[.sideways], .none, "the turn's other layout was written")
+        draft.undo()
+        XCTAssertEqual(draft.layouts[.upright], .none, "one undo takes back the whole touch")
+        XCTAssertFalse(draft.layouts.sameInEveryShape, "and only the touch")
+
+        // The next touch, in the new shape, writes again.
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(130, for: .fire) }
+        draft.slide(began: false)
+        XCTAssertEqual(draft.layouts[.sideways].diameter(for: .fire), 130)
+    }
 }

@@ -248,7 +248,7 @@ private struct TouchLayoutEditorCardRows: View {
         if let range = TouchLayoutEditorCard.sliderRange(for: control, in: layout) {
             Slider(value: Binding(
                 get: { Double(TouchLayoutEditorCard.diameter(of: control, in: layout)) },
-                set: { draft.overrides.setDiameter(CGFloat($0.rounded()), for: control) }),
+                set: { value in draft.slid { $0.setDiameter(CGFloat(value.rounded()), for: control) } }),
                    in: range,
                    label: { Text("\(name) size") },
                    onEditingChanged: { draft.slide(began: $0) })
@@ -271,7 +271,7 @@ private struct TouchLayoutEditorCardRows: View {
         let range = TouchOverlayLayoutOverrides.opacityRange
         return Slider(value: Binding(
             get: { Double(layout.opacity(for: control)) },
-            set: { draft.overrides.setOpacity(CGFloat(($0 * 100).rounded() / 100), for: control) }),
+            set: { value in draft.slid { $0.setOpacity(CGFloat((value * 100).rounded() / 100), for: control) } }),
                       in: Double(range.lowerBound)...Double(range.upperBound),
                       label: { Text("\(name) opacity") },
                       onEditingChanged: { draft.slide(began: $0) })
