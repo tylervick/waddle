@@ -72,9 +72,9 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
     /// size the thumb passes, and the slider says when the touch is over.
     private func slide(_ control: TouchOverlayControl, through diameters: [CGFloat],
                        draft: TouchLayoutEditorDraft) {
-        draft.endStep() // onEditingChanged(true)
+        draft.slide(began: true)
         for diameter in diameters { draft.overrides.setDiameter(diameter, for: control) }
-        draft.endStep() // onEditingChanged(false)
+        draft.slide(began: false)
     }
 
     // MARK: Rule 1
@@ -244,7 +244,7 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
 
     // MARK: Rule 4
 
-    func testDefaultLayoutIsOneStepAndOneUndoRestoresEveryPositionAndSize() {
+    func testResetAllIsOneStepAndOneUndoRestoresEveryPositionAndSize() {
         let draft = openedDraft()
         let view = canvas(for: draft)
         drag(.fire, by: CGVector(dx: -120, dy: -80), movements: 4, on: view, draft: draft)
@@ -255,50 +255,13 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
         XCTAssertNotNil(changed[.menu])
         XCTAssertEqual(changed.diameter(for: .weaponNext), 64)
 
-        draft.resetToDefault()
+        draft.resetAll()
         XCTAssertEqual(draft.overrides, .none)
 
         draft.undo()
-        XCTAssertEqual(draft.overrides, changed, "one Undo did not bring back all that Default Layout cleared")
+        XCTAssertEqual(draft.overrides, changed, "one Undo did not bring back all that Reset All cleared")
         draft.redo()
         XCTAssertEqual(draft.overrides, .none)
-    }
-
-    // MARK: Rule 5
-
-    func testAsItWasRestoresTheOpenedTableAsOneStepThatCanBeUndone() {
-        let draft = openedDraft()
-        let view = canvas(for: draft)
-        let opened = draft.overrides
-        XCTAssertNotEqual(opened, .none, "the premise: the editor opened on a layout that is not the default")
-        drag(.fire, by: CGVector(dx: -120, dy: -80), movements: 4, on: view, draft: draft)
-        slide(.use, through: [70, 60], draft: draft)
-        drag(.automap, by: CGVector(dx: 70, dy: 90), movements: 4, on: view, draft: draft)
-        let changed = draft.overrides
-
-        draft.revert()
-        XCTAssertEqual(draft.overrides, opened)
-
-        draft.undo()
-        XCTAssertEqual(draft.overrides, changed, "As It Was was more than one step, or could not be undone")
-        draft.redo()
-        XCTAssertEqual(draft.overrides, opened)
-    }
-
-    /// As It Was is the table at opening even after Default Layout, and
-    /// each is a step back from the other.
-    func testAsItWasAfterDefaultLayout() {
-        let draft = openedDraft()
-        let opened = draft.overrides
-        draft.resetToDefault()
-        XCTAssertTrue(draft.canRevert)
-        draft.revert()
-        XCTAssertEqual(draft.overrides, opened)
-        draft.undo()
-        XCTAssertEqual(draft.overrides, .none)
-        draft.undo()
-        XCTAssertEqual(draft.overrides, opened)
-        XCTAssertFalse(draft.canUndo)
     }
 
     // MARK: Rule 6
@@ -335,14 +298,13 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
     func testEachControlIsOfferedOnlyWhenItHasSomethingToDo() {
         let draft = openedDraft()
         let view = canvas(for: draft)
-        func offered() -> [Bool] { [draft.canUndo, draft.canRedo, draft.canRevert] }
+        func offered() -> [Bool] { [draft.canUndo, draft.canRedo, draft.hasChanges] }
         XCTAssertEqual(offered(), [false, false, false], "a newly opened editor")
 
         // Nothing to do is also nothing done.
         let opened = draft.overrides
         draft.undo()
         draft.redo()
-        draft.revert()
         XCTAssertEqual(draft.overrides, opened)
         XCTAssertEqual(offered(), [false, false, false])
 
@@ -359,10 +321,8 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
         XCTAssertEqual(draft.overrides, opened, "the premise: the second drag undid the first")
         XCTAssertEqual(offered(), [true, false, false], "back where it was by hand")
 
-        draft.resetToDefault()
-        XCTAssertEqual(offered(), [true, false, true], "after Default Layout")
-        draft.revert()
-        XCTAssertEqual(offered(), [true, false, false], "after As It Was")
+        draft.resetAll()
+        XCTAssertEqual(offered(), [true, false, true], "after Reset All")
     }
 
     // MARK: Rule 8
@@ -383,7 +343,7 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
 
         XCTAssertFalse(draft.canUndo, "an editor opened again can undo the last one's steps")
         XCTAssertFalse(draft.canRedo, "an editor opened again can redo the last one's steps")
-        XCTAssertFalse(draft.canRevert)
+        XCTAssertFalse(draft.hasChanges)
     }
 
     /// What a turn or a fold does: the editor's view is thrown away and
@@ -413,10 +373,11 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
         draft.undo()
         draft.undo()
         XCTAssertEqual(draft.overrides, opened)
-        // And As It Was is still the table the player opened the editor on.
+        // And what counts as a change is still measured from the table the
+        // player opened the editor on.
+        XCTAssertFalse(draft.hasChanges)
         drag(.menu, by: CGVector(dx: -90, dy: 50), on: view, draft: draft)
-        draft.revert()
-        XCTAssertEqual(draft.overrides, opened)
+        XCTAssertTrue(draft.hasChanges)
     }
 
     // MARK: Rule 9
@@ -462,8 +423,7 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
         XCTAssertEqual(draft.selection, .use, "Undo of FIRE's drag selected FIRE")
         draft.redo()
         XCTAssertEqual(draft.selection, .use)
-        draft.resetToDefault()
-        draft.revert()
+        draft.resetAll()
         XCTAssertEqual(draft.selection, .use)
 
         // Choosing another button is not a step either.
@@ -484,20 +444,16 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
         history.endStep()
         history.endStep() // nothing written since: no step
         history.apply(["z"])
-        XCTAssertTrue(history.canRevert)
 
         history.undo()
         XCTAssertEqual(history.value, ["a", "b", "c"])
         history.undo()
         XCTAssertEqual(history.value, ["a"])
         XCTAssertFalse(history.canUndo)
-        XCTAssertFalse(history.canRevert)
         history.redo()
         history.redo()
         XCTAssertEqual(history.value, ["z"])
         XCTAssertFalse(history.canRedo)
-        history.revert()
-        XCTAssertEqual(history.value, ["a"])
         XCTAssertEqual(history.opened, ["a"])
     }
 }

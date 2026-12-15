@@ -11,14 +11,14 @@ import UIKit
 /// it has while dragged, and the host offers a size for it. A touch that
 /// begins and ends on empty space selects nothing.
 ///
-/// The selected button is resized here as well as from the host's slider
-/// (issue #678). It carries a yellow handle on its ring, on the side facing
-/// the middle of the screen where that is clear of the other buttons, and
-/// a drag that begins on the handle changes the radius by as much as the
-/// finger's distance from the button's centre changes. Two
-/// fingers anywhere on the canvas pinch it: the fingers need not be on the
-/// button, which is what makes a pinch usable on a 48 pt one. Both keep to
-/// `TouchOverlayLayout.diameterRange(for:)`, the range the slider offers.
+/// The selected button carries nothing but its ring. Its size is the
+/// host's to change, on the card it shows beside the button
+/// (`TouchLayoutEditorCard`, issue #678). Two fingers anywhere on the
+/// canvas pinch it too, within the same range
+/// (`TouchOverlayLayout.diameterRange(for:)`): a shortcut that nothing on
+/// screen mentions. While the selected button is another size than its
+/// default a dashed ring shows the default one, and any button it lies
+/// over is ringed in red.
 ///
 /// Pure UIKit like `TouchOverlayView`, and hosted by `TouchLayoutEditorView`.
 /// The buttons do not take touches here (`isUserInteractionEnabled = false`):
@@ -75,14 +75,14 @@ final class TouchLayoutEditorCanvas: UIView {
         set { layouts[shape] = newValue }
     }
 
-    /// Called once per movement of a drag, a handle drag or a pinch with the
+    /// Called once per movement of a drag or a pinch with the
     /// updated table of the layout on screen, so the host can keep its own
     /// copy current (and save it on Done).
     var onChange: ((TouchOverlayLayoutOverrides) -> Void)?
 
     /// Called when a gesture that took hold of a button ends, so the host
-    /// knows where one step to undo stops (issue #676): once per drag, per
-    /// handle drag and per pinch, however many movements `onChange` reported.
+    /// knows where one step to undo stops (issue #676): once per drag and
+    /// per pinch, however many movements `onChange` reported.
     var onEnd: (() -> Void)?
 
     /// The control the size control is for, ringed in yellow. Set by a touch
@@ -90,8 +90,8 @@ final class TouchLayoutEditorCanvas: UIView {
     var selection: TouchOverlayControl? {
         didSet {
             guard selection != oldValue else { return }
-            styleSelection()
-            placeHandle()
+            styleRings()
+            placeGhost(in: layout)
         }
     }
 
@@ -102,43 +102,31 @@ final class TouchLayoutEditorCanvas: UIView {
     private var buttons: [TouchOverlayControl: OverlayButton] = [:]
     private let statusBarBand = UIView()
     private let statusBarLabel = UILabel()
-    private let handle = UIView()
+    private let ghost = CAShapeLayer()
 
-    /// The handle's diameter, and how far from its centre a touch on
-    /// nothing else still takes it: a 44 pt target round a 26 pt dot.
-    /// `takesHandle(_:in:)` is the whole rule.
-    static let handleDiameter: CGFloat = 26
-    static let handleGrabRadius: CGFloat = 22
-    /// How far the finger's distance from the button's centre has to change
-    /// before a handle drag changes the size, and how much of the change
-    /// is then left out. A finger that only taps the handle still moves:
-    /// 0.3 pt along the radius was enough to take FIRE from 84 to 85 and
-    /// leave a step to undo (second review of pull request 686). The band
-    /// is taken off the change, not jumped over, so the size starts from
-    /// where it was as the finger leaves it.
-    static let handleDeadBand: CGFloat = 4
-    /// How far apart the places tried for the handle are, round the ring.
-    static let handleAngleStep: CGFloat = .pi / 90
-    /// The handle is not an accessibility element; this is for UI tests.
-    static let handleIdentifier = "layoutEditor.resizeHandle"
+    /// How far a finger may wander before it is moving the button it is on.
+    /// A tap is how a button is chosen, and a finger never taps on one
+    /// point: without this a tap nudged the button by what the finger
+    /// rolled and left a step to undo.
+    static let moveSlop: CGFloat = 5
 
-    /// What one finger is doing.
-    private enum Drag {
-        /// Moving a button: where in it the finger landed (finger minus
-        /// center), so the button follows the finger without jumping to it.
-        case move(TouchOverlayControl, grab: CGPoint)
-        /// Resizing a button by its handle, about the centre it was drawn
-        /// at when the finger landed. Not the centre it is drawn at now: a
-        /// button grown against an edge is pushed off it by the layout's
-        /// clamp, and a size measured from a centre that the size moves
-        /// would chase itself.
-        ///
-        /// `reach` is how far from that centre the finger landed and
-        /// `diameter` what the button was drawn at then, in points: the
-        /// size follows the change in the finger's distance, less
-        /// `handleDeadBand`, so a finger that lands a little off the ring
-        /// and only taps changes nothing.
-        case resize(TouchOverlayControl, center: CGPoint, reach: CGFloat, diameter: CGFloat)
+    /// Called with true when a finger takes hold of a button that was not
+    /// the selected one, or starts to move one that was, and with false
+    /// when that finger is done: whatever the host shows beside the
+    /// button is in the way until then.
+    var onHold: ((Bool) -> Void)?
+    private var isHolding = false {
+        didSet { if isHolding != oldValue { onHold?(isHolding) } }
+    }
+
+    /// The button one finger is on: where in it the finger landed (finger
+    /// minus centre), so that the button follows the finger without jumping
+    /// to it, and where on the canvas, until it has gone `moveSlop`.
+    private struct Drag {
+        let control: TouchOverlayControl
+        let grab: CGPoint
+        let landed: CGPoint
+        var isMoving = false
     }
 
     private var drag: Drag?
@@ -182,26 +170,37 @@ final class TouchLayoutEditorCanvas: UIView {
                                        size: control.baseDiameter) { _ in }
             button.isUserInteractionEnabled = false // the canvas owns the drag
             button.accessibilityIdentifier = Self.identifier(for: control)
+            // In play VoiceOver hands touches on a button straight through
+            // (`OverlayButton`). Here a double tap chooses the button, as
+            // it does any other, and the card is where it is then changed.
+            button.accessibilityTraits = .button
+            button.accessibilityLabel = Self.names[control]
             buttons[control] = button
             addSubview(button)
         }
 
-        // Above every button, whichever it belongs to: it is what a touch
-        // there takes. Not an accessibility element (the menu and the
-        // slider are how VoiceOver and Switch Control change a size), and
-        // it takes no touches of its own: the canvas owns them all.
-        handle.backgroundColor = .systemYellow
-        handle.layer.cornerRadius = Self.handleDiameter / 2
-        handle.layer.borderWidth = 2
-        handle.layer.borderColor = UIColor.black.withAlphaComponent(0.55).cgColor
-        handle.isUserInteractionEnabled = false
-        handle.isAccessibilityElement = false
-        handle.accessibilityIdentifier = Self.handleIdentifier
-        handle.isHidden = true
-        addSubview(handle)
+        ghost.fillColor = nil
+        ghost.strokeColor = TouchLayoutEditorStyle.ghostRing.cgColor
+        ghost.lineWidth = 1.5
+        ghost.lineDashPattern = TouchLayoutEditorStyle.ghostDashes
+        ghost.isHidden = true
+        layer.addSublayer(ghost)
+        observeHinge()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// Called when the system says whether this device has a hinge, which is
+    /// what makes it an iPhone Duo to the layouts menu.
+    var onHinge: ((Bool) -> Void)?
+
+    /// The API is iOS 27.1's. On anything older there is no hinge.
+    private func observeHinge() {
+        guard #available(iOS 27.1, *) else { return }
+        addInteraction(UIHingeInteraction { [weak self] _, update in
+            self?.onHinge?(update.hinge != nil)
+        })
+    }
 
     /// Live geometry for the current bounds, as the session computes it (no
     /// debug-HUD reserve: the editor has no strip). There is no engine here
@@ -221,8 +220,8 @@ final class TouchLayoutEditorCanvas: UIView {
         if !bounds.isEmpty, shape != reportedShape {
             // A gesture under way belongs to the layout it began in: it
             // ends there, as its own step, before the host hears of the
-            // new shape. Its centre, grab point and starting size are the
-            // old shape's, and would be written into the new one's table.
+            // new shape. Its grab point and starting size are the old
+            // shape's, and would be written into the new one's table.
             // The fingers still down hold nothing, as after a pinch.
             if reportedShape != nil { endGesture() }
             reportedShape = shape
@@ -236,89 +235,22 @@ final class TouchLayoutEditorCanvas: UIView {
         for (control, button) in buttons {
             button.frame = layout.frame(for: control)
         }
-        placeHandle(in: layout)
+        styleRings()
+        placeGhost(in: layout)
     }
 
-    // MARK: The handle
-
-    /// Where the handle of a button drawn in `frame` belongs: on its circle,
-    /// on the line from its centre towards `middle`. A button standing on
-    /// the middle itself has no such line, and gets its handle at the top.
-    ///
-    /// That is where it goes when the dot there is clear of `others`, the
-    /// circles of the other buttons, and wholly inside `usable`. The
-    /// weapon buttons stand 8 pt apart, and a dot on the one facing the
-    /// other lay half across it. When it is not clear the dot is turned
-    /// round the ring to the nearest place that is, tried every
-    /// `handleAngleStep` on either side. A button with no clear place at
-    /// all (one buried under another, or hemmed in by enlarged neighbours)
-    /// keeps the dot facing the middle, where it may lie on another button.
-    static func handleCenter(on frame: CGRect, towards middle: CGPoint,
-                             clearOf others: [CGRect] = [], inside usable: CGRect? = nil) -> CGPoint {
-        let radius = min(frame.width, frame.height) / 2
-        let dx = middle.x - frame.midX, dy = middle.y - frame.midY
-        let facing = hypot(dx, dy) > 0.5 ? atan2(dy, dx) : -CGFloat.pi / 2
-        func place(_ angle: CGFloat) -> CGPoint {
-            CGPoint(x: frame.midX + cos(angle) * radius, y: frame.midY + sin(angle) * radius)
-        }
-        let dot = handleDiameter / 2
-        func isClear(_ point: CGPoint) -> Bool {
-            if let usable, !usable.insetBy(dx: dot, dy: dot).contains(point) { return false }
-            return !others.contains { other in
-                let reach = min(other.width, other.height) / 2 + dot
-                return hypot(point.x - other.midX, point.y - other.midY) < reach
-            }
-        }
-        let preferred = place(facing)
-        if isClear(preferred) { return preferred }
-        let steps = Int((CGFloat.pi / handleAngleStep).rounded())
-        for step in 1...max(steps, 1) {
-            for side in [CGFloat(1), -1] {
-                let candidate = place(facing + side * CGFloat(step) * handleAngleStep)
-                if isClear(candidate) { return candidate }
-            }
-        }
-        return preferred
-    }
-
-    /// The centre of the selected button's handle, in canvas coordinates:
-    /// on its ring, facing the middle of the usable rect unless another
-    /// button is in the way there, and never off an edge. Nil with nothing
-    /// selected.
-    var handleCenter: CGPoint? { handleCenter(in: layout) }
-
-    private func handleCenter(in layout: TouchOverlayLayout) -> CGPoint? {
-        guard let selection else { return nil }
-        let usable = layout.usableRect
-        return Self.handleCenter(
-            on: layout.frame(for: selection), towards: CGPoint(x: usable.midX, y: usable.midY),
-            clearOf: TouchOverlayControl.allCases.filter { $0 != selection }.map(layout.frame(for:)),
-            inside: usable)
-    }
-
-    /// Whether a finger landing at `point` takes the selected button's
-    /// handle.
-    ///
-    /// On the dot itself, always: it is drawn over everything, and what is
-    /// seen on top is what a touch takes. Round the dot, out to
-    /// `handleGrabRadius`, only where there is nothing else to touch: not
-    /// inside the selected button's own circle and not inside any other
-    /// button's. On a phone the small buttons are drawn under 44 pt, so a
-    /// zone of 22 pt round a point on the ring took in the button's own
-    /// centre, and dragging a selected MAP by its middle resized it
-    /// (review of pull request 686).
-    private func takesHandle(_ point: CGPoint, in layout: TouchOverlayLayout) -> Bool {
-        guard let handle = handleCenter(in: layout) else { return false }
-        let distance = hypot(point.x - handle.x, point.y - handle.y)
-        if distance <= Self.handleDiameter / 2 { return true }
-        guard distance <= Self.handleGrabRadius else { return false }
-        return !TouchOverlayControl.allCases.contains { Self.circle(layout.frame(for: $0), contains: point) }
-    }
+    // MARK: Rings
 
     private static func circle(_ frame: CGRect, contains point: CGPoint) -> Bool {
-        let radius = min(frame.width, frame.height) / 2
-        let dx = point.x - frame.midX, dy = point.y - frame.midY
-        return dx * dx + dy * dy <= radius * radius
+        hypot(point.x - frame.midX, point.y - frame.midY) <= min(frame.width, frame.height) / 2
+    }
+
+    /// Whether the circles drawn in two frames share any area worth saying
+    /// so: half a point, since default neighbours all but touch.
+    static func circlesOverlap(_ a: CGRect, _ b: CGRect) -> Bool {
+        guard a.width > 0, b.width > 0 else { return false }
+        return hypot(a.midX - b.midX, a.midY - b.midY)
+            < (min(a.width, a.height) + min(b.width, b.height)) / 2 - 0.5
     }
 
     /// The button drawn on top at `point`, if one is there.
@@ -328,14 +260,33 @@ final class TouchLayoutEditorCanvas: UIView {
         }
     }
 
-    private func placeHandle(in layout: TouchOverlayLayout? = nil) {
-        guard let center = handleCenter(in: layout ?? self.layout) else {
-            handle.isHidden = true
-            return
+    private func styleRings() {
+        let chosen = selection.flatMap { buttons[$0]?.frame }
+        for (control, button) in buttons {
+            let color: UIColor
+            if control == selection {
+                color = TouchLayoutEditorStyle.selectedRing
+            } else if let chosen, Self.circlesOverlap(chosen, button.frame) {
+                color = TouchLayoutEditorStyle.overlappedRing
+            } else {
+                color = TouchLayoutEditorStyle.ring
+            }
+            button.layer.borderColor = color.cgColor
         }
-        handle.isHidden = false
-        handle.bounds = CGRect(x: 0, y: 0, width: Self.handleDiameter, height: Self.handleDiameter)
-        handle.center = center
+        if selection == nil { ghost.isHidden = true }
+    }
+
+    /// The dashed ring: the selected button's default size, round where it
+    /// stands, while it is another size.
+    private func placeGhost(in layout: TouchOverlayLayout) {
+        guard let selection, let frame = buttons[selection]?.frame else { return }
+        let diameter = selection.baseDiameter * layout.scale
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ghost.isHidden = abs(diameter - frame.width) < 1
+        ghost.path = UIBezierPath(ovalIn: CGRect(x: frame.midX - diameter / 2, y: frame.midY - diameter / 2,
+                                                 width: diameter, height: diameter)).cgPath
+        CATransaction.commit()
     }
 
     /// Where the editor currently shows `control`, in canvas coordinates.
@@ -345,12 +296,10 @@ final class TouchLayoutEditorCanvas: UIView {
 
     // MARK: One finger
 
-    /// A finger landed at `point`. On the selected button's handle
-    /// (`takesHandle(_:in:)`) it takes the handle. Otherwise, inside a
-    /// button's drawn circle (the same inscribed-circle rule
-    /// `OverlayButton.point(inside:)` applies in the session, so a square
-    /// corner is a miss here too) it takes and selects that button.
-    /// Returns whether it took either.
+    /// Starts a drag if `point` is inside a button's drawn circle (the same
+    /// inscribed-circle rule `OverlayButton.point(inside:)` applies in the
+    /// session, so a square corner is a miss here too), and selects that
+    /// button. Returns whether it did.
     ///
     /// Where buttons overlap, the one drawn on top takes the touch, as it
     /// does in play. It used to be whichever came first in `allCases`, which
@@ -361,22 +310,17 @@ final class TouchLayoutEditorCanvas: UIView {
     func beginDrag(at point: CGPoint) -> Bool {
         guard drag == nil, pinch == nil else { return false }
         touchedEmptySpace = false
-        let layout = self.layout
-        if let selection, takesHandle(point, in: layout) {
-            let frame = layout.frame(for: selection)
-            let center = CGPoint(x: frame.midX, y: frame.midY)
-            drag = .resize(selection, center: center,
-                           reach: hypot(point.x - center.x, point.y - center.y),
-                           diameter: min(frame.width, frame.height))
-            return true
+        guard let control = button(at: point), let frame = buttons[control]?.frame else {
+            touchedEmptySpace = true
+            return false
         }
-        if let control = button(at: point), let frame = buttons[control]?.frame {
-            drag = .move(control, grab: CGPoint(x: point.x - frame.midX, y: point.y - frame.midY))
-            select(control)
-            return true
-        }
-        touchedEmptySpace = true
-        return false
+        drag = Drag(control: control, grab: CGPoint(x: point.x - frame.midX, y: point.y - frame.midY),
+                    landed: point)
+        // Before the selection, so that the host never shows the card of a
+        // button that is about to be dragged away from under it.
+        if control != selection { isHolding = true }
+        select(control)
+        return true
     }
 
     private func select(_ control: TouchOverlayControl?) {
@@ -385,33 +329,19 @@ final class TouchLayoutEditorCanvas: UIView {
         onSelect?(control)
     }
 
-    private func styleSelection() {
-        for (control, button) in buttons {
-            button.layer.borderColor = control == selection
-                ? UIColor.systemYellow.cgColor
-                : UIColor.white.withAlphaComponent(0.35).cgColor
-        }
-    }
-
-    /// The finger moved to `point`. A button being moved keeps its grab
-    /// point under the finger, clamped into the window by the layout. One
-    /// held by its handle keeps its centre, and its radius changes by as
-    /// much as the finger's distance from that centre has changed since it
-    /// landed, less `handleDeadBand`. Either way the new table is reported.
+    /// Moves the dragged button so the grab point stays under the finger,
+    /// clamped into the window by the layout, and reports the new table.
+    /// Nothing moves until the finger has gone `moveSlop`.
     func continueDrag(to point: CGPoint) {
-        switch drag {
-        case let .move(control, grab):
-            let center = CGPoint(x: point.x - grab.x, y: point.y - grab.y)
-            overrides[control] = layout.clampedOverrideOffset(placing: control, at: center)
-        case let .resize(control, center, reach, diameter):
-            let layout = self.layout
-            let change = hypot(point.x - center.x, point.y - center.y) - reach
-            let counted = max(abs(change) - Self.handleDeadBand, 0) * (change < 0 ? -1 : 1)
-            let drawn = diameter + 2 * counted
-            setDiameter(drawn / layout.scale, for: control, in: layout)
-        case nil:
-            return
+        guard var held = drag else { return }
+        if !held.isMoving {
+            guard hypot(point.x - held.landed.x, point.y - held.landed.y) >= Self.moveSlop else { return }
+            held.isMoving = true
+            drag = held
+            isHolding = true
         }
+        let center = CGPoint(x: point.x - held.grab.x, y: point.y - held.grab.y)
+        overrides[held.control] = layout.clampedOverrideOffset(placing: held.control, at: center)
         onChange?(overrides)
     }
 
@@ -425,6 +355,7 @@ final class TouchLayoutEditorCanvas: UIView {
         guard drag != nil else { return }
         drag = nil
         onEnd?()
+        isHolding = false
     }
 
     /// Ends whatever the fingers are doing, where it is, without the
@@ -466,8 +397,8 @@ final class TouchLayoutEditorCanvas: UIView {
     /// lists first means nothing, so what they pinch is worked out from
     /// where both are.
     ///
-    /// The selected button, if either finger is on it (or on its handle)
-    /// or both are on empty space. Otherwise the button under a finger,
+    /// The selected button, if either finger is on it or both are on empty
+    /// space. Otherwise the button under a finger,
     /// which is selected; with a button under each, the one whose finger is
     /// nearer its centre. With nothing selected and both on empty space,
     /// nothing. Returns whether a pinch began.
@@ -479,9 +410,7 @@ final class TouchLayoutEditorCanvas: UIView {
         let points = [first, second]
         let under = points.map(button(at:))
         let onSelection = selection.map { selection in
-            points.contains {
-                Self.circle(layout.frame(for: selection), contains: $0) || takesHandle($0, in: layout)
-            }
+            points.contains { Self.circle(layout.frame(for: selection), contains: $0) }
         } ?? false
         if !onSelection {
             let nearest = zip(points, under).compactMap { point, control -> (TouchOverlayControl, CGFloat)? in

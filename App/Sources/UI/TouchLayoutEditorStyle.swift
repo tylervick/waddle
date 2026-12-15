@@ -1,0 +1,39 @@
+import SwiftUI
+import UIKit
+
+/// Everything the layout editor is coloured and shaped with: the rings the
+/// canvas draws, and the one dark surface the toolbar, the card and the
+/// menus are cut from. One place, so the editor can be restyled without
+/// looking for a colour in its views.
+enum TouchLayoutEditorStyle {
+    // MARK: On the canvas
+
+    /// An untouched control's ring: the session's own (`OverlayButton`).
+    static let ring = UIColor.white.withAlphaComponent(0.35)
+    static let selectedRing = UIColor.systemYellow
+    /// A control the selected one lies over.
+    static let overlappedRing = UIColor.systemRed
+    /// The dashed ring at a resized control's default size.
+    static let ghostRing = UIColor.white.withAlphaComponent(0.45)
+    static let ghostDashes: [NSNumber] = [5, 4]
+
+    // MARK: Over the canvas
+
+    static let surface = Color(red: 0.173, green: 0.173, blue: 0.184).opacity(0.94)
+    static let surfaceEdge = Color.white.opacity(0.10)
+    static let shadow = Color.black.opacity(0.5)
+    static let cornerRadius: CGFloat = 22
+    static let text = Color.white
+    static let secondaryText = Color.white.opacity(0.68)
+    static let warning = Color(red: 1, green: 0.45, blue: 0.42)
+    static let separator = Color.white.opacity(0.18)
+}
+
+extension View {
+    /// The editor's one surface behind a piece of its chrome.
+    func touchLayoutEditorSurface(in shape: some InsettableShape) -> some View {
+        background(TouchLayoutEditorStyle.surface, in: shape)
+            .overlay(shape.strokeBorder(TouchLayoutEditorStyle.surfaceEdge, lineWidth: 1))
+            .shadow(color: TouchLayoutEditorStyle.shadow, radius: 12, y: 6)
+    }
+}

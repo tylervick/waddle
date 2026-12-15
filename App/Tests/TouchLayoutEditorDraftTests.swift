@@ -66,19 +66,17 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
 
     /// An editor presented with a button already selected, which a turn now
     /// does, is first laid out in a window with no size. The size slider
-    /// has no range there, and `Slider` traps on one narrower than its
-    /// step: the app crashed on the turn until the slider waited for a
+    /// has no range there, and `Slider` traps on an empty one: the app crashed on the turn until the slider waited for a
     /// range.
     func testTheSizeSliderHasNoRangeInAWindowWithNoSize() {
-        let empty = TouchLayoutEditorChrome.layout(in: .zero)
-        let phone = TouchLayoutEditorChrome.layout(in: CGSize(width: 402, height: 874))
+        let empty = TouchLayoutEditorSpace(size: .zero).layout()
+        let phone = TouchLayoutEditorSpace(size: CGSize(width: 402, height: 874)).layout()
         for control in TouchOverlayControl.allCases {
-            XCTAssertNil(TouchLayoutEditorSizeControl.sliderRange(for: control, in: empty), "\(control)")
-            let range = TouchLayoutEditorSizeControl.sliderRange(for: control, in: phone)
+            XCTAssertNil(TouchLayoutEditorCard.sliderRange(for: control, in: empty), "\(control)")
+            let range = TouchLayoutEditorCard.sliderRange(for: control, in: phone)
             XCTAssertNotNil(range, "\(control)")
             if let range {
-                XCTAssertGreaterThanOrEqual(range.upperBound - range.lowerBound,
-                                            Double(TouchLayoutEditorSizeControl.step), "\(control)")
+                XCTAssertGreaterThanOrEqual(range.upperBound - range.lowerBound, 1, "\(control)")
             }
         }
     }
@@ -108,7 +106,7 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
     /// A draft opened on three different saved layouts, and a canvas wired
     /// to it as `TouchLayoutEditorCanvasRepresentable` wires it, upright.
     private func openedEditor() -> (TouchLayoutEditorDraft, TouchLayoutEditorCanvas, TouchOverlayLayoutSet) {
-        var saved = TouchOverlayLayoutSet.none
+        var saved = TouchOverlayLayoutSet.apart
         saved[.upright] = TouchOverlayLayoutOverrides(offsets: [.menu: CGPoint(x: -30, y: 40)])
         saved[.sideways] = TouchOverlayLayoutOverrides(offsets: [.automap: CGPoint(x: 50, y: 30)],
                                                        diameters: [.use: 90])
@@ -161,14 +159,12 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
         XCTAssertEqual(draft.shape, .upright)
         XCTAssertEqual(draft.overrides, saved[.upright])
         XCTAssertEqual(draft.otherShapes, [.sideways, .tabletop])
-        XCTAssertEqual(TouchLayoutEditorShapeLabel.title(for: draft.shape), "Upright layout")
 
         turn(canvas, to: Self.sidewaysWindow, draft: draft)
         XCTAssertEqual(canvas.shape, .sideways)
         XCTAssertEqual(draft.shape, .sideways)
         XCTAssertEqual(draft.overrides, saved[.sideways])
         XCTAssertEqual(draft.otherShapes, [.upright, .tabletop])
-        XCTAssertEqual(TouchLayoutEditorShapeLabel.title(for: draft.shape), "Sideways layout")
         XCTAssertFalse(draft.canUndo, "turning the device was a step to undo")
     }
 
@@ -333,48 +329,79 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
         XCTAssertEqual(canvas.frame(for: .fire), layout(Self.uprightWindow, moved).frame(for: .fire))
     }
 
-    /// Reset's Default Layout clears the layout on screen and not all
-    /// three, and As It Was is the layout on screen as it was opened.
-    func testResetActsOnTheLayoutOnScreen() {
+    /// The card's Reset puts one control back in the layout on screen, as
+    /// one step, and leaves the other controls and the other layouts.
+    func testTheCardsResetIsOneControlInTheLayoutOnScreen() {
         let (draft, canvas, saved) = openedEditor()
-        XCTAssertFalse(draft.canRevert)
-
-        draft.resetToDefault()
-        XCTAssertEqual(draft.layouts[.upright], .none)
-        XCTAssertEqual(draft.layouts[.sideways], saved[.sideways], "Default Layout cleared Sideways too")
-        XCTAssertEqual(draft.layouts[.tabletop], saved[.tabletop], "Default Layout cleared Tabletop too")
-        XCTAssertTrue(draft.canRevert)
-
-        // Sideways is as it was opened, whatever was done upright.
         turn(canvas, to: Self.sidewaysWindow, draft: draft)
-        XCTAssertFalse(draft.canRevert, "As It Was is offered for a layout that has not changed")
-        draft.resetToDefault()
-        XCTAssertEqual(draft.layouts[.sideways], .none)
-        XCTAssertEqual(draft.layouts[.upright], .none)
-        XCTAssertTrue(draft.canRevert)
-        draft.revert()
-        XCTAssertEqual(draft.layouts[.sideways], saved[.sideways])
-        XCTAssertEqual(draft.layouts[.upright], .none, "As It Was sideways put the upright layout back too")
+        draft.overrides[.use] = CGPoint(x: -20, y: -10)
+        draft.endStep()
+        let before = draft.layouts
+        XCTAssertTrue(draft.isChanged(.use))
+        XCTAssertFalse(draft.isChanged(.fire))
 
+        draft.reset(.use)
+        XCTAssertFalse(draft.isChanged(.use), "a place or a size was left")
+        XCTAssertEqual(draft.layouts[.sideways][.automap], saved[.sideways][.automap], "Reset of USE moved MAP")
+        XCTAssertEqual(draft.layouts[.upright], saved[.upright])
+        XCTAssertEqual(draft.layouts[.tabletop], saved[.tabletop], "Reset sideways reached USE in Tabletop")
         draft.undo()
-        draft.undo()
-        XCTAssertEqual(draft.layouts[.sideways], saved[.sideways])
-        XCTAssertEqual(draft.layouts[.upright], .none)
-        draft.undo()
-        XCTAssertEqual(draft.layouts, saved)
+        XCTAssertEqual(draft.layouts, before, "Reset was not one step")
     }
 
-    /// Done after a Default Layout in each window and a copy over the
-    /// third leaves nothing stored, and the next opening is three defaults.
-    func testThreeLayoutsResetAndSavedLeaveNoKey() {
-        let (draft, canvas, _) = openedEditor()
-        draft.resetToDefault()
-        turn(canvas, to: Self.sidewaysWindow, draft: draft)
-        draft.resetToDefault()
-        draft.copy(to: .tabletop)
+    /// Reset All is every layout as shipped, as one step, and does not
+    /// decide whether they are kept apart.
+    func testResetAllClearsEveryLayoutAsOneStep() {
+        let (draft, _, saved) = openedEditor()
+        draft.resetAll()
+        for shape in TouchLayoutShape.allCases { XCTAssertEqual(draft.layouts[shape], .none, shape.rawValue) }
+        XCTAssertFalse(draft.layouts.sameInEveryShape, "Reset All switched Same in Every Shape on")
+        draft.undo()
+        XCTAssertEqual(draft.layouts, saved)
+        XCTAssertFalse(draft.canUndo)
+        draft.redo()
         draft.save(to: defaults)
-        XCTAssertNil(defaults.object(forKey: TouchOverlayLayoutSet.userDefaultsKey))
         draft.begin(defaults: defaults)
-        XCTAssertEqual(draft.layouts, .none)
+        XCTAssertEqual(draft.layouts, .apart, "a reset that was saved did not stay reset")
+    }
+
+    /// Same in Every Shape, switched on: the layout on screen wins, as one
+    /// step, and from then on a drag in one window is a drag in all.
+    func testSharingTheLayoutOnScreenIsOneStepAndUndoRestoresTheOthers() {
+        let (draft, canvas, saved) = openedEditor()
+        turn(canvas, to: Self.sidewaysWindow, draft: draft)
+        draft.shareEverywhere()
+        XCTAssertTrue(draft.layouts.sameInEveryShape)
+        for shape in TouchLayoutShape.allCases {
+            XCTAssertEqual(draft.layouts[shape], saved[.sideways], "\(shape.rawValue) is not the one on screen")
+        }
+        draft.undo()
+        XCTAssertEqual(draft.layouts, saved, "Undo did not restore the layouts that lost")
+        XCTAssertFalse(draft.canUndo, "sharing was more than one step")
+        draft.redo()
+
+        drag(.fire, by: CGVector(dx: -80, dy: -120), on: canvas, draft: draft)
+        XCTAssertNotNil(draft.layouts[.sideways][.fire])
+        XCTAssertEqual(draft.layouts[.upright], draft.layouts[.sideways])
+        XCTAssertEqual(draft.layouts[.tabletop], draft.layouts[.sideways])
+    }
+
+    /// Switched off: a step, which changes nothing that is drawn, and from
+    /// then on a drag stays where it is made.
+    func testKeepingApartIsAStepAndChangesNoLayout() {
+        let draft = TouchLayoutEditorDraft()
+        draft.begin(defaults: defaults)
+        XCTAssertTrue(draft.layouts.sameInEveryShape)
+        XCTAssertFalse(draft.hasChanges)
+        draft.keepApart()
+        XCTAssertTrue(draft.canUndo)
+        XCTAssertTrue(draft.hasChanges)
+        XCTAssertTrue(draft.layouts.areEqual)
+        draft.overrides[.fire] = CGPoint(x: -10, y: 0)
+        draft.endStep()
+        XCTAssertFalse(draft.layouts.areEqual)
+        draft.undo()
+        draft.undo()
+        XCTAssertFalse(draft.hasChanges)
     }
 }
