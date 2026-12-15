@@ -14,6 +14,13 @@ different on the phone breaks the script, not the suite.
   and `userInfo.NSLocalizedDescription.string`. So read the error from the
   JSON, not from the human output. The help says that output is not stable
   across releases, and it is the only place that says anything about errors.
+- **The failure JSON also echoes the command back**: `info.arguments` (with
+  the subcommand, such as `lockState`), `info.commandType`
+  (`devicectl.device.info.lockState`) and, under `error.userInfo`, the
+  `DeviceName`. Classify a failure from `error.code` and the error's
+  localized descriptions only, with the device's name taken out. A substring
+  search of the whole file reads every failure as "locked", and a phone
+  named "Lockpick" the same way. The review of pull request 705 caught that.
 - **A device name nobody has is `com.apple.dt.CoreDeviceError` 1000**, "The
   specified device was not found. (Name: …)". `devicectl` does not separate
   "no such device" from "not connected right now": both are absent to a

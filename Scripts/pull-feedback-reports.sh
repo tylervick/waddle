@@ -105,17 +105,28 @@ devicectl_said() { # name
 # --- 1. The device: present, paired and unlocked --------------------------
 if ! devicectl lock device info lockState; then
     said="$(devicectl_said lock)"
-    # The whole JSON error, nested underlying errors included, decides which;
-    # devicectl's human output is not a stable interface.
-    error_text="$said"
-    if [ -s "$WORK/lock.json" ]; then error_text="$error_text $(cat "$WORK/lock.json")"; fi
-    code=""
-    if [ -s "$WORK/lock.json" ]; then code="$(json_value "$WORK/lock.json" error.code || true)"; fi
-    if [ "$code" = "1000" ] || echo "$error_text" | grep -qi "not found"; then
+    # Only the error's own fields decide which: its code, and the localized
+    # descriptions of it and of the error underneath it. Not the whole file:
+    # devicectl echoes its arguments (`lockState`), its command type and the
+    # device's name into the JSON, so a search of everything reads any
+    # failure as "locked", and a phone named "Lockpick" as locked too.
+    code="" reason=""
+    if [ -s "$WORK/lock.json" ]; then
+        code="$(json_value "$WORK/lock.json" error.code || true)"
+        for key in error.userInfo.NSLocalizedDescription.string \
+            error.userInfo.NSLocalizedFailureReason.string \
+            error.userInfo.NSUnderlyingError.error.userInfo.NSLocalizedDescription.string; do
+            reason="$reason $(json_value "$WORK/lock.json" "$key" || true)"
+        done
+    fi
+    if [ -z "${reason// /}" ]; then reason="$said"; fi
+    # A description can name the device ("(Name: ...)"): take that out too.
+    reason="${reason//"$DEVICE"/}"
+    if [ "$code" = "1000" ] || echo "$reason" | grep -qi "not found"; then
         err "device '$DEVICE' is absent: devicectl finds no connected device by that name or identifier ($said)"
-    elif echo "$error_text" | grep -qi "pair"; then
+    elif echo "$reason" | grep -qi "pair"; then
         err "device '$DEVICE' is not paired with this Mac: pair it in Xcode's Devices window, then run this again ($said)"
-    elif echo "$error_text" | grep -qi "lock"; then
+    elif echo "$reason" | grep -qi "locked"; then
         err "device '$DEVICE' is locked: unlock it, then run this again ($said)"
     fi
     err "device '$DEVICE' is unavailable: devicectl could not read its lock state ($said)"
@@ -128,7 +139,8 @@ fi
 devicectl apps device info apps --bundle-id "$BUNDLE_ID" \
     || err "devicectl could not list the apps on '$DEVICE': $(devicectl_said apps)"
 if ! app_count="$(json_value "$WORK/apps.json" result.apps)"; then
-    err "devicectl's app list for '$DEVICE' has no result.apps; see $WORK/apps.json"
+    # The JSON itself, since $WORK is gone once the script exits.
+    err "devicectl's app list for '$DEVICE' has no result.apps; it wrote: $(head -c 2000 "$WORK/apps.json")"
 fi
 if [ "$app_count" = "0" ]; then
     echo "No reports to pull: $BUNDLE_ID is not installed on '$DEVICE'."

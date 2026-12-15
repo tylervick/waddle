@@ -48,6 +48,7 @@ case "$2 $3 $4" in
 "device info apps")
     case " $* " in *" --bundle-id com.tylervick.waddle "*) ;; *) echo "stub: wrong bundle id: $*" >&2; exit 64 ;; esac
     if [ "$(cat "$S/apps-count" 2>/dev/null || echo 1)" = 0 ]; then ok '{"apps":[]}'; fi
+    if [ -e "$S/apps-unexpected" ]; then ok '{"applications":"unexpected-shape"}'; fi
     ok '{"apps":[{"bundleIdentifier":"com.tylervick.waddle","name":"Waddle"}]}' ;;
 "device info files")
     case " $* " in *" --subdirectory Library/Application Support/Diagnostics "*) ;; *) echo "stub: wrong subdirectory: $*" >&2; exit 64 ;; esac
@@ -186,12 +187,43 @@ echo "$OUT" | grep -q "com.tylervick.waddle is not installed on 'iPhone Duo'" ||
 grep -qE "info files|copy from" "$S/calls" && fail "missing app: went on to the files"
 pass "a missing app says so"
 
+# 2d. An app list of a shape the script does not know fails, and the message
+#     carries what devicectl wrote: the file itself is gone once the script
+#     has exited.
+setup
+touch "$S/apps-unexpected"
+run "iPhone Duo"
+[ "$RC" != 0 ] || fail "unexpected app list: exited 0: $OUT"
+echo "$OUT" | grep -q 'has no result.apps; it wrote: .*unexpected-shape' || fail "unexpected app list: JSON not in the message: $OUT"
+pass "an app list of an unknown shape fails and shows what devicectl wrote"
+
 # 3. Unavailable devices: each says which, exits non-zero, and copies nothing.
 #    The absent case is devicectl's measured error (CoreDeviceError 1000 for a
 #    name it does not know); the others match on its description.
-device_error() { # code description
-    printf '{"error":{"code":%s,"domain":"com.apple.dt.CoreDeviceError","userInfo":{"NSLocalizedDescription":{"string":"%s"}}},"info":{"outcome":"failed"}}\n' \
-        "$1" "$2" > "$S/lock.json"
+# Shaped as devicectl writes it (measured, see the learning): the error, plus
+# the arguments, the command type and the device's name echoed back. Those
+# carry "lockState" and whatever the phone is called, so a script that
+# searched the whole file would read every failure as "locked".
+device_error() { # code description [device]
+    cat > "$S/lock.json" <<JSON
+{
+  "error" : {
+    "code" : $1,
+    "domain" : "com.apple.dt.CoreDeviceError",
+    "userInfo" : {
+      "DeviceName" : { "string" : "${3:-iPhone Duo}" },
+      "NSLocalizedDescription" : { "string" : "$2" }
+    }
+  },
+  "errorSignature" : "(com.apple.dt.CoreDeviceError $1)",
+  "info" : {
+    "arguments" : [ "devicectl", "device", "info", "lockState", "--device", "${3:-iPhone Duo}" ],
+    "commandType" : "devicectl.device.info.lockState",
+    "jsonVersion" : 5,
+    "outcome" : "failed"
+  }
+}
+JSON
     echo 1 > "$S/lock.rc"
 }
 check_unavailable() { # label expected-message
@@ -224,6 +256,15 @@ pass "a device whose lock state needs the passcode says so and fails"
 setup; device_error 9 "Something else went wrong."; run "iPhone Duo"
 check_unavailable other "is unavailable: .*Something else went wrong"
 pass "any other device failure fails closed with devicectl's words"
+
+# 3b. Only the error's own fields classify it. A lost connection on a phone
+#     whose name holds "lock" or "pair" is unavailable, not locked or
+#     unpaired, although the JSON says "lockState" and the name throughout.
+for name in "Lockpick" "Pair of Phones"; do
+    setup; device_error 4 "The connection to the device ($name) was lost." "$name"; run "$name"
+    check_unavailable "other ($name)" "device '$name' is unavailable: .*connection to the device"
+done
+pass "a failure is classified by the error, not by the arguments or the device's name"
 
 # 4. devicectl fails half-way through the copy: the script fails, prints no
 #    summary as if complete, and keeps neither the partial copy nor a dated
@@ -277,6 +318,22 @@ PULL_DIR="$TMP/other-repo/reports" run "iPhone Duo"
 echo "$OUT" | grep -q "refusing to write reports inside a git work tree" || fail "in work tree: wrong message: $OUT"
 [ -e "$TMP/other-repo/reports" ] && fail "in work tree: created the folder"
 pass "a destination inside another git work tree is refused"
+
+# 6b. With no WADDLE_FEEDBACK_PULL_DIR the reports go to
+#     ~/Waddle Feedback Reports (HOME is a temporary folder here).
+setup
+make_report "$S/phone" 20261214T190307Z-3fa9 '"default"' "$LAUNCHER"
+set +e
+OUT="$(env -u WADDLE_FEEDBACK_PULL_DIR PATH="$TMP/bin:/usr/bin:/bin" STUB_DIR="$S" HOME="$TMP/home$N" \
+    "$ROOT/Scripts/pull-feedback-reports.sh" "iPhone Duo" 2>&1)"
+RC=$?
+set -e
+[ "$RC" = 0 ] || fail "default destination: exit $RC: $OUT"
+echo "$OUT" | grep -q "^Pulled 1 report(s) from 'iPhone Duo' to $TMP/home$N/Waddle Feedback Reports/" \
+    || fail "default destination: not under ~/Waddle Feedback Reports: $OUT"
+ls "$TMP/home$N/Waddle Feedback Reports/"*/20261214T190307Z-3fa9/report.json >/dev/null \
+    || fail "default destination: the report did not arrive there"
+pass "the default destination is ~/Waddle Feedback Reports"
 
 # 7. Usage: no device is a usage error, not a pull from whatever is plugged in.
 setup
