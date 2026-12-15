@@ -79,6 +79,32 @@ final class TouchLayoutEditorBackdropTests: XCTestCase {
         }
     }
 
+    /// The areas begin under the hint, so that their outline does not run
+    /// through its words, and each area's name is whole, however narrow
+    /// the area: Move's took three lines on a phone held upright and was
+    /// cut short at two.
+    func testTheAreasClearTheHintAndTheirNamesAreWhole() {
+        let hint = TouchLayoutEditorWindows.fitted(TouchLayoutEditorView.hintView, .large,
+                                                   offered: CGSize(width: 402, height: 2000))
+        let hintBottom = TouchLayoutEditorToolbar.topPadding + TouchLayoutEditorToolbar.height
+            + TouchLayoutEditorView.hintSpacing + hint.height
+        for bounds in Self.windows {
+            let view = canvas(bounds)
+            for area in [view.backdrop.stickArea, view.backdrop.lookArea] {
+                XCTAssertGreaterThan(area.frame.minY, hintBottom, "\(bounds.size): \(area.frame)")
+                area.layoutIfNeeded()
+                let label = area.label
+                // The text's own height, which a line limit does not cut.
+                let needs = ((label.text ?? "") as NSString).boundingRect(
+                    with: CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude),
+                    options: .usesLineFragmentOrigin, attributes: [.font: label.font as Any], context: nil)
+                XCTAssertLessThanOrEqual(needs.height, label.bounds.height + 0.5,
+                                         "\(bounds.size): \(label.text ?? "") is cut short")
+                XCTAssertTrue(area.bounds.contains(label.frame), "\(bounds.size): \(label.frame)")
+            }
+        }
+    }
+
     /// Under Classic a touch on the right turns nothing, so nothing there
     /// says it does.
     func testThereIsNoLookAreaWithoutDragToTurn() {

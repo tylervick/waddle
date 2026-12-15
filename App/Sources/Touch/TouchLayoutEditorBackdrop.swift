@@ -68,11 +68,21 @@ final class TouchLayoutEditorBackdrop: UIView {
         let split = TouchTrackRouter(overlayWidth: bounds.width, scheme: scheme, buttons: []).stickColumnLimit
         let safe = bounds.inset(by: safeAreaInsets)
         let gap: CGFloat = 4
-        let top = min(layout.defaultFrame(for: .automap).maxY + 8, safe.maxY)
+        let top = min(max(layout.defaultFrame(for: .automap).maxY + 8, safe.minY + hintBottom + 8), safe.maxY)
         let height = max(safe.maxY - gap - top, 0)
         let stick = CGRect(x: safe.minX + gap, y: top, width: max(split - gap - (safe.minX + gap), 0), height: height)
         let look = CGRect(x: split + gap, y: top, width: max(safe.maxX - gap - (split + gap), 0), height: height)
         return (stick, scheme.usesDragTurn ? look : nil)
+    }
+
+    /// Where the pill and the one line of hint under it end, from the top
+    /// of the safe area, at the default text size: the areas begin below
+    /// it, so that their outline does not run through the hint's words.
+    static var hintBottom: CGFloat {
+        let footnote = UIFont.preferredFont(forTextStyle: .footnote,
+                                            compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+        return TouchLayoutEditorToolbar.topPadding + TouchLayoutEditorToolbar.height
+            + TouchLayoutEditorView.hintSpacing + footnote.lineHeight.rounded(.up)
     }
 
     func place(picture rect: CGRect, stick: CGRect, look: CGRect?) {
@@ -113,7 +123,9 @@ final class TouchAreaView: UIView {
         label.shadowOffset = CGSize(width: 0, height: 1)
         label.textColor = TouchLayoutEditorStyle.touchAreaText
         label.textAlignment = .center
-        label.numberOfLines = 2
+        // As many lines as it takes: Move's name is three in the narrow
+        // column of a phone held upright.
+        label.numberOfLines = 0
         addSubview(label)
     }
 
