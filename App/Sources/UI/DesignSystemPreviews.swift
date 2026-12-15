@@ -10,12 +10,8 @@ private struct ComponentSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 group("Buttons") {
-                    Button("Continue") {}.buttonStyle(.waddlePrimary)
-                    Button("New Game") {}.buttonStyle(.waddleSecondary)
-                    HStack(spacing: Theme.Spacing.md) {
-                        Button("Continue") {}.buttonStyle(.waddlePrimary)
-                        Button("New Game") {}.buttonStyle(.waddleSecondary)
-                    }
+                    ButtonBoard()
+                    Button("Play") {}.buttonStyle(.waddlePrimary)
                     Button("Play") {}.buttonStyle(.waddlePrimary).disabled(true)
                 }
                 group("Badges") {
@@ -73,6 +69,50 @@ private struct ComponentSheet: View {
     }
 }
 
+/// The button board (#708): idle, pressed and disabled for both styles, the
+/// three labels the shell puts on them. Pressed is drawn by
+/// `WaddlePixelButtonBody` directly, since no preview holds a finger down.
+private struct ButtonBoard: View {
+    private enum Row: String, CaseIterable { case idle = "Idle", pressed = "Pressed", disabled = "Disabled" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            ForEach(Row.allCases, id: \.self) { row in
+                Text(row.rawValue).font(Theme.Typography.caption)
+                    .foregroundStyle(Color.appSecondaryText)
+                AccessibilityStack(spacing: Theme.Spacing.md) {
+                    face(.primary, row) { HeroSideBySideCaption.continueLabel }
+                    face(.secondary, row) { HeroSideBySideCaption.newGameLabel }
+                }
+                face(.primary, row) { Text("Add Your Games") }
+            }
+        }
+    }
+
+    private func face<L: View>(_ kind: PixelBlock.Kind, _ row: Row,
+                               @ViewBuilder label: () -> L) -> some View {
+        WaddlePixelButtonBody(kind: kind, isPressed: row == .pressed,
+                              isEnabled: row != .disabled, label: label)
+    }
+}
+
+/// The largest accessibility size, where Continue and New Game stack and
+/// each keeps its label on one line (#708).
+private struct LargestTextButtons: View {
+    var body: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            Button {} label: { HeroSideBySideCaption.continueLabel }.buttonStyle(.waddlePrimary)
+            Button {} label: { HeroSideBySideCaption.newGameLabel }.buttonStyle(.waddleSecondary)
+            Button("Add Your Games") {}.buttonStyle(.waddlePrimary)
+        }
+        .padding(Theme.Spacing.base)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color.appBackground)
+        .preferredColorScheme(.dark)
+        .dynamicTypeSize(.accessibility5)
+    }
+}
+
 #Preview("Components") {
     ComponentSheet()
 }
@@ -111,5 +151,9 @@ private struct ComponentSheet: View {
 
 #Preview("Backdrop, iPad, wall only", traits: .fixedLayout(width: 1032, height: 1376)) {
     WallBackdrop(ground: .wall)
+}
+
+#Preview("Buttons, largest text") {
+    LargestTextButtons()
 }
 #endif
