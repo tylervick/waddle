@@ -116,7 +116,7 @@ final class FeedbackBannerWindow: UIWindow {
 @MainActor
 enum FeedbackBannerPlacement {
     /// Below the top of the area, as the layout editor's toolbar is.
-    static let topPadding = TouchLayoutEditorChrome.topPadding
+    static let topPadding = TouchLayoutEditorToolbar.topPadding
     /// Kept clear at each side of the area however large the text.
     static let sideMargin: CGFloat = 8
 
@@ -150,6 +150,12 @@ enum FeedbackBannerPlacement {
 final class FeedbackBannerController: FeedbackOverlayController {
     /// The ways the words can stand, widest first. The first that fits
     /// between MAP and MENU is used, so those two can still be pressed.
+    /// The capsule's measures, which are those of the layout editor's
+    /// toolbar before it became one pill of symbols.
+    private static let horizontalPadding: CGFloat = 16
+    private static let columnCornerRadius: CGFloat = 22
+    private static let rowSpacing: CGFloat = 18
+
     private enum Arrangement: CaseIterable {
         /// One line, in a capsule.
         case row
@@ -255,7 +261,7 @@ final class FeedbackBannerController: FeedbackOverlayController {
             divisions: foldDivisions)
         guard area.width > 0 else { return }
 
-        let padding = CGSize(width: TouchLayoutEditorToolbar.horizontalPadding, height: 4)
+        let padding = CGSize(width: Self.horizontalPadding, height: 4)
         let band = TouchLayoutEditorToolbar.availableWidth(in: area.size)
         var size = CGSize.zero
         for arrangement in Arrangement.allCases {
@@ -264,7 +270,7 @@ final class FeedbackBannerController: FeedbackOverlayController {
             size = CGSize(width: fitted.width + padding.width * 2,
                           height: max(fitted.height + padding.height * 2, Theme.minimumTapTarget))
             capsule.layer.cornerRadius = arrangement == .row
-                ? size.height / 2 : TouchLayoutEditorToolbar.columnCornerRadius
+                ? size.height / 2 : Self.columnCornerRadius
             if size.width <= band { break }
         }
         size.width = min(size.width, area.width - FeedbackBannerPlacement.sideMargin * 2)
@@ -274,7 +280,7 @@ final class FeedbackBannerController: FeedbackOverlayController {
 
     private func arrange(_ arrangement: Arrangement) {
         words.axis = arrangement == .row ? .horizontal : .vertical
-        words.spacing = arrangement == .row ? TouchLayoutEditorToolbar.rowSpacing : 0
+        words.spacing = arrangement == .row ? Self.rowSpacing : 0
         buttons.axis = arrangement == .column ? .vertical : .horizontal
         buttons.spacing = arrangement == .column ? 0 : 10
     }

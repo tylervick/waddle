@@ -22,7 +22,11 @@ struct FeedbackSnapshot: Sendable {
         let image = picture(of: window)
 
         let game = library?.gameInSession.flatMap { try? library?.game(id: $0) }
-        var touch = FeedbackReport.TouchSetup.current()
+        // The layout of the shape the window is in, as the session draws it.
+        let split = HalfOpenSplit(bounds: window.bounds, hingePartiallyOpen: FeedbackHinge.pose == .partiallyOpen,
+                                  divisions: (window.rootViewController?.view ?? window).feedbackFoldDivisions)
+        var touch = FeedbackReport.TouchSetup.current(
+            shape: TouchLayoutShape(windowSize: window.bounds.size, split: split))
         let screen: FeedbackReport.Screen
         if session != nil {
             // The name as the breadcrumbs have it.

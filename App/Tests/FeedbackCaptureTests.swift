@@ -103,7 +103,7 @@ final class FeedbackCaptureTests: XCTestCase {
                 window: FeedbackReport.Window(
                     size: FeedbackReport.Size(width: Double(number), height: 874), orientation: .portrait,
                     safeArea: FeedbackReport.Insets(top: 62, left: 0, bottom: 34, right: 0)),
-                touch: .current(), build: .current),
+                touch: .current(shape: .upright), build: .current),
             image: image)
     }
 
