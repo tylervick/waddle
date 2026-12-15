@@ -118,24 +118,45 @@ final class ThemeContrastTests: XCTestCase {
 
     // MARK: Text on the wall
 
-    /// The menus' wall (#707) at its lightest: the lightest texel of the
-    /// committed BRICK9 strip at the lightest level `WallBackdrop` draws (the
-    /// lamp's, the strip's first 128 rows). Read from the PNG the catalog
-    /// ships, as the colours are read from their JSON.
-    func testTextClearsAAOnTheLightestWallTexel() throws {
-        let url = Self.catalogURL.appendingPathComponent("BackdropBRICK9.imageset/brick9.png")
+    /// The lightest texel of the committed BRICK9 strip at `level`, read
+    /// from the PNG the catalog ships, as the colours are read from their JSON.
+    private static func lightestWallTexel(atLevel level: Int) throws -> RGB {
+        let url = catalogURL.appendingPathComponent("BackdropBRICK9.imageset/brick9.png")
         let image = try XCTUnwrap(UIImage(contentsOfFile: url.path)?.cgImage, "brick9.png does not decode")
         let texels = try XCTUnwrap(WallBackdropTexture.rgba(of: image))
-        XCTAssertEqual(WallBackdropTexture.wallFirstLevel, WallBackdropComposer.lampLevel,
-                       "the strip's first level is the lightest the backdrop draws")
-        let lightest = try XCTUnwrap(texels.prefix(64 * 128).map { texel -> RGB in
+        let slice = 64 * 128
+        let first = (level - WallBackdropTexture.wallFirstLevel) * slice
+        _ = try XCTUnwrap(first >= 0 && first + slice <= texels.count ? first : nil,
+                          "level \(level) is not in the strip")
+        return try XCTUnwrap(texels[first..<(first + slice)].map { texel -> RGB in
             RGB(r: Double(texel & 0xFF) / 255,
                 g: Double((texel >> 8) & 0xFF) / 255,
                 b: Double((texel >> 16) & 0xFF) / 255)
         }.max { $0.luminance < $1.luminance })
+    }
+
+    /// White clears AA on the menus' wall (#707) at its very lightest: the
+    /// lightest texel at the lamp's level, the lightest `WallBackdrop` draws.
+    func testWhiteClearsAAOnTheLitWall() throws {
+        let lit = try Self.lightestWallTexel(atLevel: WallBackdropComposer.lampLevel)
+        XCTAssertGreaterThanOrEqual(Self.contrast(.white, lit), 4.5, "white on the lit wall")
+    }
+
+    /// Secondary text is held to the wall's darker courses, not the lit ones,
+    /// and the difference from the white case is deliberate (the owner's
+    /// decision on #707's Definition of done 8). Against the lamp's lightest
+    /// texel `AppSecondaryText` reaches only about 3.1:1, and no grey dark
+    /// enough to read as secondary clears 4.5:1 there; the mockup's 8.3:1 was
+    /// measured against the pixels actually behind its text. So secondary text
+    /// never sits directly on the lit wall: only on a card, a scrim or the
+    /// darker courses, which is what this holds (the lightest texel at the
+    /// darkest level a course reaches). #709, #710 and #711, which put text on
+    /// the wall, each check the pixels actually behind theirs.
+    func testSecondaryTextClearsAAOnTheWallsDarkerCourses() throws {
         let c = try catalog()
-        XCTAssertGreaterThanOrEqual(Self.contrast(.white, lightest), 4.5, "white on the lit wall")
-        XCTAssertGreaterThanOrEqual(Self.contrast(c.secondaryText, lightest), 4.5, "secondary text on the lit wall")
+        let dark = try Self.lightestWallTexel(atLevel: WallBackdropComposer.darkestWallLevel)
+        XCTAssertGreaterThanOrEqual(Self.contrast(c.secondaryText, dark), 4.5,
+                                    "secondary text on the wall's darker courses")
     }
 
     /// `Theme.onAccent` is the rule in code; this is it agreeing with the
