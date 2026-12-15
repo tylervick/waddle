@@ -39,7 +39,8 @@ its context rather than carrying its own.
 
 The App Store header and search image also use the wordmark. They are listing
 art, not brand sources, so they live in `docs/app-store/creative-assets/` and
-are drawn by `Scripts/build-creative-assets.py`.
+are drawn by `Scripts/build-creative-assets.py`. The header's wall and liquid
+are Freedoom's BRICK9 and NUKAGE1, read from the pinned WAD, not copied here.
 
 ## Colour
 

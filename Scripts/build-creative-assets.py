@@ -10,8 +10,11 @@ search-results image.
     Scripts/build-creative-assets.py --out-dir DIR    both, somewhere else
     Scripts/build-creative-assets.py --universal      also the 16:9 universal variant of the header
 
-Offline: it reads Design/waddle-wordmark.png and nothing else; the automap's
-lines are in this file. The dependencies are locked in Scripts/build-creative-assets.py.lock; after changing a pin, run
+Offline: it reads Design/waddle-wordmark.png and Freedoom 0.13.0's
+freedoom1.wad, which `mise run fetch-freedoom` stages (checksum checked) and
+this file refuses at any other SHA-1. The header's wall and pool are that
+WAD's BRICK9 texture and NUKAGE1 flat, through its own PLAYPAL and COLORMAP;
+the automap's lines are in this file. The dependencies are locked in Scripts/build-creative-assets.py.lock; after changing a pin, run
 `uv lock --script Scripts/build-creative-assets.py`.
 
 Three rules this file exists to hold (sources, sizes and open questions are in
@@ -20,10 +23,14 @@ docs/learnings/app-store-creative-assets-are-held-to-4-plus.md):
   1. The wordmark and the lettering stay inside Apple's art safe area. `keep`
      fails the build when one does not. The map around the words may be
      cropped.
-  2. The map is Freedoom's, as the app draws it: no commercial game's map.
+  2. Only Freedoom's art, no commercial game's: its map, its wall and its
+     liquid. Freedoom is BSD-licensed, and clause 3 keeps its name out of
+     the artwork; the app's NOTICES.md carries its notice.
   3. No alpha channel, and exact sizes: App Store Connect refuses the rest.
 """
 import argparse
+import hashlib
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -33,15 +40,16 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs/app-store/creative-assets"
 WORDMARK = ROOT / "Design/waddle-wordmark.png"  # 89x15, one source pixel per cell
 GREEN = (119, 255, 111)  # the mark's tint
+# The header's wall and pool are read from the Freedoom 0.13.0 the repo pins
+# (Scripts/fetch-freedoom.sh stages it, checksum checked), and refused at any
+# other SHA-1: the same one LibraryService and FreedoomRelease pin.
+FREEDOOM1 = ROOT / "App/Resources/GameData/freedoom1.wad"
+FREEDOOM1_SHA1 = "97bb88094a51457a8dcad98c58be22a2d0fa9a37"
 
 # Canvas, and Apple's art safe area as (x, y, width, height).
 HEADER = ((3840, 1646), (1097, 493, 1646, 661))
 SEARCH = ((3840, 2560), (836, 765, 2168, 1030))
 UNIVERSAL = ((5244, 2950), (1921, 660, 1402, 962))
-
-# The pool and the wall, darkest to lightest.
-GREENS = np.array([(7, 9, 9), (10, 16, 12), (13, 27, 16), (18, 42, 20), (24, 62, 27),
-                   (33, 88, 36), (46, 120, 48), (66, 158, 64), (90, 202, 86), GREEN])
 
 # The automap of Freedoom's E1M1 where a new game starts, traced by hand from
 # docs/app-store/screenshots/ipad-13/06-automap.png: pixels of that capture,
@@ -99,67 +107,143 @@ def keep(what, box, safe):
         raise SystemExit(f"error: {what} at {box} leaves the safe area {(x, y, x + w, y + h)}")
 
 
-def noise(h, w, step, seed):
-    rng = np.random.default_rng(seed)
-    small = (rng.random((max(2, h // step[0] + 2), max(2, w // step[1] + 2))) * 255).astype("uint8")
-    return np.array(Image.fromarray(small).resize((w, h), Image.BICUBIC)) / 255.0
+class Wad:
+    """The few lumps of a Doom WAD the header needs: PLAYPAL, COLORMAP, wall
+    textures (TEXTURE1, PNAMES and their patches) and flats."""
+
+    def __init__(self, path):
+        if not path.is_file():
+            raise SystemExit(f"error: {path} is missing; run `mise run fetch-freedoom` first")
+        self.data = path.read_bytes()
+        digest = hashlib.sha1(self.data).hexdigest()
+        if digest != FREEDOOM1_SHA1:
+            raise SystemExit(f"error: {path} has SHA-1 {digest}, not Freedoom 0.13.0's {FREEDOOM1_SHA1}; "
+                             "run `mise run fetch-freedoom`")
+        count, offset = struct.unpack("<II", self.data[4:12])
+        self.lumps = {}
+        for i in range(count):
+            at, size, name = struct.unpack("<II8s", self.data[offset + 16 * i:offset + 16 * i + 16])
+            self.lumps.setdefault(name.split(b"\0")[0].decode().upper(), (at, size))
+        self.palette = np.frombuffer(self.lump("PLAYPAL")[:768], np.uint8).reshape(256, 3)
+        self.colormap = np.frombuffer(self.lump("COLORMAP"), np.uint8)[:34 * 256].reshape(34, 256)
+
+    def lump(self, name):
+        at, size = self.lumps[name]
+        return self.data[at:at + size]
+
+    def patch(self, name):
+        """A patch as palette indices, -1 where it is transparent."""
+        b = self.lump(name)
+        w, h = struct.unpack("<HH", b[:4])
+        out = np.full((h, w), -1, int)
+        for x, at in enumerate(struct.unpack(f"<{w}I", b[8:8 + 4 * w])):
+            while b[at] != 255:
+                top, length = b[at], b[at + 1]
+                out[top:top + length, x] = list(b[at + 3:at + 3 + length])
+                at += length + 4
+        return out
+
+    def texture(self, name):
+        names = self.lump("PNAMES")
+        pnames = [names[4 + 8 * i:12 + 8 * i].split(b"\0")[0].decode().upper()
+                  for i in range(struct.unpack("<I", names[:4])[0])]
+        table = self.lump("TEXTURE1")
+        count = struct.unpack("<I", table[:4])[0]
+        for at in struct.unpack(f"<{count}I", table[4:4 + 4 * count]):
+            tname, _, w, h, _, n = struct.unpack("<8sIHHIH", table[at:at + 22])
+            if tname.split(b"\0")[0].decode().upper() != name:
+                continue
+            out = np.zeros((h, w), int)
+            for j in range(n):
+                px, py, p, _, _ = struct.unpack("<hhHHH", table[at + 22 + 10 * j:at + 32 + 10 * j])
+                patch = self.patch(pnames[p])
+                ys, xs = np.nonzero(patch >= 0)
+                inside = (py + ys >= 0) & (py + ys < h) & (px + xs >= 0) & (px + xs < w)
+                out[py + ys[inside], px + xs[inside]] = patch[ys[inside], xs[inside]]
+            return out
+        raise SystemExit(f"error: texture {name} is not in TEXTURE1")
+
+    def flat(self, name):
+        return np.frombuffer(self.lump(name)[:4096], np.uint8).reshape(64, 64).astype(int)
 
 
-def dither(h, w):
-    cell = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16
-    return np.tile(cell, (h // 4 + 1, w // 4 + 1))[:h, :w]
+def outlined_wordmark():
+    """The wordmark with a hard near-black outline, one cell wide and two deep
+    below, so it holds against the brick."""
+    a = np.array(Image.open(WORDMARK).convert("RGBA"))
+    h, w = a.shape[:2]
+    a[..., 3] = np.where(a[..., 3] > 127, 255, 0)
+    out = np.zeros((h + 3, w + 2, 4), "uint8")
+    edge = np.zeros((h + 3, w + 2), bool)
+    for dx, dy in ((0, 1), (2, 1), (1, 0), (1, 2), (1, 3), (2, 3), (2, 2)):
+        edge[dy:dy + h, dx:dx + w] |= a[..., 3] > 0
+    out[edge] = (7, 7, 7, 255)
+    solid = a[..., 3] > 0
+    out[1:1 + h, 1:1 + w][solid] = a[solid]
+    return out
 
 
-def wordmark_scene(canvas, safe, cell):
-    """The wordmark over a pool that reflects it, on a grid of `cell`-px pixels."""
+def pool(wad, w, rows, cx, eye=62, focal=110, near=0, far=7, ox=9, oy=20):
+    """NUKAGE1 seen the way the engine draws a floor: one distance and one
+    COLORMAP light step per row, darker with distance."""
+    flat, cm = wad.flat("NUKAGE1"), wad.colormap
+    out = np.zeros((rows, w), int)
+    for r in range(rows):
+        d = eye * focal / (eye + r)
+        level = int(np.clip(round(near + (far - near) * (d / focal - .35) / .65), near, far))
+        xs = ((np.arange(w) - cx) * d / focal).astype(int) + ox
+        out[r] = cm[level][flat[int(-d + oy) % 64, xs % 64]]
+    return out
+
+
+def brick_wall(wad, w, h, cx, lamp, shore):
+    """BRICK9 tiled across, lit in whole brick courses through COLORMAP: bright
+    near the lamp row and the middle, darker away from them and just above the
+    pool, the way sector light steps."""
+    tex = wad.texture("BRICK9")
+    th, tw = tex.shape
+    bricks = tex[np.arange(shore) % th][:, (np.arange(w) + 12) % tw]
+    course, (bright, dark), halves = 16, (5, 15), (44, 72, 104)
+    out, y = bricks.copy(), 0
+    while y < shore:
+        y2 = min(shore, y + course)
+        away = max(0, (y + y2) / 2 - lamp) / course
+        above = (shore - y2) / course
+        level = min(dark, bright + int(away * (dark - bright) / 3.2))
+        level = min(level, dark - (4 if above < .6 else 2 if above < 1.6 else 0))
+        far = min(dark, level + 6)
+        levels = np.full(w, far)
+        for k in range(len(halves) - 1, -1, -1):
+            levels[max(0, cx - halves[k]):min(w, cx + halves[k])] = level + k * (far - level) // len(halves)
+        for x in range(w):
+            out[y:y2, x] = wad.colormap[levels[x]][bricks[y:y2, x]]
+        y = y2
+    out[shore - 1] = wad.colormap[24][out[shore - 1]]
+    return out
+
+
+def wordmark_scene(wad, canvas, safe, cell):
+    """The wordmark on Freedoom's BRICK9 wall over its NUKAGE1 pool, every
+    texel one `cell`-px pixel."""
     width, height = canvas
     w, h = width // cell + 2, height // cell + 2
-    left = (w - 89) // 2
-    top = (safe[1] + (safe[3] - 15 * cell) // 2 - 60) // cell
-    shore = top + 20
-    yy, xx = np.mgrid[0:h, 0:w].astype(float)
-    glow = np.clip(1 - np.hypot((xx - w / 2) / (w * .40), (yy - top - 8) / (h * .50)), 0, 1) ** 1.3
-
-    # The wall: staggered riveted panels lit by the wordmark.
-    ph, pw = 10, 22
-    ox, oy = (xx + ((yy // ph).astype(int) % 2) * 11) % pw, yy % ph
-    light = .10 + .42 * glow + .10 * (noise(h, w, (2, 3), 4) - .5)
-    light *= np.where((oy == 0) | (ox == 0), .35, 1)
-    light += np.where((oy == 1) & (ox > 0), .07 * (glow + .25), 0)
-    light *= np.where(((ox == 2) | (ox == pw - 2)) & ((oy == 2) | (oy == ph - 2)), .5, 1)
-
-    # The pool.
-    ripple = noise(h, w, (2, 16), 7) * .6 + noise(h, w, (3, 30), 8) * .4
-    pool = .36 + .75 * (ripple - .5) + .30 * glow + .12 * np.clip((yy - shore) / (h - shore), 0, 1)
-    pool = np.where(yy == shore, .95 * np.clip(.45 + glow, 0, 1), pool)
-    light = np.where(yy >= shore, pool, light)
-
-    # The wordmark's broken reflection.
-    mark = Image.open(WORDMARK).convert("RGBA")
-    px = np.array(mark).astype(float)
-    solid, value = px[..., 3] / 255, px[..., :3].max(2) / 255
-    rng = np.random.default_rng(3)
-    for i in range(15):
-        y = shore + 2 + i
-        x = left + int(round(2.2 * np.sin(i * 1.25) + rng.integers(-1, 2)))
-        if y >= h:
-            break
-        row = solid[14 - i] * value[14 - i] * (1 - i / 22) * .95
-        light[y, x:x + 89] = np.maximum(light[y, x:x + 89], row)
-
-    top_tone = len(GREENS) - 1
-    tones = np.clip(np.floor(np.clip(light, 0, 1) * top_tone + dither(h, w) * .9), 0, top_tone).astype(int)
-    scene = Image.fromarray(GREENS[tones].astype("uint8"))
-    outline = Image.new("RGBA", mark.size, (4, 8, 6, 255))
-    for dx, dy in ((1, 1), (0, 1), (1, 0), (-1, 0), (0, -1)):
-        scene.paste(outline, (left + dx, top + dy), mark)
-    scene.paste(mark, (left, top), mark)
+    mark = outlined_wordmark()
+    mh, mw = mark.shape[:2]
+    left = (w - mw) // 2
+    top = (safe[1] + (safe[3] - mh * cell) // 2) // cell - 2
+    shore = top + mh + 8
+    cx = w // 2
+    indices = np.concatenate([brick_wall(wad, w, shore, cx, top + 8, shore), pool(wad, w, h - shore, cx)])
+    scene = wad.palette[indices].copy()
+    solid = mark[..., 3] > 0
+    scene[top:top + mh, left:left + mw][solid] = mark[solid][:, :3]
 
     # Enlarge by whole pixels, then centre the wordmark exactly.
-    shift = left * cell + 89 * cell // 2 - width // 2
-    scene = scene.resize((w * cell, h * cell), Image.NEAREST).crop((shift, 0, shift + width, height))
-    keep("the wordmark", (left * cell - shift, top * cell, (left + 89) * cell - shift, (top + 15) * cell), safe)
-    return scene
+    shift = left * cell + mw * cell // 2 - width // 2
+    image = Image.fromarray(scene.astype("uint8")).resize((w * cell, h * cell), Image.NEAREST)
+    image = image.crop((shift, 0, shift + width, height))
+    keep("the wordmark", (left * cell - shift, top * cell, (left + mw) * cell - shift, (top + mh) * cell), safe)
+    return image
 
 
 def caption(image, words, cell, y, safe):
@@ -226,14 +310,16 @@ def automap_scene(canvas, safe):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--out-dir", type=Path, default=OUT)
+    parser.add_argument("--wad", type=Path, default=FREEDOOM1, help="Freedoom 0.13.0's freedoom1.wad")
     parser.add_argument("--universal", action="store_true", help="also write universal.png (5244x2950)")
     args = parser.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
-    images = {"product-page-header": (wordmark_scene(*HEADER, cell=18), HEADER),
+    wad = Wad(args.wad)
+    images = {"product-page-header": (wordmark_scene(wad, *HEADER, cell=18), HEADER),
               "search-results": (automap_scene(*SEARCH), SEARCH)}
     if args.universal:
-        images["universal"] = (wordmark_scene(*UNIVERSAL, cell=15), UNIVERSAL)
+        images["universal"] = (wordmark_scene(wad, *UNIVERSAL, cell=15), UNIVERSAL)
     for name, (image, (canvas, _)) in images.items():
         if image.size != canvas or image.mode != "RGB":
             raise SystemExit(f"error: {name} is {image.size} {image.mode}, expected {canvas} RGB")

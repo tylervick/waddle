@@ -40,18 +40,34 @@ the word Freedoom stays out of the artwork
 
 ## What the images are made of
 
-The header is the wordmark over a pool drawn by the script. The search image
-is the automap of Freedoom's E1M1, traced by hand from
-`docs/app-store/screenshots/ipad-13/06-automap.png`; the points are in
-`Scripts/build-creative-assets.py`. The grid and the larger player arrow are
-drawn. An automap has no figures, weapons or blood, so it meets the 4+ rule.
+The header is the wordmark on Freedoom's BRICK9 wall over a pool of its
+NUKAGE1 liquid, one texel to an 18 px pixel. `Scripts/build-creative-assets.py`
+reads both from the pinned Freedoom 0.13.0 `freedoom1.wad` that
+`mise run fetch-freedoom` stages, checksum checked, and refuses any other
+SHA-1. The colours are the WAD's own PLAYPAL, and the wall darkens in whole
+brick courses through its COLORMAP, the way sector light steps. The pool is
+laid in perspective, the way the engine draws a floor. Brick and liquid are
+scenery, so the header meets the 4+ rule.
 
-The caption is inside the safe area. The outer lines of the map and the player
-arrow are outside it, and a crop may lose them.
+The search image is the automap of Freedoom's E1M1, traced by hand from
+`docs/app-store/screenshots/ipad-13/06-automap.png`; the points are in the
+script. The grid and the larger player arrow are drawn. An automap has no
+figures, weapons or blood, so it meets the 4+ rule too.
+
+The wordmark and the caption are inside the safe area. The wall, the pool,
+the outer lines of the map and the player arrow are outside it, and a crop
+may lose them.
+
+Freedoom is under the BSD 3-clause licence. Its notice belongs where
+[freedoom-fonts-are-uppercase-fon2.md](freedoom-fonts-are-uppercase-fon2.md)
+puts it: `FREEDOOM-BSD.txt` and the Freedoom entry in the app's `NOTICES.md`,
+which the app already ships. Clause 3 keeps the Freedoom name out of the
+artwork and out of the listing's selling points, so neither image shows it.
 
 `Scripts/test-build-creative-assets.sh` is the check that the committed files
-are the script's output, opaque and the right size, and that lettering outside
-the safe area is refused.
+are the script's output, opaque and the right size, that lettering outside
+the safe area is refused, and that a WAD other than the pinned one is refused.
+It fetches the WAD when it is not staged, so CI draws the header too.
 
 ## Open questions
 
