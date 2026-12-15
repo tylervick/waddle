@@ -142,7 +142,7 @@ run "$T"; expect 1 "Banner/New.swift:1: code outside" "a new unwrapped file"
 pass "a feature file not wholly inside #if DEBUG fails"
 
 # 3. Conditions that look like DEBUG and compile in Release.
-for c in 'DEBUG || WADDLE_PROFILE_HARNESS' '!DEBUG' 'DEBUG && A || B' 'DEBUGGING' 'os(iOS)'; do
+for c in 'DEBUG || OTHER_FLAG' '!DEBUG' 'DEBUG && A || B' 'DEBUGGING' 'os(iOS)'; do
     new "cond"
     { echo "#if $c"; sed -e 1,2d "$T/$REPORT"; } > "$T/new"
     mv "$T/new" "$T/$REPORT"
