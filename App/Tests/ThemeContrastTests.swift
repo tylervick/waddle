@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import Waddle
 
@@ -113,6 +114,28 @@ final class ThemeContrastTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(Self.contrast(color, c.background), 4.5, "\(name) on background")
             XCTAssertGreaterThanOrEqual(Self.contrast(color, c.surface), 4.5, "\(name) on surface")
         }
+    }
+
+    // MARK: Text on the wall
+
+    /// The menus' wall (#707) at its lightest: the lightest texel of the
+    /// committed BRICK9 strip at the lightest level `WallBackdrop` draws (the
+    /// lamp's, the strip's first 128 rows). Read from the PNG the catalog
+    /// ships, as the colours are read from their JSON.
+    func testTextClearsAAOnTheLightestWallTexel() throws {
+        let url = Self.catalogURL.appendingPathComponent("BackdropBRICK9.imageset/brick9.png")
+        let image = try XCTUnwrap(UIImage(contentsOfFile: url.path)?.cgImage, "brick9.png does not decode")
+        let texels = try XCTUnwrap(WallBackdropTexture.rgba(of: image))
+        XCTAssertEqual(WallBackdropTexture.wallFirstLevel, WallBackdropComposer.lampLevel,
+                       "the strip's first level is the lightest the backdrop draws")
+        let lightest = try XCTUnwrap(texels.prefix(64 * 128).map { texel -> RGB in
+            RGB(r: Double(texel & 0xFF) / 255,
+                g: Double((texel >> 8) & 0xFF) / 255,
+                b: Double((texel >> 16) & 0xFF) / 255)
+        }.max { $0.luminance < $1.luminance })
+        let c = try catalog()
+        XCTAssertGreaterThanOrEqual(Self.contrast(.white, lightest), 4.5, "white on the lit wall")
+        XCTAssertGreaterThanOrEqual(Self.contrast(c.secondaryText, lightest), 4.5, "secondary text on the lit wall")
     }
 
     /// `Theme.onAccent` is the rule in code; this is it agreeing with the

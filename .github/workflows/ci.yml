@@ -277,6 +277,12 @@ jobs:
           # sizes, with no alpha channel.
           Scripts/test-build-creative-assets.sh
           Scripts/test-glyph-source.sh
+          # Needs uv too, and the pinned freedoom1.wad: it fetches the WAD with
+          # Scripts/fetch-freedoom.sh when it is not staged (FETCH FAILED, not
+          # a test failure, if that download fails). Guards the menus' BRICK9
+          # wall and NUKAGE liquid in App/Assets.xcassets (#707): the committed
+          # strips are what the extractor draws, and another WAD is refused.
+          Scripts/test-extract-freedoom-textures.sh
           # Hermetic fixtures plus live cases: refuses a Scripts/test-*.sh that
           # is not run on a line of its own in an unconditional step of a job
           # the release waits for -- this step, in practice -- which is how

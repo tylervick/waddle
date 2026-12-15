@@ -1,0 +1,332 @@
+import SwiftUI
+import UIKit
+
+/// The menus' wall: Freedoom's BRICK9 above Freedoom's NUKAGE liquid, lit in
+/// the engine's stepped light levels (#707; the owner's pick of 2026-12-15).
+///
+/// Drawn the way the engine draws, not the way a UI would: 2 pt per texel,
+/// nearest-neighbour, and no blur, gradient, glow or noise of its own. Every
+/// colour is one of the committed strips' texels (`Scripts/extract-freedoom-textures.py`
+/// already put them through COLORMAP and PLAYPAL), so a darker patch is a
+/// whole light level, never a blend.
+///
+/// - The wall darkens in whole brick courses away from a lamp near the top,
+///   from level 9 at the lamp to 21, and in three steps either side of it.
+/// - Below the horizon, the liquid is laid in perspective as `R_DrawPlanes`
+///   lays a floor: one distance and one light level per row, 0 near to 7 far.
+/// - It is composed once per window size into images (`WallBackdropCache`);
+///   the liquid moves by showing NUKAGE1, 2 and 3 in turn at the engine's flat
+///   rate, and with Reduce Motion on it shows NUKAGE1 and does not change.
+///
+/// Decoration only: hidden from VoiceOver, under the safe area, and the same
+/// in light and dark system settings (the strips are universal images).
+struct WallBackdrop: View {
+    enum Ground: Hashable {
+        /// The wall from top to bottom.
+        case wall
+        /// The wall, with the pool across its bottom third.
+        case wallAndPool
+    }
+
+    var ground: Ground = .wallAndPool
+    /// Whole light levels added to the whole wall (not the pool), from 0 to
+    /// `WallBackdropComposer.maxDarkening`: a sheet or settings screen sits a
+    /// few steps darker than the shelf.
+    var darkening: Int = 0
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let frames = WallBackdropCache.shared.frames(
+                for: WallBackdropComposer.Layout(points: size, ground: ground, darkening: darkening))
+            let animates = Self.liquidAnimates(ground: ground, reduceMotion: reduceMotion)
+            TimelineView(LiquidSchedule(animates: animates)) { context in
+                let frame = Self.liquidFrame(at: context.date, reduceMotion: reduceMotion)
+                if let image = frames.indices.contains(frame) ? frames[frame] : frames.first {
+                    Image(decorative: image, scale: 1 / WallBackdropComposer.pointsPerTexel)
+                        .interpolation(.none)
+                        .frame(width: size.width, height: size.height, alignment: .topLeading)
+                        .clipped()
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
+    // MARK: The liquid's clock
+
+    /// The engine animates a flat every 8 tics of 1/35 s (`P_UpdateSpecials`).
+    static let liquidFrameInterval: TimeInterval = 8.0 / 35.0
+
+    /// Which of NUKAGE1, 2, 3 (0, 1, 2) shows at `date`. With Reduce Motion on
+    /// it is always NUKAGE1: the pool holds still.
+    static func liquidFrame(at date: Date, reduceMotion: Bool) -> Int {
+        if reduceMotion { return 0 }
+        let step = Int((date.timeIntervalSinceReferenceDate / liquidFrameInterval).rounded(.down))
+        return ((step % 3) + 3) % 3
+    }
+
+    /// Whether the view schedules any redraw at all: only a pool moves, and
+    /// not with Reduce Motion on.
+    static func liquidAnimates(ground: Ground, reduceMotion: Bool) -> Bool {
+        ground == .wallAndPool && !reduceMotion
+    }
+
+    /// The engine's flat rate while the pool moves; one entry, and so no
+    /// redraw after it, while it does not.
+    struct LiquidSchedule: TimelineSchedule {
+        let animates: Bool
+
+        func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+            guard animates else { return AnyIterator([startDate].makeIterator()) }
+            let interval = WallBackdrop.liquidFrameInterval
+            // On the global grid, so two backdrops on screen change together.
+            let first = (startDate.timeIntervalSinceReferenceDate / interval).rounded(.down) * interval
+            var next = Date(timeIntervalSinceReferenceDate: first)
+            return AnyIterator {
+                defer { next = next.addingTimeInterval(interval) }
+                return next
+            }
+        }
+    }
+}
+
+// MARK: - Textures
+
+/// The committed strips, read once: each texture repeated once per light
+/// level, lightest at the top. `Scripts/extract-freedoom-textures.py` writes
+/// them; the level ranges here are its `WALL_LEVELS` and `POOL_LEVELS`.
+struct WallBackdropTexture {
+    let width: Int
+    let height: Int
+    let firstLevel: Int
+    let levelCount: Int
+    /// RGBA, one `UInt32` per texel, every level in order.
+    let texels: [UInt32]
+
+    static let wallFirstLevel = 9
+    static let wallLevelCount = 20   // 9...28
+    static let poolFirstLevel = 0
+    static let poolLevelCount = 8    // 0...7
+
+    /// The texel at (x, y) of the texture at `level`, wrapping as the engine
+    /// tiles a texture.
+    @inline(__always)
+    func texel(x: Int, y: Int, level: Int) -> UInt32 {
+        let l = min(max(level - firstLevel, 0), levelCount - 1)
+        let tx = ((x % width) + width) % width
+        let ty = ((y % height) + height) % height
+        return texels[(l * height + ty) * width + tx]
+    }
+
+    /// Reads an image set from the app's asset catalogue into texels.
+    static func load(named name: String, width: Int, height: Int,
+                     firstLevel: Int, levelCount: Int,
+                     bundle: Bundle = .main) -> WallBackdropTexture? {
+        guard let image = UIImage(named: name, in: bundle, with: nil)?.cgImage,
+              image.width == width, image.height == height * levelCount,
+              let texels = rgba(of: image) else { return nil }
+        return WallBackdropTexture(width: width, height: height, firstLevel: firstLevel,
+                                   levelCount: levelCount, texels: texels)
+    }
+
+    /// The image's pixels as sRGB RGBA, unscaled and so unchanged.
+    static func rgba(of image: CGImage) -> [UInt32]? {
+        let (w, h) = (image.width, image.height)
+        var out = [UInt32](repeating: 0, count: w * h)
+        let drawn = out.withUnsafeMutableBytes { buffer -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: buffer.baseAddress, width: w, height: h,
+                                          bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                              | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return false }
+            context.interpolationQuality = .none
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return drawn ? out : nil
+    }
+
+    struct Textures {
+        let wall: WallBackdropTexture
+        /// NUKAGE1, 2, 3.
+        let liquid: [WallBackdropTexture]
+    }
+
+    static func loadSet(bundle: Bundle = .main) -> Textures? {
+        guard let wall = load(named: "BackdropBRICK9", width: 64, height: 128,
+                              firstLevel: wallFirstLevel, levelCount: wallLevelCount, bundle: bundle)
+        else { return nil }
+        let liquid = (1...3).compactMap {
+            load(named: "BackdropNUKAGE\($0)", width: 64, height: 64,
+                 firstLevel: poolFirstLevel, levelCount: poolLevelCount, bundle: bundle)
+        }
+        return liquid.count == 3 ? Textures(wall: wall, liquid: liquid) : nil
+    }
+}
+
+// MARK: - Composition
+
+/// Where every texel of the backdrop comes from, and at which light level.
+/// Pure, so tests can hold the lighting to the rules in `WallBackdrop`.
+enum WallBackdropComposer {
+    static let pointsPerTexel: CGFloat = 2
+    /// BRICK9's courses are 16 texels; the wall steps in whole courses.
+    static let course = 16
+    static let lampLevel = 9
+    static let darkestWallLevel = 21
+    /// The one row above the horizon, the wall's foot in shadow.
+    static let horizonEdgeLevel = 24
+    static let maxDarkening = 4
+    static let nearPoolLevel = 0
+    static let farPoolLevel = 7
+    /// Half-widths, in texels, of the three bands either side of the lamp.
+    static let lampBands = [44, 72, 104]
+    /// The wall's texture offset, so the lamp does not sit on a joint.
+    static let wallOffsetX = 12
+    /// The floor's eye height and focal length, in texels, and the flat's offset.
+    static let eye = 46.0
+    static let focal = 110.0
+    static let poolOffset = (x: 9, y: 20)
+
+    struct Layout: Hashable {
+        let width: Int
+        let height: Int
+        let ground: WallBackdrop.Ground
+        let darkening: Int
+
+        init(width: Int, height: Int, ground: WallBackdrop.Ground, darkening: Int) {
+            self.width = max(1, width)
+            self.height = max(1, height)
+            self.ground = ground
+            self.darkening = min(max(darkening, 0), WallBackdropComposer.maxDarkening)
+        }
+
+        /// Texels enough to cover `points`, rounded up.
+        init(points: CGSize, ground: WallBackdrop.Ground, darkening: Int) {
+            self.init(width: Int((points.width / pointsPerTexel).rounded(.up)),
+                      height: Int((points.height / pointsPerTexel).rounded(.up)),
+                      ground: ground, darkening: darkening)
+        }
+
+        /// The first row of the pool, or `height` with no pool.
+        var horizon: Int {
+            ground == .wallAndPool ? height - height / 3 : height
+        }
+
+        var lampColumn: Int { width / 2 }
+        /// The lamp sits a tenth of the way down, near the toolbar.
+        var lampRow: Int { height / 10 }
+    }
+
+    /// The light level of the course holding row `y`, at the lamp's column:
+    /// it darkens in whole courses below the lamp, and lightens a little in the
+    /// last two courses above a pool, which lights them.
+    static func courseLevel(row y: Int, layout: Layout) -> Int {
+        let start = y - y % course
+        let end = min(layout.horizon, start + course)
+        let middle = Double(start + end) / 2
+        let distance = max(0, middle - Double(layout.lampRow)) / Double(course)
+        var level = min(darkestWallLevel,
+                        lampLevel + Int(distance * Double(darkestWallLevel - lampLevel) / 3.2))
+        if layout.ground == .wallAndPool {
+            let above = Double(layout.horizon - end) / Double(course)
+            level = min(level, darkestWallLevel - (above < 0.6 ? 4 : above < 1.6 ? 2 : 0))
+        }
+        return level
+    }
+
+    /// The light level of the wall texel at (x, y): its course's level at the
+    /// lamp, three steps darker in each band away from it, and the caller's
+    /// darkening on top.
+    static func wallLevel(x: Int, y: Int, layout: Layout) -> Int {
+        let base: Int
+        if y == layout.horizon - 1 && layout.ground == .wallAndPool {
+            base = horizonEdgeLevel
+        } else {
+            let lit = courseLevel(row: y, layout: layout)
+            let away = min(darkestWallLevel, lit + 6)
+            let offset = abs(x - layout.lampColumn)
+            let band = lampBands.firstIndex { offset < $0 } ?? lampBands.count
+            base = band == lampBands.count ? away : lit + band * (away - lit) / lampBands.count
+        }
+        return base + layout.darkening
+    }
+
+    /// One pool row's distance (as a texture scale) and light level: near the
+    /// viewer at the bottom, far at the horizon.
+    static func poolRow(_ r: Int) -> (distance: Double, level: Int) {
+        let distance = eye * focal / (eye + Double(r))
+        let scaled = Double(farPoolLevel - nearPoolLevel) * (distance / focal - 0.35) / 0.65
+        let level = min(max(nearPoolLevel + Int(scaled.rounded()), nearPoolLevel), farPoolLevel)
+        return (distance, level)
+    }
+
+    /// The frames to show in turn: one with no pool, else one per liquid frame.
+    static func compose(_ layout: Layout, textures: WallBackdropTexture.Textures) -> [CGImage] {
+        let (w, h) = (layout.width, layout.height)
+        var wall = [UInt32](repeating: 0, count: w * layout.horizon)
+        for y in 0..<layout.horizon {
+            for x in 0..<w {
+                wall[y * w + x] = textures.wall.texel(x: x + wallOffsetX, y: y,
+                                                      level: wallLevel(x: x, y: y, layout: layout))
+            }
+        }
+        guard layout.ground == .wallAndPool else {
+            return image(wall, width: w, height: h).map { [$0] } ?? []
+        }
+        let rows = (0..<(h - layout.horizon)).map(poolRow)
+        return textures.liquid.compactMap { flat in
+            var texels = wall
+            texels.reserveCapacity(w * h)
+            for (distance, level) in rows {
+                let ty = Int(-distance + Double(poolOffset.y))
+                for x in 0..<w {
+                    let tx = Int(Double(x - layout.lampColumn) * distance / focal) + poolOffset.x
+                    texels.append(flat.texel(x: tx, y: ty, level: level))
+                }
+            }
+            return image(texels, width: w, height: h)
+        }
+    }
+
+    private static func image(_ texels: [UInt32], width: Int, height: Int) -> CGImage? {
+        guard texels.count == width * height,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: texels.withUnsafeBytes { Data($0) } as CFData)
+        else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: width * 4, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue
+                                                    | CGBitmapInfo.byteOrder32Big.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false,
+                       intent: .defaultIntent)
+    }
+}
+
+/// Composed frames by window size, so a size is drawn once and a redraw only
+/// picks an image. A handful of sizes is all a session sees (rotation, the
+/// Duo's poses, iPad windows), so it keeps the last few.
+@MainActor
+final class WallBackdropCache {
+    static let shared = WallBackdropCache()
+
+    private lazy var textures = WallBackdropTexture.loadSet()
+    private var frames: [WallBackdropComposer.Layout: [CGImage]] = [:]
+    private var order: [WallBackdropComposer.Layout] = []
+    private static let capacity = 8
+
+    func frames(for layout: WallBackdropComposer.Layout) -> [CGImage] {
+        if let hit = frames[layout] { return hit }
+        guard let textures else { return [] }
+        let composed = WallBackdropComposer.compose(layout, textures: textures)
+        frames[layout] = composed
+        order.append(layout)
+        if order.count > Self.capacity { frames[order.removeFirst()] = nil }
+        return composed
+    }
+}
