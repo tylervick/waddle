@@ -37,6 +37,10 @@ restyle the mark. To re-derive them deliberately, run
 `waddle-mark-flat.svg` fills with `currentColor`, so it inherits colour from
 its context rather than carrying its own.
 
+The App Store header and search image also use the wordmark. They are listing
+art, not brand sources, so they live in `docs/app-store/creative-assets/` and
+are drawn by `Scripts/build-creative-assets.py`.
+
 ## Colour
 
 | Role | Hex |

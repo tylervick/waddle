@@ -222,6 +222,10 @@ commit_path Scripts/build-mark.py "# build: the compositor"
 commit_path Scripts/build-mark.py.lock "build: its Pillow lock"
 commit_path Scripts/render-icons.sh "# build: the icon renderer"
 commit_path Scripts/extract-freedoom-glyphs.py "# build: the glyph extractor"
+# The App Store creative assets, which only the store listing shows.
+commit_path Scripts/build-creative-assets.py "# docs(app-store): the generator"
+commit_path Scripts/build-creative-assets.py.lock "docs(app-store): its lock"
+commit_path Scripts/capture-creative-frame.sh "# docs(app-store): the frame capture"
 # The UI-test workflow's helpers, which only ui-tests.yml runs (#618, #629).
 for f in prepare-ui-test-simulator.sh ui-test-infra-retry.sh ui-test-launch-report.sh \
     ui-test-selection.sh ui-test-shards.sh; do

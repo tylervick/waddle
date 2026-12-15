@@ -273,6 +273,13 @@ final class ScreenshotCaptureTests: XCTestCase {
         // controller; neither adds any on-screen debug chrome.
         app.launchEnvironment["WADDLE_TEST_WARP"] = "1"
         app.launchEnvironment["WADDLE_FORCE_TOUCH_OVERLAY"] = "1"
+        // Scripts/capture-creative-frame.sh names a WAD here that starts the
+        // level somewhere else, and wants the frame without the control hints
+        // an idle game shows. The screenshot sets never set it.
+        if let start = ProcessInfo.processInfo.environment["WADDLE_SCREENSHOT_START_WAD"] {
+            app.launchEnvironment["WADDLE_TEST_PWAD_1"] = start
+            app.launchEnvironment["WADDLE_CONTROL_HINTS"] = "0"
+        }
         app.launch()
         forceLandscape(app)
 
