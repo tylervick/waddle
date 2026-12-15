@@ -262,6 +262,10 @@ jobs:
           # fetcher testflight-feedback.yml runs daily, which decides which
           # TestFlight feedback is reported and marked seen.
           Scripts/test-fetch-testflight-feedback.sh
+          # Hermetic: xcrun is a stub that plays devicectl, so no phone is
+          # touched. macOS only, because the script reads report.json with
+          # plutil. Guards Scripts/pull-feedback-reports.sh (issue 692).
+          Scripts/test-pull-feedback-reports.sh
           # Both need uv (installed above) and fetch the Pillow that
           # Scripts/build-mark.py.lock pins, with hashes; a failed download
           # says FETCH FAILED rather than failing as the artwork. They
