@@ -220,6 +220,51 @@ final class FeedbackCaptureSessionTests: XCTestCase {
                       "engine never returned to the launcher")
     }
 
+    /// The review of #706: the app resigns active with the sheet up over a
+    /// paused level, and the engine opens its menu over that pause
+    /// (`G_BackgroundPause`). Once the sheet and the menu are both gone the
+    /// level must run again: closing the menu leaves `paused` alone, and the
+    /// touch overlay has no pause key to lift it.
+    @MainActor
+    func testALevelPausedForTheSheetRunsAgainAfterABackgroundMenu() throws {
+        let app = launch()
+        startLevel(app)
+        let hud = app.staticTexts["sessionDebugHUD"]
+        openSheet(app)
+
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        app.activate()
+        XCTAssertTrue(app.buttons["feedbackSaveButton"].waitForExistence(timeout: 15),
+                      "the sheet did not come back with the app")
+        save(app, expecting: 1)
+
+        XCTAssertTrue(hud.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntil(timeout: 10) { self.hudField("menu", hud) != "off" },
+                      "no menu after the return: \(labelIfPresent(hud) ?? "")")
+        attach("feedback-background-menu-over-the-sheets-pause")
+        app.buttons["menuButton"].tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { self.hudField("menu", hud) == "off" },
+                      "MENU did not close the menu: \(labelIfPresent(hud) ?? "")")
+        let closed = levelTime(hud)
+        XCTAssertTrue(waitUntil(timeout: 10) { self.levelTime(hud) > closed + 35 },
+                      "the level stayed paused once the sheet and the menu were gone: \(labelIfPresent(hud) ?? "")")
+        attach("feedback-level-running-after-the-menu")
+
+        releaseAutoquit()
+        XCTAssertTrue(app.staticTexts["engineExitLabel"].waitForExistence(timeout: 90),
+                      "engine never returned to the launcher")
+    }
+
+    /// The first word of the HUD's `menu=` field (in the `pad=` segment):
+    /// `off`, or what is open.
+    @MainActor
+    private func hudField(_ name: String, _ hud: XCUIElement) -> String? {
+        let label = labelIfPresent(hud) ?? ""
+        guard let range = label.range(of: " \(name)=") else { return nil }
+        return String(label[range.upperBound...].prefix(while: { !$0.isWhitespace }))
+    }
+
     /// Half open, through the seam the overlay has: the fold is a 40 pt band
     /// across the middle, and the banner belongs under it with the controls.
     @MainActor

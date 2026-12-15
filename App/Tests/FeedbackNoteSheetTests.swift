@@ -17,7 +17,8 @@ final class FeedbackGamePauseTests: XCTestCase {
     private var state: State?
     private var presses = 0
     private lazy var pause = FeedbackGamePause(read: { [unowned self] in state },
-                                               pressPause: { [unowned self] in presses += 1 })
+                                               pressPause: { [unowned self] in presses += 1 },
+                                               pollInterval: nil)
 
     /// What the engine does with a press: in a level with no menu, the
     /// pause flips at the next tic.
@@ -25,6 +26,13 @@ final class FeedbackGamePauseTests: XCTestCase {
         guard let current = state, current.inLevel, !current.menuActive else { return }
         state?.paused.toggle()
     }
+
+    /// `G_BackgroundPause`: the app resigns active (Control Center, a call,
+    /// the app switcher) and the engine opens its menu over whatever pause
+    /// there is. A gamepad's menu button does the same.
+    private func menuOpens() { state?.menuActive = true }
+    /// `MN_ClearMenus`: the menu goes and `paused` is left as it was.
+    private func menuCloses() { state?.menuActive = false }
 
     func testInALevelItPausesThenResumes() {
         state = level
@@ -95,16 +103,98 @@ final class FeedbackGamePauseTests: XCTestCase {
         XCTAssertEqual(presses, 1)
     }
 
+    /// Issue #691's review: the app resigned active with the sheet up, so
+    /// the engine opened its menu over the sheet's pause. Closing the sheet
+    /// must not give up on the pause, or closing the menu leaves the level
+    /// frozen under PAUSE with no pause key on the touch overlay.
+    func testAMenuOpenedOverTheSheetsPauseIsWaitedOutThenResumed() {
+        state = level
+        pause.sheetOpened()
+        engineTakesThePress()
+        menuOpens()
+        pause.sheetClosed()
+        XCTAssertEqual(presses, 1, "pressed into the menu")
+        XCTAssertTrue(pause.pausedForTheSheet, "gave up on the pause the sheet made")
+        pause.poll()
+        XCTAssertEqual(presses, 1, "pressed while the menu is still up")
+        menuCloses()
+        pause.poll()
+        XCTAssertEqual(presses, 2, "the level was left paused once the menu closed")
+        engineTakesThePress()
+        XCTAssertEqual(state, level, "the level was left paused")
+        XCTAssertFalse(pause.pausedForTheSheet)
+        pause.poll()
+        XCTAssertEqual(presses, 2, "pressed again after resuming")
+    }
+
+    /// The menu opened and closed again while the sheet was still up.
+    func testAMenuThatCameAndWentUnderTheSheetStillResumes() {
+        state = level
+        pause.sheetOpened()
+        engineTakesThePress()
+        menuOpens()
+        menuCloses()
+        pause.sheetClosed()
+        XCTAssertEqual(presses, 2)
+    }
+
+    /// From the menu the player quit to the title, or started a new game,
+    /// which clears `paused`: nothing is left to undo.
+    func testLeavingTheLevelFromTheMenuForgetsThePause() {
+        state = level
+        pause.sheetOpened()
+        engineTakesThePress()
+        menuOpens()
+        pause.sheetClosed()
+        state = State(inLevel: true, menuActive: false, paused: false)
+        pause.poll()
+        XCTAssertEqual(presses, 1, "a new game was paused")
+        XCTAssertFalse(pause.pausedForTheSheet)
+
+        state = level
+        pause.sheetOpened()
+        engineTakesThePress()
+        menuOpens()
+        pause.sheetClosed()
+        state = notALevel
+        pause.poll()
+        XCTAssertEqual(presses, 2)
+        XCTAssertFalse(pause.pausedForTheSheet)
+    }
+
+    /// A second sheet opened while the first one's resume waits on a menu
+    /// does not press again, and its closing settles both.
+    func testASecondSheetWhileTheResumeWaitsPressesNothingNew() {
+        state = level
+        pause.sheetOpened()
+        engineTakesThePress()
+        menuOpens()
+        pause.sheetClosed()
+        pause.sheetOpened()
+        XCTAssertEqual(presses, 1)
+        menuCloses()
+        pause.poll()
+        XCTAssertEqual(presses, 1, "resumed under the second sheet")
+        pause.sheetClosed()
+        XCTAssertEqual(presses, 2)
+    }
+
     func testTheDecisionsByThemselves() {
         XCTAssertTrue(FeedbackGamePause.shouldPause(level))
         for state in [pausedLevel, menu, notALevel, nil] as [State?] {
             XCTAssertFalse(FeedbackGamePause.shouldPause(state), "\(String(describing: state))")
         }
-        XCTAssertTrue(FeedbackGamePause.shouldResume(pausedForTheSheet: true, pausedLevel))
-        XCTAssertFalse(FeedbackGamePause.shouldResume(pausedForTheSheet: false, pausedLevel))
-        for state in [level, menu, notALevel, nil] as [State?] {
-            XCTAssertFalse(FeedbackGamePause.shouldResume(pausedForTheSheet: true, state),
-                           "\(String(describing: state))")
+        func resume(_ ours: Bool, sheetUp: Bool = false, _ state: State?) -> FeedbackGamePause.Resume {
+            FeedbackGamePause.resume(pausedForTheSheet: ours, sheetIsUp: sheetUp, state)
+        }
+        let pausedMenu = State(inLevel: true, menuActive: true, paused: true)
+        XCTAssertEqual(resume(true, pausedLevel), .press)
+        XCTAssertEqual(resume(true, sheetUp: true, pausedLevel), .wait)
+        XCTAssertEqual(resume(true, pausedMenu), .wait)
+        XCTAssertEqual(resume(true, menu), .wait)
+        XCTAssertEqual(resume(false, pausedLevel), .forget)
+        for state in [level, notALevel, nil] as [State?] {
+            XCTAssertEqual(resume(true, state), .forget, "\(String(describing: state))")
         }
     }
 }

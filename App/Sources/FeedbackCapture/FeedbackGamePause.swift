@@ -1,4 +1,5 @@
 #if DEBUG
+import Foundation
 import WoofEngine
 
 /// Pauses a level while the feedback sheet is up, and lets it go again when
@@ -9,7 +10,8 @@ import WoofEngine
 /// game's pause key instead, which takes effect at the next tic and puts
 /// PAUSE on the screen, and presses it again to resume. Only a pause this
 /// made is undone: a game the player had already paused, a menu, a demo, an
-/// intermission and the launcher are all left as they are.
+/// intermission and the launcher are all left as they are. A menu that
+/// opens over the sheet's pause postpones the resume until it closes.
 @MainActor
 final class FeedbackGamePause {
     /// What the engine is doing, as far as the decision needs it.
@@ -24,13 +26,21 @@ final class FeedbackGamePause {
     /// Nil when no session is running.
     private let read: @MainActor () -> EngineState?
     private let pressPause: @MainActor () -> Void
-    /// Whether the pause in force is one this pressed.
+    /// How often a resume waiting on a menu looks again; nil never looks by
+    /// itself, and `poll()` is then the only way it moves (the tests).
+    private let pollInterval: TimeInterval?
+    /// Whether the pause in force is one this pressed. It outlives the
+    /// sheet while a menu is up, since the pause is still there under it.
     private(set) var pausedForTheSheet = false
+    private(set) var sheetIsUp = false
+    private var poller: Timer?
 
     init(read: @escaping @MainActor () -> EngineState? = FeedbackGamePause.engineState,
-         pressPause: @escaping @MainActor () -> Void = FeedbackGamePause.pressPauseKey) {
+         pressPause: @escaping @MainActor () -> Void = FeedbackGamePause.pressPauseKey,
+         pollInterval: TimeInterval? = 0.25) {
         self.read = read
         self.pressPause = pressPause
+        self.pollInterval = pollInterval
     }
 
     /// Whether opening the sheet should press pause.
@@ -39,16 +49,32 @@ final class FeedbackGamePause {
         return state.inLevel && !state.menuActive && !state.paused
     }
 
-    /// Whether closing it should press pause again: only to undo a pause
-    /// this made, and only while that pause is still what is on screen. A
-    /// session that ended, or a pause that never took, is left alone, since
-    /// a press then would pause the game instead of resuming it.
-    nonisolated static func shouldResume(pausedForTheSheet: Bool, _ state: EngineState?) -> Bool {
-        guard pausedForTheSheet, let state else { return false }
-        return state.inLevel && !state.menuActive && state.paused
+    /// What to do about a pause the sheet made.
+    enum Resume: Equatable {
+        /// Press pause again: the sheet and any menu are gone, and the
+        /// pause is still on screen.
+        case press
+        /// Not yet: the sheet or a menu is still up. A menu over the pause
+        /// is the one the engine opens when the app resigns active
+        /// (`G_BackgroundPause`) or a gamepad opens; closing it leaves
+        /// `paused` as it was, and the touch overlay has no pause key, so
+        /// giving up here left the level frozen under PAUSE.
+        case wait
+        /// Nothing to undo any more: no session, the player left the level,
+        /// the pause never took or something else lifted it. A press then
+        /// would pause the game instead of resuming it.
+        case forget
+    }
+
+    nonisolated static func resume(pausedForTheSheet: Bool, sheetIsUp: Bool,
+                                   _ state: EngineState?) -> Resume {
+        guard pausedForTheSheet, let state, state.inLevel else { return .forget }
+        if sheetIsUp || state.menuActive { return .wait }
+        return state.paused ? .press : .forget
     }
 
     func sheetOpened() {
+        sheetIsUp = true
         guard !pausedForTheSheet else { return }
         if Self.shouldPause(read()) {
             pressPause()
@@ -57,10 +83,38 @@ final class FeedbackGamePause {
     }
 
     func sheetClosed() {
-        if Self.shouldResume(pausedForTheSheet: pausedForTheSheet, read()) {
+        sheetIsUp = false
+        poll()
+    }
+
+    /// Settles a pause the sheet made, or keeps looking while it must wait.
+    func poll() {
+        switch Self.resume(pausedForTheSheet: pausedForTheSheet, sheetIsUp: sheetIsUp, read()) {
+        case .press:
             pressPause()
+            settle()
+        case .forget:
+            settle()
+        case .wait:
+            // While the sheet is up its closing asks again; after, a menu
+            // closes with no word to the app, so look until it has.
+            if !sheetIsUp { startPolling() }
         }
+    }
+
+    private func settle() {
         pausedForTheSheet = false
+        poller?.invalidate()
+        poller = nil
+    }
+
+    private func startPolling() {
+        guard poller == nil, let pollInterval else { return }
+        let timer = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        poller = timer
     }
 
     // MARK: The engine

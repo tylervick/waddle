@@ -57,7 +57,8 @@ final class FeedbackCaptureTests: XCTestCase {
             },
             sheet: sheet,
             pause: FeedbackGamePause(read: { [unowned self] in engine },
-                                     pressPause: { [unowned self] in pausePresses += 1 }),
+                                     pressPause: { [unowned self] in pausePresses += 1 },
+                                     pollInterval: nil),
             logTails: { [logReads] in
                 logReads.add()
                 return FeedbackLogTails(breadcrumbs: "crumb\n", sessionTail: "tail\n")
