@@ -438,6 +438,14 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
          UIEdgeInsets(top: 32, left: 0, bottom: 28, right: 0)),
     ]
 
+    /// The shape of the window one of `windows` is, by its safe area: the
+    /// shape is the whole window's, insets included (issue #677).
+    private func shape(of safeArea: CGSize) -> TouchLayoutShape {
+        let insets = Self.windows.first { $0.safeArea == safeArea }?.insets ?? .zero
+        return TouchLayoutShape(windowSize: CGSize(width: safeArea.width + insets.left + insets.right,
+                                                   height: safeArea.height + insets.top + insets.bottom))
+    }
+
     /// The chrome's rect in the safe area's coordinates, as the editor
     /// places it: top centre, under its padding, at the size it takes when
     /// offered the safe area.
@@ -445,6 +453,7 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
                             selection: TouchOverlayControl?) -> CGRect {
         let draft = TouchLayoutEditorDraft()
         draft.selection = selection
+        draft.shape = shape(of: safeArea)
         let chrome = TouchLayoutEditorChrome(
             safeAreaSize: safeArea, safeAreaInsets: insets, draft: draft, cancel: {}, done: {})
             .environment(\.dynamicTypeSize, size)
@@ -453,24 +462,46 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
                       width: fitted.width, height: fitted.height)
     }
 
+    /// What is under the toolbar in a chrome of `chrome` size, worked out
+    /// from how tall it is: the size control alone, the label over it, or
+    /// the hint between the two as well.
+    private enum Column: Equatable { case sizeControl, label, labelAndHint }
+
+    private func column(of chrome: CGRect, _ size: DynamicTypeSize, in safeArea: CGSize,
+                        selection: TouchOverlayControl?) -> Column {
+        let band = TouchLayoutEditorToolbar.availableWidth(in: safeArea)
+        let bare = fittedSize(size, offered: band).height + TouchLayoutEditorChrome.spacing
+            + fittedSizeControl(size, offered: min(band, TouchLayoutEditorSizeControl.maximumWidth),
+                                selection: selection).height
+        let label = fittedLabel(size, shape(of: safeArea), offered: band).height
+        if chrome.height <= bare + 2 { return .sizeControl }
+        if chrome.height <= bare + TouchLayoutEditorChrome.spacing + label + 2 { return .label }
+        return .labelAndHint
+    }
+
     /// The chrome as the two rects it is drawn in, each centred: the
-    /// toolbar on top at its own size, and what is under it. One box round
-    /// both would be wrong sideways at the largest text sizes, where the
-    /// toolbar is a row hundreds of points wide a long way above USE and the size control
-    /// under it, 320 pt at most, does not reach USE's column.
+    /// toolbar on top at its own size, and the column under it. One box
+    /// round both would be wrong sideways at the largest text sizes, where
+    /// the toolbar is a row hundreds of points wide a long way above USE
+    /// and the column under it does not reach USE's column.
     ///
-    /// What is under the toolbar is the size control alone when the chrome
-    /// is no taller than those two need, and then it is as wide as the size
-    /// control is; otherwise the hint is there too, and it is taken to be
-    /// as wide as the whole chrome.
+    /// The column is as wide as the widest thing in it: the size control,
+    /// the label when it is there (issue #677), and the hint, which is
+    /// taken to be as wide as it may be.
     private func chromeParts(_ chrome: CGRect, _ size: DynamicTypeSize, in safeArea: CGSize,
                              selection: TouchOverlayControl?) -> [CGRect] {
         let band = TouchLayoutEditorToolbar.availableWidth(in: safeArea)
         let toolbar = fittedSize(size, offered: band)
         let control = fittedSizeControl(size, offered: min(band, TouchLayoutEditorSizeControl.maximumWidth),
                                         selection: selection)
-        let hasHint = chrome.height > toolbar.height + TouchLayoutEditorChrome.spacing + control.height + 2
-        let lowerWidth = hasHint ? chrome.width : min(control.width, chrome.width)
+        let label = fittedLabel(size, shape(of: safeArea), offered: band)
+        let lowerWidth: CGFloat
+        switch column(of: chrome, size, in: safeArea, selection: selection) {
+        case .sizeControl: lowerWidth = control.width
+        case .label: lowerWidth = max(control.width, label.width)
+        case .labelAndHint:
+            lowerWidth = max(control.width, label.width, min(band, TouchLayoutEditorSizeControl.maximumWidth))
+        }
         return [
             CGRect(x: chrome.midX - toolbar.width / 2, y: chrome.minY,
                    width: toolbar.width, height: toolbar.height),
@@ -479,8 +510,8 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
         ]
     }
 
-    /// The toolbar, the hint and the size control together never cover a
-    /// button at its default place: at every text size, in every window,
+    /// The toolbar, the label, the hint and the size control together never
+    /// cover a button at its default place: at every text size, in every window,
     /// with nothing selected and with the slider up. At the largest
     /// accessibility size on a phone held upright the hint wraps to six
     /// lines, and with it the size control used to sit on USE and the
@@ -535,8 +566,14 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
             fittedSize(size, offered: band).height + TouchLayoutEditorChrome.spacing
                 + fittedSizeControl(size, offered: band, selection: nil).height
         }
-        XCTAssertGreaterThan(height(.large, nil), parts(.large) + 10, "no hint at the default text size")
-        XCTAssertEqual(height(.accessibility5, nil), parts(.accessibility5), accuracy: 2,
+        // The label is under the toolbar at both sizes (issue #677); the
+        // hint is what the default size has besides.
+        func label(_ size: DynamicTypeSize) -> CGFloat {
+            TouchLayoutEditorChrome.spacing + fittedLabel(size, .upright, offered: band).height
+        }
+        XCTAssertGreaterThan(height(.large, nil), parts(.large) + label(.large) + 10,
+                             "no hint at the default text size")
+        XCTAssertEqual(height(.accessibility5, nil), parts(.accessibility5) + label(.accessibility5), accuracy: 2,
                        "the hint was kept at the largest text size, where it does not fit")
         let chrome = chromeRect(.accessibility5, in: phone.safeArea, insets: phone.insets, selection: nil)
         XCTAssertLessThanOrEqual(chrome.height, TouchLayoutEditorChrome.availableHeight(
@@ -574,7 +611,11 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
             let toolbar = fittedSize(.accessibility5, offered: band).height
             let control = fittedSizeControl(.accessibility5, offered: TouchLayoutEditorSizeControl.maximumWidth,
                                             selection: selection).height
-            XCTAssertEqual(chrome.height, toolbar + TouchLayoutEditorChrome.spacing + control, accuracy: 1,
+            // The label's line is over it (issue #677), and takes nothing
+            // from it.
+            let label = fittedLabel(.accessibility5, .sideways, offered: band).height
+            XCTAssertEqual(chrome.height, toolbar + TouchLayoutEditorChrome.spacing + label
+                           + TouchLayoutEditorChrome.spacing + control, accuracy: 1,
                            "\(selection.rawValue)")
             // Two lines of the label at least: one line is the cut one.
             let line = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UITraitCollection(
@@ -601,5 +642,137 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
                     .offsetBy(dx: -window.insets.left, dy: -window.insets.top), "\(window.name) \(control.rawValue)")
             }
         }
+    }
+
+    // MARK: The label naming the layout on screen (issue #677)
+
+    private func fittedLabel(_ size: DynamicTypeSize, _ shape: TouchLayoutShape, offered width: CGFloat) -> CGSize {
+        let label = TouchLayoutEditorShapeLabel(shape: shape, targets: TouchLayoutShape.allCases.filter { $0 != shape })
+            .environment(\.dynamicTypeSize, size)
+        return UIHostingController(rootView: label)
+            .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
+
+    /// What the label's three forms come to at `size`, from their parts:
+    /// the two words and the menu's mark, the name and the mark, the name.
+    private func labelForms(_ size: DynamicTypeSize, _ shape: TouchLayoutShape)
+        -> (forms: [(name: String, width: CGFloat)], lineHeight: CGFloat) {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
+        let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
+        func width(_ text: String) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) }
+        let mark = Image(systemName: TouchLayoutEditorShapeLabel.markSymbol).imageScale(.small).font(.footnote)
+            .environment(\.dynamicTypeSize, size)
+        let markWidth = UIHostingController(rootView: mark)
+            .sizeThatFits(in: CGSize(width: CGFloat(2000), height: CGFloat(2000))).width
+            + TouchLayoutEditorShapeLabel.markSpacing
+        let sides = TouchLayoutEditorToolbar.horizontalPadding * 2
+        return ([("two words", width(TouchLayoutEditorShapeLabel.title(for: shape)) + markWidth + sides),
+                 ("the name", width(shape.name) + markWidth + sides),
+                 ("the name alone", width(shape.name) + sides)], font.lineHeight)
+    }
+
+    /// The label says which layout is on screen in the words the issue
+    /// gives, and its menu's items are named for where the copy goes.
+    func testTheLabelNamesTheLayoutAndItsCopies() {
+        XCTAssertEqual(TouchLayoutEditorShapeLabel.title(for: .upright), "Upright layout")
+        XCTAssertEqual(TouchLayoutEditorShapeLabel.title(for: .sideways), "Sideways layout")
+        XCTAssertEqual(TouchLayoutEditorShapeLabel.title(for: .tabletop), "Tabletop layout")
+        XCTAssertEqual(TouchLayoutShape.allCases.map(TouchLayoutEditorShapeLabel.copyTitle(to:)),
+                       ["Copy to Upright", "Copy to Sideways", "Copy to Tabletop"])
+        XCTAssertEqual(TouchLayoutShape.allCases.map(TouchLayoutEditorShapeLabel.copyIdentifier(to:)),
+                       ["layoutEditorCopyTo.upright", "layoutEditorCopyTo.sideways", "layoutEditorCopyTo.tabletop"])
+    }
+
+    /// Rule 11, the label alone: in every window at every text size it is
+    /// one line inside the band between MAP and MENU, it is one of its
+    /// three forms whole, and it is the first of them that fits. A label
+    /// merely squeezed would break "layout" across lines, as the toolbar's
+    /// words once were.
+    func testTheLabelIsOneLineOfWholeWordsInTheBandAtEveryTextSize() {
+        var formsSeen = Set<String>()
+        for window in Self.windows {
+            let band = TouchLayoutEditorToolbar.availableWidth(in: window.safeArea)
+            let shape = shape(of: window.safeArea)
+            for size in DynamicTypeSize.allCases {
+                let fitted = fittedLabel(size, shape, offered: band)
+                let (forms, lineHeight) = labelForms(size, shape)
+                let context = "\(window.name), \(size): label \(fitted) in \(band), forms \(forms)"
+                XCTAssertLessThanOrEqual(fitted.width, band + 0.5, "the label is wider than the band: \(context)")
+                XCTAssertLessThan(fitted.height, lineHeight * 1.5 + TouchLayoutEditorShapeLabel.verticalPadding * 2,
+                                  "the label is more than one line: \(context)")
+                let form = forms.first { abs($0.width - fitted.width) <= 4 }
+                XCTAssertNotNil(form, "none of the label's three forms: \(context)")
+                guard let form else { continue }
+                formsSeen.insert(form.name)
+                for earlier in forms {
+                    if earlier.name == form.name { break }
+                    XCTAssertGreaterThan(earlier.width, band - 3,
+                                         "\(earlier.name) fits and \(form.name) was drawn: \(context)")
+                }
+            }
+        }
+        XCTAssertTrue(formsSeen.contains("two words"), "\(formsSeen)")
+        XCTAssertGreaterThan(formsSeen.count, 1, "the label never had to shrink, so shrinking was not tested")
+    }
+
+    /// At the default text size the label is the two words, in every
+    /// window: nothing is shortened where nobody has changed anything.
+    func testTheLabelIsBothWordsAtTheDefaultTextSize() {
+        for window in Self.windows {
+            let band = TouchLayoutEditorToolbar.availableWidth(in: window.safeArea)
+            let shape = shape(of: window.safeArea)
+            XCTAssertEqual(fittedLabel(.large, shape, offered: band).width,
+                           labelForms(.large, shape).forms[0].width, accuracy: 4, window.name)
+        }
+    }
+
+    /// Where the label is shown and where it gives way. It is under the
+    /// toolbar in every window at every text size with no button selected,
+    /// and with one selected everywhere except where the toolbar and the
+    /// size control alone are all the room above the buttons holds: a
+    /// phone at the largest text size. There it is left out, and only
+    /// there. The first half is what makes
+    /// `testTheChromeNeverCoversAButtonAtItsDefaultPlace` a test of a
+    /// chrome with the label in it.
+    func testTheLabelIsLeftOutOnlyWhereThereIsNoRoomForIt() {
+        var leftOut: [String] = []
+        for window in Self.windows {
+            let band = TouchLayoutEditorToolbar.availableWidth(in: window.safeArea)
+            let shape = shape(of: window.safeArea)
+            for size in DynamicTypeSize.allCases {
+                for selection in [TouchOverlayControl?.none, .fire, .weaponPrev] {
+                    let chrome = chromeRect(size, in: window.safeArea, insets: window.insets, selection: selection)
+                    let context = "\(window.name), \(size), \(String(describing: selection)): chrome \(chrome)"
+                    guard column(of: chrome, size, in: window.safeArea, selection: selection) == .sizeControl
+                    else { continue }
+                    leftOut.append("\(window.name), \(size), \(selection?.rawValue ?? "nothing")")
+
+                    // It does not fit: the toolbar, the label and the size
+                    // control are taller than the room above the buttons
+                    // under the wider of the label and the size control.
+                    let control = fittedSizeControl(
+                        size, offered: min(band, TouchLayoutEditorSizeControl.maximumWidth), selection: selection)
+                    let label = fittedLabel(size, shape, offered: band)
+                    let needed = fittedSize(size, offered: band).height + label.height + control.height
+                        + TouchLayoutEditorChrome.spacing * 2
+                    let room = TouchLayoutEditorChrome.availableHeight(
+                        in: window.safeArea, insets: window.insets, width: max(label.width, control.width))
+                    XCTAssertGreaterThan(needed, room - 1, "the label fits and was left out: \(context)")
+                    XCTAssertNotNil(selection, "the label is left out with no button selected: \(context)")
+                    XCTAssertTrue(size == .accessibility5
+                                  && min(window.safeArea.width, window.safeArea.height) < 500,
+                                  "the label is left out somewhere other than a phone at the "
+                                  + "largest text size: \(context)")
+                }
+            }
+        }
+        // The case the toolbar's own learning measured: 11 pt to spare
+        // under the size control, with the previous-weapon button selected.
+        XCTAssertTrue(leftOut.contains("closed Duo upright, accessibility5, weaponPrevButton"), "\(leftOut)")
+        // Measured on an iPhone 18 Pro simulator: that case, the same on a
+        // 360 pt phone, and a 360 pt phone sideways with either button
+        // selected, where the toolbar and the size control alone are
+        // already taller than the window.
+        XCTAssertLessThanOrEqual(leftOut.count, 4, "the label is left out in \(leftOut)")
     }
 }

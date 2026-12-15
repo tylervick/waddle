@@ -685,6 +685,141 @@ final class TouchLayoutEditorTests: XCTestCase {
         app.buttons["layoutEditorCancelButton"].tap()
     }
 
+    /// Issue #677: there is a layout for each shape of window, the editor
+    /// says which it is showing, and a copy from its label's menu replaces
+    /// another one as a step Undo takes back.
+    ///
+    /// FIRE is moved upright. Sideways it has not moved, until Copy to
+    /// Sideways; Undo while sideways takes the copy back and leaves the
+    /// upright move, and Done saves that. The session then draws the moved
+    /// FIRE upright and the default one once it is turned, without
+    /// restarting.
+    @MainActor
+    func testEachWindowShapeHasItsOwnLayoutAndACopyReplacesAnother() throws {
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        var app = launchClean()
+        addTeardownBlock {
+            EngineSessionControl.endIfRunning()
+            let cleanup = XCUIApplication()
+            cleanup.provideFreedoom()
+            cleanup.launchEnvironment["WADDLE_RESET_STORE"] = "1"
+            cleanup.launch()
+            cleanup.terminate()
+        }
+
+        openLayoutEditor(app)
+        let editorFire = app.buttons["layoutEditor.fireButton"]
+        let shape = app.buttons["layoutEditorShapeLabel"]
+        let undo = app.buttons["layoutEditorUndoButton"]
+        XCTAssertTrue(shape.waitForExistence(timeout: 5), "the editor does not say which layout it shows")
+        XCTAssertEqual(shape.label, "Upright layout")
+        let uprightDefault = editorFire.frame
+
+        // The sideways layout untouched, and what its label offers.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try requireTurn(toLandscape: true, in: app)
+        XCTAssertTrue(editorFire.waitForExistence(timeout: 5), "the editor did not survive the turn")
+        XCTAssertEqual(shape.label, "Sideways layout")
+        let sidewaysDefault = editorFire.frame
+        XCUIDevice.shared.orientation = .portrait
+        try requireTurn(toLandscape: false, in: app)
+        XCTAssertTrue(editorFire.waitForExistence(timeout: 5), "the editor did not survive the turn back")
+        XCTAssertFalse(undo.isEnabled, "turning the device is a step to undo")
+
+        // FIRE moved upright, in its own widths.
+        let move = CGVector(dx: -1.5 * uprightDefault.width, dy: -2.8 * uprightDefault.width)
+        let from = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: uprightDefault.midX, dy: uprightDefault.midY))
+        from.press(forDuration: 0.3, thenDragTo: from.withOffset(move))
+        let moved = editorFire.frame
+        XCTAssertEqual(moved.midX, uprightDefault.midX + move.dx, accuracy: 24, "FIRE did not follow the drag")
+        XCTAssertEqual(moved.midY, uprightDefault.midY + move.dy, accuracy: 24, "FIRE did not follow the drag")
+
+        // The label's menu names the two layouts that are not on screen.
+        shape.tap()
+        let toSideways = app.buttons["layoutEditorCopyTo.sideways"]
+        XCTAssertTrue(toSideways.waitForExistence(timeout: 5), "the label's menu does not offer Copy to Sideways")
+        XCTAssertEqual(toSideways.label, "Copy to Sideways")
+        XCTAssertEqual(app.buttons["layoutEditorCopyTo.tabletop"].label, "Copy to Tabletop")
+        XCTAssertFalse(app.buttons["layoutEditorCopyTo.upright"].exists,
+                       "the menu offers a copy of the upright layout to itself")
+        toSideways.tap()
+        XCTAssertTrue(toSideways.waitForNonExistence(timeout: 5), "the label's menu stayed up")
+        XCTAssertEqual(editorFire.frame.midX, moved.midX, accuracy: 2, "the copy moved FIRE in the layout it was made from")
+
+        // Sideways now has the move, and Undo there takes the copy back
+        // and nothing else.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try requireTurn(toLandscape: true, in: app)
+        XCTAssertTrue(editorFire.waitForExistence(timeout: 5))
+        attachScreenshot(named: "sideways-after-copy")
+        let copied = editorFire.frame
+        XCTAssertGreaterThan(hypot(copied.midX - sidewaysDefault.midX, copied.midY - sidewaysDefault.midY),
+                             uprightDefault.width / 2,
+                             "Copy to Sideways left FIRE at its default there: \(copied) vs \(sidewaysDefault)")
+        XCTAssertTrue(undo.isEnabled)
+        undo.tap()
+        let undone = editorFire.frame
+        XCTAssertEqual(undone.midX, sidewaysDefault.midX, accuracy: 2,
+                       "Undo did not put back what Sideways held: \(undone) vs \(sidewaysDefault)")
+        XCTAssertEqual(undone.midY, sidewaysDefault.midY, accuracy: 2,
+                       "Undo did not put back what Sideways held: \(undone) vs \(sidewaysDefault)")
+        // The upright copy is offered from here, and the sideways one is not.
+        shape.tap()
+        let toUpright = app.buttons["layoutEditorCopyTo.upright"]
+        XCTAssertTrue(toUpright.waitForExistence(timeout: 5), "sideways, the menu does not offer Copy to Upright")
+        XCTAssertFalse(app.buttons["layoutEditorCopyTo.sideways"].exists)
+        // Closed by its own label's place, which the menu's dimming covers.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+        XCTAssertTrue(toUpright.waitForNonExistence(timeout: 5), "the label's menu stayed up")
+
+        XCUIDevice.shared.orientation = .portrait
+        try requireTurn(toLandscape: false, in: app)
+        XCTAssertTrue(editorFire.waitForExistence(timeout: 5))
+        XCTAssertEqual(shape.label, "Upright layout")
+        let kept = editorFire.frame
+        XCTAssertEqual(kept.midX, moved.midX, accuracy: 24, "the upright move was lost: \(kept) vs \(moved)")
+        XCTAssertEqual(kept.midY, moved.midY, accuracy: 24, "the upright move was lost: \(kept) vs \(moved)")
+        app.buttons["layoutEditorDoneButton"].tap()
+        XCTAssertTrue(app.buttons["controlFeelDoneButton"].waitForExistence(timeout: 5))
+        app.buttons["controlFeelDoneButton"].tap()
+
+        // In play: the moved FIRE upright, and the default one sideways,
+        // in one session.
+        app.terminate()
+        app = XCUIApplication()
+        app.provideFreedoom(keepingStore: true)
+        app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "12"
+        app.holdAutoquit()
+        app.launchEnvironment["WADDLE_FORCE_TOUCH_OVERLAY"] = "1"
+        app.launch()
+        let play = app.buttons["playFreedoom1"]
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        play.tap()
+        let fire = app.buttons["fireButton"]
+        XCTAssertTrue(fire.waitForExistence(timeout: 20), "overlay never installed")
+        let inGame = fire.frame
+        XCTAssertEqual(inGame.midX, kept.midX, accuracy: 24,
+                       "in-game FIRE upright is not where the editor left it: \(inGame) vs \(kept)")
+        XCTAssertEqual(inGame.midY, kept.midY, accuracy: 24,
+                       "in-game FIRE upright is not where the editor left it: \(inGame) vs \(kept)")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try requireTurn(toLandscape: true, in: app)
+        attachScreenshot(named: "session-turned-sideways")
+        let turned = fire.frame
+        XCTAssertEqual(turned.midX, sidewaysDefault.midX, accuracy: 24,
+                       "in-game FIRE sideways is not at its default: \(turned) vs \(sidewaysDefault)")
+        XCTAssertEqual(turned.midY, sidewaysDefault.midY, accuracy: 24,
+                       "in-game FIRE sideways is not at its default: \(turned) vs \(sidewaysDefault)")
+        XCUIDevice.shared.orientation = .portrait
+        try requireTurn(toLandscape: false, in: app)
+        let turnedBack = fire.frame
+        XCTAssertEqual(turnedBack.midX, inGame.midX, accuracy: 4, "the session lost the upright layout on a turn")
+        XCTAssertEqual(turnedBack.midY, inGame.midY, accuracy: 4, "the session lost the upright layout on a turn")
+        releaseAutoquit()
+        XCTAssertTrue(app.staticTexts["engineExitLabel"].waitForExistence(timeout: 90), "session did not end")
+    }
+
     /// Issue #649: turning the device with the editor open keeps what has
     /// been changed and not yet saved, a place and a size. It used to put
     /// every button back as the saved layout has it, without a word, and
@@ -713,8 +848,26 @@ final class TouchLayoutEditorTests: XCTestCase {
         let before = editorFire.frame
         let move = CGVector(dx: -1.5 * before.width, dy: -2.8 * before.width)
 
+        // Where the sideways layout has FIRE with nothing changed in it,
+        // which is where it must still be once the upright one is changed
+        // (issue #677): the two are different layouts.
+        let shape = app.buttons["layoutEditorShapeLabel"]
+        XCTAssertTrue(shape.waitForExistence(timeout: 5), "the editor does not say which layout it shows")
+        XCTAssertEqual(shape.label, "Upright layout")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try requireTurn(toLandscape: true, in: app)
+        XCTAssertTrue(editorFire.waitForExistence(timeout: 5), "the editor did not survive the turn to landscape")
+        XCTAssertEqual(shape.label, "Sideways layout")
+        let sidewaysDefault = editorFire.frame
+        XCUIDevice.shared.orientation = .portrait
+        try requireTurn(toLandscape: false, in: app)
+        XCTAssertTrue(editorFire.waitForExistence(timeout: 5), "the editor did not survive the turn back")
+        XCTAssertEqual(shape.label, "Upright layout")
+        XCTAssertEqual(editorFire.frame.midX, before.midX, accuracy: 4, "a turn there and back moved FIRE")
+        XCTAssertEqual(editorFire.frame.midY, before.midY, accuracy: 4, "a turn there and back moved FIRE")
+
         // Moved and resized, turned and turned back, then abandoned.
-        let abandoned = try changeFireAndTurnThereAndBack(by: move, in: app)
+        let abandoned = try changeFireAndTurnThereAndBack(by: move, sidewaysDefault: sidewaysDefault, in: app)
         app.buttons["layoutEditorCancelButton"].tap()
         XCTAssertTrue(app.buttons["editLayoutButton"].waitForExistence(timeout: 5))
         app.buttons["editLayoutButton"].tap()
@@ -726,7 +879,7 @@ final class TouchLayoutEditorTests: XCTestCase {
                        "an editor opened again still has the last one's button selected")
 
         // The same again, and saved.
-        let saved = try changeFireAndTurnThereAndBack(by: move, in: app)
+        let saved = try changeFireAndTurnThereAndBack(by: move, sidewaysDefault: sidewaysDefault, in: app)
         XCTAssertEqual(saved.midX, abandoned.midX, accuracy: 24)
         app.buttons["layoutEditorDoneButton"].tap()
         XCTAssertTrue(app.buttons["editLayoutButton"].waitForExistence(timeout: 5))
@@ -746,8 +899,14 @@ final class TouchLayoutEditorTests: XCTestCase {
     /// slider goes, turns the device to landscape and back to portrait, and
     /// checks FIRE is where and as big as that left it and not back as the
     /// saved layout has it. Returns FIRE's frame.
+    ///
+    /// While sideways the editor shows the sideways layout (issue #677),
+    /// which this changes nothing in: FIRE is at `sidewaysDefault`, where
+    /// it was before the upright one was touched, and is still the button
+    /// selected.
     @MainActor
-    private func changeFireAndTurnThereAndBack(by move: CGVector, in app: XCUIApplication) throws -> CGRect {
+    private func changeFireAndTurnThereAndBack(by move: CGVector, sidewaysDefault: CGRect,
+                                               in app: XCUIApplication) throws -> CGRect {
         let editorFire = app.buttons["layoutEditor.fireButton"]
         let before = editorFire.frame
         let from = app.coordinate(withNormalizedOffset: .zero)
@@ -768,8 +927,19 @@ final class TouchLayoutEditorTests: XCTestCase {
         try requireTurn(toLandscape: true, in: app)
         XCTAssertTrue(editorFire.exists, "the editor did not survive the turn to landscape")
         attachScreenshot(named: "editor-turned-to-landscape")
+        let shape = app.buttons["layoutEditorShapeLabel"]
+        XCTAssertEqual(shape.label, "Sideways layout")
+        let sideways = editorFire.frame
+        XCTAssertEqual(sideways.midX, sidewaysDefault.midX, accuracy: 2,
+                       "the upright change shows in the sideways layout: \(sideways) vs \(sidewaysDefault)")
+        XCTAssertEqual(sideways.midY, sidewaysDefault.midY, accuracy: 2,
+                       "the upright change shows in the sideways layout: \(sideways) vs \(sidewaysDefault)")
+        XCTAssertEqual(sideways.width, sidewaysDefault.width, accuracy: 0.5,
+                       "the upright size shows in the sideways layout: \(sideways) vs \(sidewaysDefault)")
+        XCTAssertTrue(slider.waitForExistence(timeout: 5), "FIRE is no longer the button selected after the turn")
         XCUIDevice.shared.orientation = .portrait
         try requireTurn(toLandscape: false, in: app)
+        XCTAssertEqual(shape.label, "Upright layout")
 
         XCTAssertTrue(editorFire.waitForExistence(timeout: 5), "the editor did not survive the turn back")
         let back = editorFire.frame

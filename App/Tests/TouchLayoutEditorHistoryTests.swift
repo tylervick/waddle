@@ -34,14 +34,14 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
         var overrides = TouchOverlayLayoutOverrides.none
         overrides[.fire] = CGPoint(x: -220, y: 0)
         overrides.setDiameter(100, for: .use)
-        overrides.save(to: defaults)
+        TouchOverlayLayoutSet(all: overrides).save(to: defaults)
         let draft = TouchLayoutEditorDraft()
         draft.begin(defaults: defaults)
         return draft
     }
 
     private func canvas(for draft: TouchLayoutEditorDraft) -> TouchLayoutEditorCanvas {
-        let view = TouchLayoutEditorCanvas(overrides: draft.overrides)
+        let view = TouchLayoutEditorCanvas(layouts: draft.layouts)
         view.frame = Self.phoneLandscape
         view.layoutIfNeeded()
         TouchLayoutEditorCanvasRepresentable.connect(view, to: draft)
@@ -424,24 +424,25 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
     func testDoneAfterAnUndoSavesWhatIsOnScreenAndCancelSavesNothing() {
         let presentation = SettingsPresentation()
         _ = openedDraft()
-        let onDisk = TouchOverlayLayoutOverrides.current(defaults: defaults)
+        let onDisk = TouchOverlayLayoutSet.current(defaults: defaults)
         presentation.openLayoutEditor(defaults: defaults)
         let draft = presentation.layoutEditorDraft
         let view = canvas(for: draft)
         drag(.fire, by: CGVector(dx: -120, dy: -80), on: view, draft: draft)
-        let afterFire = draft.overrides
+        let afterFire = draft.layouts
         drag(.use, by: CGVector(dx: -60, dy: -90), on: view, draft: draft)
         draft.undo()
-        XCTAssertEqual(TouchOverlayLayoutOverrides.current(defaults: defaults), onDisk,
+        XCTAssertEqual(TouchOverlayLayoutSet.current(defaults: defaults), onDisk,
                        "a step or an Undo reached the saved layout")
 
         // Cancel: the editor closes and nothing is written.
         presentation.closeLayoutEditor()
-        XCTAssertEqual(TouchOverlayLayoutOverrides.current(defaults: defaults), onDisk)
+        XCTAssertEqual(TouchOverlayLayoutSet.current(defaults: defaults), onDisk)
 
-        // Done: the table on screen, which is the one Undo went back to.
+        // Done: the table on screen, which is the one Undo went back to,
+        // and the layouts that are not on screen as they were.
         draft.save(to: defaults)
-        XCTAssertEqual(TouchOverlayLayoutOverrides.current(defaults: defaults), afterFire)
+        XCTAssertEqual(TouchOverlayLayoutSet.current(defaults: defaults), afterFire)
         XCTAssertNotEqual(afterFire, onDisk)
     }
 

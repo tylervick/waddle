@@ -1108,7 +1108,7 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
     /// A draft opened on FIRE out in the open, and a canvas wired to it as
     /// the editor wires its own.
     private func wired() -> (TouchLayoutEditorDraft, TouchLayoutEditorCanvas) {
-        Self.fireInTheOpen.save(to: defaults)
+        TouchOverlayLayoutSet(all: Self.fireInTheOpen).save(to: defaults)
         let draft = TouchLayoutEditorDraft()
         draft.begin(defaults: defaults)
         let view = canvas(overrides: draft.overrides)
@@ -1234,6 +1234,61 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         view.endDrag()
         pinch(on: view, from: 100, to: [130, 100])
         XCTAssertFalse(draft.canUndo)
+    }
+
+    // MARK: A change of the window's shape with a gesture under way (#677 with #678)
+
+    /// A handle drag and a pinch each belong to the layout they began in.
+    /// When the window changes shape under them they end there, as one
+    /// step, and the fingers still down change nothing in the other
+    /// shape's layout.
+    func testAHandleDragOrAPinchUnderWayEndsInItsOwnLayoutWhenTheShapeChanges() throws {
+        let upright = CGRect(x: 0, y: 0, width: 402, height: 874)
+        for pinching in [false, true] {
+            let (draft, view) = wired()
+            XCTAssertEqual(draft.shape, .sideways)
+            var ended = 0
+            let end = view.onEnd
+            view.onEnd = { ended += 1; end?() }
+            view.selection = .fire
+            view.layoutIfNeeded()
+            let opened = draft.layouts
+            let fire = view.frame(for: .fire)
+
+            if pinching {
+                XCTAssertTrue(view.beginPinch(CGPoint(x: 300, y: 100), CGPoint(x: 400, y: 100)))
+                view.continuePinch(CGPoint(x: 300, y: 100), CGPoint(x: 450, y: 100))
+            } else {
+                let handle = try XCTUnwrap(view.handleCenter)
+                XCTAssertTrue(view.beginDrag(at: handle))
+                view.continueDrag(to: CGPoint(x: fire.midX - 67, y: fire.midY))
+            }
+            XCTAssertEqual(draft.layouts[.sideways].diameter(for: .fire), 126)
+            let resized = draft.layouts
+            XCTAssertEqual(ended, 0)
+
+            // The window turns with the fingers still down.
+            view.frame = upright
+            view.layoutIfNeeded()
+            XCTAssertEqual(draft.shape, .upright)
+            XCTAssertEqual(ended, 1, "the gesture did not end when the shape changed")
+            XCTAssertEqual(draft.layouts, resized, "the turn itself changed a layout")
+            XCTAssertEqual(draft.layouts[.upright], opened[.upright])
+
+            // The fingers go on moving, and lift: nothing more happens.
+            view.continuePinch(CGPoint(x: 100, y: 300), CGPoint(x: 350, y: 700))
+            view.continueDrag(to: CGPoint(x: 50, y: 50))
+            view.endPinch()
+            view.endDrag()
+            XCTAssertEqual(draft.layouts, resized, "a gesture begun sideways wrote to the upright layout")
+            XCTAssertEqual(ended, 1)
+            XCTAssertEqual(view.selection, .fire, "the turn dropped the selection")
+
+            // One step, in the layout it was made in.
+            draft.undo()
+            XCTAssertEqual(draft.layouts, opened)
+            XCTAssertFalse(draft.canUndo)
+        }
     }
 
     // MARK: Rule 10: the handle is not an accessibility element

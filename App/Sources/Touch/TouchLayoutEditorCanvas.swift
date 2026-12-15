@@ -47,15 +47,37 @@ final class TouchLayoutEditorCanvas: UIView {
         .fire: "FIRE", .use: "USE", .weaponPrev: "◀", .weaponNext: "▶", .automap: "MAP", .menu: "≡",
     ]
 
-    /// The working copy. Setting it (Reset, or the host restoring a saved
-    /// table) relays out immediately.
+    /// The working copy: the player's three layouts (issue #677), of which
+    /// the canvas draws and edits the one for the shape of its own bounds
+    /// (`shape`). Setting it (Undo, Reset, a copy from another layout)
+    /// relays out immediately.
+    var layouts: TouchOverlayLayoutSet {
+        didSet { if layouts != oldValue { setNeedsLayout() } }
+    }
+
+    /// Which of the three is on screen. Never Tabletop: the editor has no
+    /// half-open pose of its own, and editing that layout is issue #681.
+    /// From the bounds alone, as the session takes it: the canvas fills
+    /// the window as the overlay does, and the two have different safe areas.
+    var shape: TouchLayoutShape {
+        TouchLayoutShape(bounds: bounds)
+    }
+
+    /// Called when a layout pass finds the canvas in another shape than
+    /// the last one did, which is a turn, and once for the first.
+    var onShape: ((TouchLayoutShape) -> Void)?
+    private var reportedShape: TouchLayoutShape?
+
+    /// The layout on screen. A write goes to that one of the three and to
+    /// no other.
     var overrides: TouchOverlayLayoutOverrides {
-        didSet { if overrides != oldValue { setNeedsLayout() } }
+        get { layouts[shape] }
+        set { layouts[shape] = newValue }
     }
 
     /// Called once per movement of a drag, a handle drag or a pinch with the
-    /// updated table, so the host can keep its own copy current (and save
-    /// it on Done).
+    /// updated table of the layout on screen, so the host can keep its own
+    /// copy current (and save it on Done).
     var onChange: ((TouchOverlayLayoutOverrides) -> Void)?
 
     /// Called when a gesture that took hold of a button ends, so the host
@@ -130,8 +152,14 @@ final class TouchLayoutEditorCanvas: UIView {
     /// The fingers on the canvas in the order they landed, two at most.
     private var fingers: [UITouch] = []
 
-    init(overrides: TouchOverlayLayoutOverrides) {
-        self.overrides = overrides
+    /// A canvas whose three layouts are all `overrides`, so that it shows
+    /// that one whatever shape it is given.
+    convenience init(overrides: TouchOverlayLayoutOverrides) {
+        self.init(layouts: TouchOverlayLayoutSet(all: overrides))
+    }
+
+    init(layouts: TouchOverlayLayoutSet) {
+        self.layouts = layouts
         super.init(frame: .zero)
         backgroundColor = .black
         isMultipleTouchEnabled = true
@@ -187,6 +215,19 @@ final class TouchLayoutEditorCanvas: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Not before there are bounds: an editor put up again after a turn
+        // is first laid out with no size, which reads as upright.
+        let shape = self.shape
+        if !bounds.isEmpty, shape != reportedShape {
+            // A gesture under way belongs to the layout it began in: it
+            // ends there, as its own step, before the host hears of the
+            // new shape. Its centre, grab point and starting size are the
+            // old shape's, and would be written into the new one's table.
+            // The fingers still down hold nothing, as after a pinch.
+            if reportedShape != nil { endGesture() }
+            reportedShape = shape
+            onShape?(shape)
+        }
         let layout = self.layout
         // Where the bar will be drawn, not the window's bottom edge: in a
         // letterboxed window those are different places (issue #351).
@@ -384,6 +425,14 @@ final class TouchLayoutEditorCanvas: UIView {
         guard drag != nil else { return }
         drag = nil
         onEnd?()
+    }
+
+    /// Ends whatever the fingers are doing, where it is, without the
+    /// selection changing: a finger on empty space is forgotten too.
+    private func endGesture() {
+        touchedEmptySpace = false
+        endPinch()
+        endDrag()
     }
 
     /// Gives `control` the nearest size to `diameter` (reference points)
