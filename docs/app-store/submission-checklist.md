@@ -344,6 +344,10 @@ existing version. The dry run only says what it would create; with
       The on-device diagnostics export does not change this. Nothing is
       transmitted, and `AboutView` discloses the behaviour in-app.
 
+      Nor does the feedback capture, which is Debug-only:
+      `Scripts/check-feedback-capture-debug-only.sh` refuses an archive that
+      contains any of it (#689).
+
       Downloading from a link (#500, shipping in 1.6) does not change it
       either. The app connects only when the player asks: to the link the
       player gave it (pasted under Add › From a Link…, or dropped on the

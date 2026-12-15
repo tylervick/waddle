@@ -89,7 +89,8 @@ pass "EXPORT_OPTIONS_PLIST override honoured"
 # stubs that log their arguments, xcodegen is a stub that logs and succeeds
 # (or fails, for 7e, while $TMP/xcodegen.fail exists), and xcodebuild is a
 # stub that logs, records where it was run from, and fails, which ends the
-# run where the real work would begin.
+# run where the real work would begin (or succeeds, for 7f, while
+# $TMP/xcodebuild.ok exists).
 FAKE="$TMP/tree"
 mkdir -p "$FAKE/Scripts" "$FAKE/App" "$TMP/guardbin"
 cp "$ROOT/Scripts/archive.sh" "$FAKE/Scripts/archive.sh"
@@ -114,7 +115,17 @@ cat > "$TMP/guardbin/xcodebuild" <<STUB
 #!/bin/sh
 echo "xcodebuild \$*" >> "$TMP/guard.log"
 pwd -P > "$TMP/xcodebuild.cwd"
+if [ -f "$TMP/xcodebuild.ok" ]; then exit 0; fi
 exit 64
+STUB
+cat > "$FAKE/Scripts/check-required-reason-apis.sh" <<STUB
+#!/bin/sh
+echo "apis \$*" >> "$TMP/guard.log"
+STUB
+cat > "$FAKE/Scripts/check-feedback-capture-debug-only.sh" <<STUB
+#!/bin/sh
+echo "feedback \$*" >> "$TMP/guard.log"
+exit 1
 STUB
 chmod +x "$FAKE/Scripts/"*.sh "$TMP/guardbin/"*
 run_fake_archive() { env -u ASC_KEY_PATH -u ASC_KEY_ID -u ASC_ISSUER_ID \
@@ -199,6 +210,21 @@ fi
 [ "$(tail -n 1 "$TMP/g7e")" = "stub xcodegen: the spec is broken" ] \
   || fail "xcodegen's error should be the last thing printed; output: $(cat "$TMP/g7e")"
 pass "a failing xcodegen stops archive.sh with its own error, before xcodebuild"
+
+# 7f. THE ISSUE #689 GUARD. No CI job builds Release, so the archive is the
+#     only Release binary anything looks at: the feedback capture check must
+#     be given that bundle, and its failure must stop the run before the
+#     export that makes an uploadable .ipa.
+: > "$TMP/guard.log"; echo 0 > "$TMP/notices.status"; : > "$TMP/xcodebuild.ok"
+if run_fake_archive > "$TMP/g7f" 2>&1; then
+  fail "archive.sh carried on past a failing feedback capture check"
+fi
+rm -f "$TMP/xcodebuild.ok"
+APP7F="$(cd "$FAKE" && pwd)/Vendor/archive/Waddle.xcarchive/Products/Applications/Waddle.app"
+[ "$(tail -n 2 "$TMP/guard.log")" = "apis $APP7F
+feedback $APP7F" ] \
+  || fail "the feedback capture check should read the archived app and end the run; ran: $(cat "$TMP/guard.log")"
+pass "a failing feedback capture check stops archive.sh before the export"
 
 # --- upload.sh ---------------------------------------------------------
 # Stub xcrun so nothing is uploaded. upload.sh does NOT reset PATH, so a
