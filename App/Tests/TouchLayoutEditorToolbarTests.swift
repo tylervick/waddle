@@ -57,4 +57,34 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
             XCTAssertNotNil(UIImage(systemName: symbol), symbol)
         }
     }
+
+    /// The pill and the hint under it never cover a control at its default
+    /// place: in every window and at every text size. This is
+    /// what `testTheChromeNeverCoversAButtonAtItsDefaultPlace` held for the
+    /// toolbar and column the pill replaced (review of pull request 703).
+    func testThePillAndHintNeverCoverAControlAtItsDefaultPlace() {
+        for window in TouchLayoutEditorWindows.all {
+            let space = window.space
+            let layout = space.layout()
+            for size in DynamicTypeSize.allCases {
+                let pill = fitted(size, offered: space.size.width)
+                let pillRect = CGRect(x: (space.size.width - pill.width) / 2, y: TouchLayoutEditorToolbar.topPadding,
+                                      width: pill.width, height: pill.height)
+                let hint = TouchLayoutEditorWindows.fitted(TouchLayoutEditorView.hintView, size,
+                                                           offered: CGSize(width: space.size.width, height: 2000))
+                let hintRect = CGRect(x: (space.size.width - hint.width) / 2,
+                                      y: pillRect.maxY + TouchLayoutEditorView.hintSpacing,
+                                      width: hint.width, height: hint.height)
+                // With a control selected the hint is not there, and the
+                // pill is where it was: checking both covers both.
+                for control in TouchOverlayControl.allCases {
+                    let frame = space.frame(for: control, in: layout)
+                    for (name, part) in [("pill", pillRect), ("hint", hintRect)] {
+                        XCTAssertFalse(part.intersects(frame), "\(window.name), \(size): the \(name) at \(part) "
+                                       + "covers \(control.rawValue) at \(frame)")
+                    }
+                }
+            }
+        }
+    }
 }

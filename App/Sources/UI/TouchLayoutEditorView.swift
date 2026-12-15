@@ -89,7 +89,7 @@ struct TouchLayoutEditorView: View {
                     .padding(.top, top)
             }
 
-            VStack(spacing: 10) {
+            VStack(spacing: Self.hintSpacing) {
                 TouchLayoutEditorToolbar(
                     canUndo: draft.canUndo, canRedo: draft.canRedo,
                     layoutsSymbol: Self.symbol(for: space.window, hasHinge: draft.hasHinge),
@@ -103,13 +103,7 @@ struct TouchLayoutEditorView: View {
                     })
                     .onGeometryChange(for: CGSize.self, of: { $0.size }, action: { pill = $0 })
                 if draft.selection == nil, !isShowingLayouts {
-                    Text(Self.hint)
-                        .font(.footnote)
-                        .foregroundStyle(TouchLayoutEditorStyle.secondaryText)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 330)
-                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                        .allowsHitTesting(false)
+                    Self.hintView
                 }
             }
             .padding(.top, TouchLayoutEditorToolbar.topPadding)
@@ -117,6 +111,22 @@ struct TouchLayoutEditorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.easeOut(duration: 0.15), value: isCardAway)
     }
+
+    /// The hint under the pill while nothing is selected. Its own view, so
+    /// that the test that it covers no control at its default place
+    /// measures the one drawn.
+    static var hintView: some View {
+        Text(hint)
+            .font(.footnote)
+            .foregroundStyle(TouchLayoutEditorStyle.secondaryText)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 330)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .allowsHitTesting(false)
+    }
+
+    /// Between the pill and the hint.
+    static let hintSpacing: CGFloat = 10
 
     /// The card is out of the way while a button is dragged and while the
     /// layouts menu is open.
