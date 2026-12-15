@@ -29,7 +29,7 @@ final class FeedbackCaptureSessionTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(feedbackCapture: Bool = true, halfOpen: Bool = false) -> XCUIApplication {
+    private func launch(feedbackCapture: Bool? = true, halfOpen: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
@@ -41,7 +41,12 @@ final class FeedbackCaptureSessionTests: XCTestCase {
         app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "5"
         app.holdAutoquit()
         if halfOpen { app.launchEnvironment["WADDLE_TEST_HALF_OPEN"] = "1" }
-        app.launchArguments += ["-feedbackCapture", feedbackCapture ? "YES" : "NO", "-debugHUD", "YES"]
+        app.launchArguments += ["-debugHUD", "YES"]
+        // A launch argument hides what the switch writes, so nil leaves the
+        // setting to the switch.
+        if let feedbackCapture {
+            app.launchArguments += ["-feedbackCapture", feedbackCapture ? "YES" : "NO"]
+        }
         app.launch()
         XCTAssertTrue(app.navigationBars["Waddle"].waitForExistence(timeout: 90),
                       "launcher UI never appeared")
@@ -197,6 +202,30 @@ final class FeedbackCaptureSessionTests: XCTestCase {
         takeScreenshot()
         XCTAssertFalse(app.staticTexts["feedbackBannerText"].waitForExistence(timeout: 3))
         XCTAssertEqual(reports, [])
+    }
+
+    /// The switch itself: it acts at once, without a relaunch.
+    @MainActor
+    func testTheSettingsSwitchTurnsItOnAndOff() throws {
+        let app = launch(feedbackCapture: nil)
+        app.buttons["touchSchemeMenu"].tap()
+        let row = app.switches["feedbackCaptureToggle"]
+        scrollTo(row, in: app, swiping: app.collectionViews["settingsList"])
+        attach("feedback-capture-switch")
+        func set(_ value: String) {
+            if row.value as? String != value {
+                row.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            }
+            XCTAssertTrue(waitUntil(timeout: 5) { row.value as? String == value }, "the switch did not turn")
+        }
+        let banner = app.staticTexts["feedbackBannerText"]
+        set("1")
+        takeScreenshot()
+        XCTAssertTrue(banner.waitForExistence(timeout: 5), "switched on, a screenshot showed no banner")
+        set("0")
+        XCTAssertTrue(waitUntil(timeout: 5) { !banner.exists }, "switching off left the banner up")
+        takeScreenshot()
+        XCTAssertFalse(banner.waitForExistence(timeout: 3), "switched off, a screenshot showed the banner")
     }
 
     /// The share of pixels that are not black in the middle half of the

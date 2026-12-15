@@ -8,7 +8,7 @@ struct FeedbackCaptureToggle: View {
     var body: some View {
         Toggle(isOn: $isOn) {
             Text("Feedback Capture")
-            Text("Taking a screenshot offers to save a report.")
+            Text("Screenshots offer to save a report.")
         }
         .accessibilityIdentifier("feedbackCaptureToggle")
         .onChange(of: isOn) { FeedbackCapture.shared.settingDidChange() }
