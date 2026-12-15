@@ -10,54 +10,84 @@ search-results image.
     Scripts/build-creative-assets.py --out-dir DIR    both, somewhere else
     Scripts/build-creative-assets.py --universal      also the 16:9 universal variant of the header
 
-Offline: it reads Design/waddle-wordmark.png and the captured frame that
-Scripts/capture-creative-frame.sh wrote, and nothing else. The dependencies
-are locked in Scripts/build-creative-assets.py.lock; after changing a pin, run
+Offline: it reads Design/waddle-wordmark.png and nothing else; the automap's
+lines are in this file. The dependencies are locked in Scripts/build-creative-assets.py.lock; after changing a pin, run
 `uv lock --script Scripts/build-creative-assets.py`.
 
 Three rules this file exists to hold (sources, sizes and open questions are in
 docs/learnings/app-store-creative-assets-are-held-to-4-plus.md):
 
-  1. The wordmark, the lettering and the phone stay inside Apple's art safe
-     area. `keep` fails the build when one does not.
-  2. The frame in the phone is the capture, scaled and placed and nothing
-     more. The blurred backdrop behind it is a decoration made from it.
+  1. The wordmark and the lettering stay inside Apple's art safe area. `keep`
+     fails the build when one does not. The map around the words may be
+     cropped.
+  2. The map is Freedoom's, as the app draws it: no commercial game's map.
   3. No alpha channel, and exact sizes: App Store Connect refuses the rest.
 """
 import argparse
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs/app-store/creative-assets"
 WORDMARK = ROOT / "Design/waddle-wordmark.png"  # 89x15, one source pixel per cell
-FRAME = OUT / "source/ingame-frame.png"
-FRAME_SIZE = (2868, 1320)
+GREEN = (119, 255, 111)  # the mark's tint
 
 # Canvas, and Apple's art safe area as (x, y, width, height).
 HEADER = ((3840, 1646), (1097, 493, 1646, 661))
 SEARCH = ((3840, 2560), (836, 765, 2168, 1030))
 UNIVERSAL = ((5244, 2950), (1921, 660, 1402, 962))
 
-# The pool and the wall, darkest to lightest; the last is the mark's own tint.
+# The pool and the wall, darkest to lightest.
 GREENS = np.array([(7, 9, 9), (10, 16, 12), (13, 27, 16), (18, 42, 20), (24, 62, 27),
-                   (33, 88, 36), (46, 120, 48), (66, 158, 64), (90, 202, 86), (119, 255, 111)])
+                   (33, 88, 36), (46, 120, 48), (66, 158, 64), (90, 202, 86), GREEN])
+
+# The automap of Freedoom's E1M1 where a new game starts, traced by hand from
+# docs/app-store/screenshots/ipad-13/06-automap.png: pixels of that capture,
+# measured from (1330, 650), in its own three line colours. The walkway's
+# double lines are drawn as one.
+ORANGE, PEACH, ROSE = (255, 128, 28), (255, 187, 147), (211, 116, 116)
+AUTOMAP = [
+    (ORANGE, [(297, 105), (220, 105), (220, 297), (257, 297), (257, 335), (797, 335), (910, 221), (910, 104),
+              (834, 104)]),
+    (ORANGE, [(297, 105), (297, 260), (411, 260)]),
+    (ORANGE, [(750, 85), (834, 85)]),
+    (ORANGE, [(182, 180), (182, 262)]),
+    (PEACH, [(334, 260), (334, 181), (411, 181)]),
+    (PEACH, [(728, 66), (752, 90), (752, 104), (680, 177), (416, 177), (416, 264), (719, 264), (838, 143),
+             (838, 86), (861, 66)]),
+    (PEACH, [(105, 125), (105, 163), (134, 163), (134, 104)]),
+    (PEACH, [(105, 277), (134, 277), (134, 335)]),
+    (ROSE, [(142, 104), (142, 143), (180, 143)]),
+    (ROSE, [(142, 335), (142, 297), (180, 297)]),
+    (ROSE, [(305, 67), (334, 67), (334, 105), (641, 105)]),
+    (ROSE, [(220, 374), (411, 374)]),
+    (ROSE, [(449, 411), (711, 411), (746, 374), (833, 374)]),
+    (ROSE, [(939, 67), (939, 181), (977, 181)]),
+    (ROSE, [(977, 335), (939, 335), (939, 374), (910, 374), (910, 460)]),
+    (ROSE, [(1091, 163), (1091, 364)]),
+    (PEACH, [(1034, 163), (1034, 192)]),
+    (PEACH, [(1034, 221), (1034, 250)]),
+    (PEACH, [(1091, 277), (1034, 277), (1034, 308)]),
+    (PEACH, [(1091, 335), (1034, 335), (1034, 364)]),
+]
 
 # 5x7 letters drawn for this file, so no font licence is involved. Only the
 # ones the caption uses.
 LETTERS = {
     "A": "01110 10001 10001 11111 10001 10001 10001",
-    "C": "01111 10000 10000 10000 10000 10000 01111",
-    "E": "11111 10000 10000 11110 10000 10000 11111",
-    "H": "10001 10001 10001 11111 10001 10001 10001",
+    "B": "11110 10001 10001 11110 10001 10001 11110",
+    "D": "11110 10001 10001 10001 10001 10001 11110",
+    "G": "01111 10000 10000 10011 10001 10001 01111",
     "I": "111 010 010 010 010 010 111",
-    "L": "10000 10000 10000 10000 10000 10000 11111",
+    "N": "10001 11001 11001 10101 10011 10011 10001",
     "O": "01110 10001 10001 10001 10001 10001 01110",
     "R": "11110 10001 10001 11110 10100 10010 10001",
     "S": "01111 10000 10000 01110 00001 00001 11110",
-    "T": "11111 00100 00100 00100 00100 00100 00100",
+    "U": "10001 10001 10001 10001 10001 10001 01110",
+    "W": "10001 10001 10001 10101 10101 11011 10001",
+    "Y": "10001 10001 01010 00100 00100 00100 00100",
     " ": "000 000 000 000 000 000 000",
 }
 
@@ -148,54 +178,48 @@ def caption(image, words, cell, y, safe):
 
     edge = Image.new("L", image.size)
     edge.paste(ink, (x, y))
-    image.paste((0, 0, 0), (0, 0), edge.filter(ImageFilter.MaxFilter(29)))
-    face = Image.new("RGB", ink.size, (240, 246, 238))
-    face.paste((201, 206, 199), (0, int(ink.height * .57), ink.width, ink.height))
+    image.paste((0, 0, 0), (0, 0), edge.filter(ImageFilter.MaxFilter(45)))
+    face = Image.new("RGB", ink.size, GREEN)
+    face.paste(tuple(int(c * .84) for c in GREEN), (0, int(ink.height * .57), ink.width, ink.height))
     image.paste(face, (x, y), ink)
 
 
-def phone(frame, width):
-    """The frame, scaled, in a plain phone outline."""
-    height, rim, radius = round(width * frame.height / frame.width), round(width * .014), round(width * .062)
-    body = Image.new("RGBA", ((width + 4 * rim) * 2, (height + 4 * rim) * 2))
-    draw = ImageDraw.Draw(body)
-    draw.rounded_rectangle((0, 0, body.width - 1, body.height - 1), (radius + 2 * rim) * 2, fill=(92, 96, 100, 255))
-    draw.rounded_rectangle((rim, rim, body.width - rim, body.height - rim), (radius + rim) * 2, fill=(6, 6, 8, 255))
-    body = body.resize((width + 4 * rim, height + 4 * rim), Image.LANCZOS)
-    corners = Image.new("L", (width * 2, height * 2))
-    ImageDraw.Draw(corners).rounded_rectangle((0, 0, width * 2 - 1, height * 2 - 1), radius * 2, fill=255)
-    body.paste(frame.resize((width, height), Image.LANCZOS), (2 * rim, 2 * rim),
-               corners.resize((width, height), Image.LANCZOS))
-    return body
-
-
-def search_scene(canvas, safe):
+def automap_scene(canvas, safe):
+    """The traced automap on a faint grid, with the caption over its courtyard."""
     width, height = canvas
-    frame = Image.open(FRAME).convert("RGB")
-    if frame.size != FRAME_SIZE:
-        raise SystemExit(f"error: {FRAME.name} is {frame.size}, expected {FRAME_SIZE}")
+    cell = 8
+    w, h = width // cell, height // cell + 1
+    scale = 3.35 / cell
+    mid_y = height / cell / 2
 
-    # Backdrop: the part of the frame above the weapon and between the
-    # buttons, enlarged, blurred and darkened towards the middle. It starts
-    # below the capture's black edge rows, which enlarge into a visible line.
-    crop_y, crop_h = 8, 727
-    crop_w = round(crop_h * width / height)
-    x = FRAME_SIZE[0] // 2 - crop_w // 2
-    scene = frame.crop((x, crop_y, x + crop_w, crop_y + crop_h)).resize(canvas, Image.NEAREST)
-    scene = ImageEnhance.Brightness(scene.filter(ImageFilter.GaussianBlur(7))).enhance(.62)
-    shade = Image.new("L", canvas)
-    ImageDraw.Draw(shade).ellipse((width * .16, height * .02, width * .84, height * .98), fill=150)
-    scene.paste((4, 10, 6), (0, 0), shade.filter(ImageFilter.GaussianBlur(300)))
+    def place(point):  # (565, 232) is the middle of the traced map
+        return (point[0] - 565) * scale + w / 2, (point[1] - 232) * scale + mid_y
 
-    device = phone(frame, 1620)
-    px, py = (width - device.width) // 2, 955
-    keep("the phone", (px, py, px + device.width, py + device.height), safe)
-    halo = Image.new("L", canvas)
-    ImageDraw.Draw(halo).rounded_rectangle((px - 20, py - 20, px + device.width + 20, py + device.height + 20),
-                                           140, fill=170)
-    scene.paste((70, 190, 66), (0, 0), halo.filter(ImageFilter.GaussianBlur(110)))
-    scene.paste(device, (px, py), device)
-    caption(scene, "CLASSIC SHOOTERS", 22, 770, safe)
+    scene = Image.new("RGB", (w, h))
+    draw = ImageDraw.Draw(scene)
+    step = 76 * scale
+    for k in range(-40, 40):
+        draw.line((w / 2 + k * step, 0, w / 2 + k * step, h), fill=(20, 25, 22))
+        draw.line((0, mid_y + k * step, w, mid_y + k * step), fill=(20, 25, 22))
+    for colour, points in AUTOMAP:
+        draw.line([place(p) for p in points], fill=colour, width=3, joint="curve")
+    x, y = place((45, 221))  # the player, where the capture has them, drawn larger
+    draw.polygon([(x - 13, y - 13 * .62), (x + 13, y), (x - 13, y + 13 * .62), (x - 13 * .55, y)], fill=GREEN)
+
+    scene = scene.resize((w * cell, h * cell), Image.NEAREST).crop((0, 0, width, height))
+    glow = np.array(scene.filter(ImageFilter.GaussianBlur(34))) * .9
+    scene = Image.fromarray(np.clip(np.array(scene).astype(int) + glow, 0, 255).astype("uint8"))
+
+    # Clear the walkway behind the words; a line left between two of them
+    # reads as a hyphen.
+    size, gap = 30, 90
+    y = safe[1] + (safe[3] - 14 * size - gap) // 2
+    clear = Image.new("L", canvas)
+    ImageDraw.Draw(clear).rectangle((width / 2 - 30 * size, y - 30, width / 2 + 30 * size, y + 14 * size + gap + 30),
+                                    fill=255)
+    scene.paste((0, 0, 0), (0, 0), clear.filter(ImageFilter.GaussianBlur(24)))
+    caption(scene, "BRING YOUR", size, y, safe)
+    caption(scene, "OWN WADS", size, y + 7 * size + gap, safe)
     return scene
 
 
@@ -207,7 +231,7 @@ def main():
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     images = {"product-page-header": (wordmark_scene(*HEADER, cell=18), HEADER),
-              "search-results": (search_scene(*SEARCH), SEARCH)}
+              "search-results": (automap_scene(*SEARCH), SEARCH)}
     if args.universal:
         images["universal"] = (wordmark_scene(*UNIVERSAL, cell=15), UNIVERSAL)
     for name, (image, (canvas, _)) in images.items():

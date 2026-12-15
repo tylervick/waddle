@@ -1,8 +1,8 @@
 #!/bin/bash
 # Tests for Scripts/build-creative-assets.py, and for the two images it drew.
 #
-# Runs the real generator into a temp dir against the committed wordmark and
-# game frame. The committed PNGs must be what it draws, at the sizes App Store
+# Runs the real generator into a temp dir against the committed wordmark.
+# The committed PNGs must be what it draws, at the sizes App Store
 # Connect takes, with no alpha channel; and it must refuse artwork that leaves
 # the safe area, because the store crops there without saying so.
 set -euo pipefail
@@ -53,16 +53,15 @@ for name, size in sizes.items():
 PY
 pass "the committed images are what it draws, at the store's sizes, with no alpha"
 
-# The safe-area refusal, on a copy with the phone moved down.
-mkdir -p "$TMP/copy/Scripts" "$TMP/copy/Design" "$TMP/copy/docs/app-store/creative-assets/source"
+# The safe-area refusal, on a copy with the caption set too large to fit.
+mkdir -p "$TMP/copy/Scripts" "$TMP/copy/Design"
 cp Design/waddle-wordmark.png "$TMP/copy/Design/"
-cp docs/app-store/creative-assets/source/ingame-frame.png "$TMP/copy/docs/app-store/creative-assets/source/"
-sed 's|// 2, 955$|// 2, 1400|' "$LOCKED_SCRIPT" > "$TMP/copy/$LOCKED_SCRIPT"
-cmp -s "$LOCKED_SCRIPT" "$TMP/copy/$LOCKED_SCRIPT" && fail "the test could not move the phone; update its sed"
-if "$PY_LOCKED" "$TMP/copy/$LOCKED_SCRIPT" --out-dir "$TMP/moved" > /dev/null 2> "$TMP/moved.err"; then
-    fail "a phone outside the safe area was accepted"
+sed 's|size, gap = 30, 90|size, gap = 40, 90|' "$LOCKED_SCRIPT" > "$TMP/copy/$LOCKED_SCRIPT"
+cmp -s "$LOCKED_SCRIPT" "$TMP/copy/$LOCKED_SCRIPT" && fail "the test could not enlarge the caption; update its sed"
+if "$PY_LOCKED" "$TMP/copy/$LOCKED_SCRIPT" --out-dir "$TMP/large" > /dev/null 2> "$TMP/large.err"; then
+    fail "a caption outside the safe area was accepted"
 fi
-grep -q "the phone .* leaves the safe area" "$TMP/moved.err" || fail "refused for another reason: $(cat "$TMP/moved.err")"
+grep -q "the caption .* leaves the safe area" "$TMP/large.err" || fail "refused for another reason: $(cat "$TMP/large.err")"
 pass "artwork outside the safe area is refused"
 
 echo "all build-creative-assets tests passed"

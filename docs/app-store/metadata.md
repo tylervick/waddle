@@ -664,9 +664,10 @@ is not evidence the image is the right way up.
 later) are separate from the screenshots and live in
 `docs/app-store/creative-assets/`: `product-page-header.png` (3840×1646) and
 `search-results.png` (3840×2560), drawn by `Scripts/build-creative-assets.py`
-from the wordmark and `source/ingame-frame.png`, which
-`Scripts/capture-creative-frame.sh` takes. Not uploaded as of 2026-12-14. The
-rules they are held to, and what is still unchecked, are in
+from the wordmark and from the automap in `screenshots/ipad-13/06-automap.png`,
+traced into the script. Re-capturing that screenshot does not change them. Not
+uploaded as of 2026-12-14. The rules they are held to, and what is still
+unchecked, are in
 `docs/learnings/app-store-creative-assets-are-held-to-4-plus.md`.
 
 Device classes:

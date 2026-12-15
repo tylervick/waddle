@@ -28,7 +28,8 @@ same in Apple's Photoshop templates. The universal one sits above the centre.
   Apple's own awards. Freedoom's title picture carries a copyright line, so
   the shelf's hero is out.
 - Text is a short phrase, localized for every language the app supports. The
-  header has only the wordmark, so it needs no translation.
+  header has only the wordmark, so it needs no translation; the search
+  image's caption is English.
 - In Apple's example layouts the icon, name and Get button sit **below** the
   header. Only the status, Back and Share controls float over it.
 
@@ -37,28 +38,28 @@ This project adds two. The committed shelf shots show other people's map sets
 the word Freedoom stays out of the artwork
 ([freedoom-fonts-are-uppercase-fon2.md](freedoom-fonts-are-uppercase-fon2.md)).
 
-## Getting a clean frame without painting one
+## What the images are made of
 
-`Scripts/capture-creative-frame.sh` moves the player, not the pixels. It
-writes a WAD holding one Freedoom map with only the player 1 start changed,
-and the engine loads it through the existing `WADDLE_TEST_PWAD_1` seam. The
-place was found by searching the map data for spots with no corpse and no
-monster in view, then photographing twenty of them. A person still has to look
-at the result: no script can tell that a frame is clean.
+The header is the wordmark over a pool drawn by the script. The search image
+is the automap of Freedoom's E1M1, traced by hand from
+`docs/app-store/screenshots/ipad-13/06-automap.png`; the points are in
+`Scripts/build-creative-assets.py`. The grid and the larger player arrow are
+drawn. An automap has no figures, weapons or blood, so it meets the 4+ rule.
 
-`Scripts/build-creative-assets.py` draws both images and refuses artwork
-outside the safe area. `Scripts/test-build-creative-assets.sh` is the check
-that the committed files are its output, opaque and the right size.
+The caption is inside the safe area. The outer lines of the map and the player
+arrow are outside it, and a crop may lose them.
+
+`Scripts/test-build-creative-assets.sh` is the check that the committed files
+are the script's output, opaque and the right size, and that lettering outside
+the safe area is refused.
 
 ## Open questions
 
-- How the header is cropped on an ordinary iPhone and on iPad. Apple's public
-  examples show only the iPhone Duo. App Store Connect's preview tool answers
+- How the images are cropped on an ordinary iPhone and on iPad. Apple's public
+  header examples show only the iPhone Duo. App Store Connect's preview tool answers
   it; nothing has been looked at there yet.
 - Whether a separate image for the dark appearance can be given. No page
   mentions one, so one image has to serve both.
-- Whether App Review accepts a first-person weapon aimed at an empty stairway.
-  The rule as written allows it.
 - Colour space and file-size limits: not stated for these assets.
 
 ## Sources

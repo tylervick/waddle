@@ -69,12 +69,10 @@ NON_BINARY_PATHS=(
     ':(exclude)Scripts/build-mark.py.lock'
     ':(exclude)Scripts/render-icons.sh'
     ':(exclude)Scripts/extract-freedoom-glyphs.py'
-    # The App Store creative assets: one script photographs a game frame in the
-    # simulator, the other draws two store images into docs/app-store/. The
-    # store shows them; no build reads them.
+    # Draws the App Store creative assets into docs/app-store/. The store shows
+    # them; no build reads them.
     ':(exclude)Scripts/build-creative-assets.py'
     ':(exclude)Scripts/build-creative-assets.py.lock'
-    ':(exclude)Scripts/capture-creative-frame.sh'
     # The UI-test workflow's helpers. ui-tests.yml is their only caller: they
     # boot and settle the simulator, pick, shard and retry the UI tests, and
     # read the simulator log, after the build they test is made. None is read
