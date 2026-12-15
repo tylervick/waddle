@@ -20,8 +20,21 @@ import Foundation
 /// by scripts, so it is plain JSON with names instead of raw numbers: an
 /// orientation is `"landscapeLeft"`, not `4`.
 struct FeedbackReport: Codable, Equatable, Sendable {
-    /// The `schema` this build writes. Raise it when a field changes meaning
-    /// or goes away; a new optional field does not need it.
+    /// The `schema` this build writes, and the highest one it reads: a
+    /// report with a higher number is refused, so an older build lists it as
+    /// unreadable instead of giving its fields meanings they no longer have.
+    ///
+    /// - Raise it when something already written changes meaning or goes
+    ///   away: a field, its unit, or the raw value of an enum.
+    /// - A new optional field does not need it: an older build ignores it.
+    /// - A new enum value (a new `Screen` kind, orientation or hinge pose)
+    ///   does not need it either, but it is not free: an older build cannot
+    ///   decode the value, so every report that uses it is unreadable there.
+    ///   That is safe, since the report is still listed and can be deleted,
+    ///   and raising the number would only make the new build's other reports
+    ///   unreadable too. If older builds must go on reading such reports,
+    ///   write the nearest existing value and put the detail in a new
+    ///   optional field.
     static let currentSchema = 1
 
     var schema: Int
@@ -174,9 +187,13 @@ extension FeedbackReport {
     }
 
     /// Reads `report.json`. Keys this build does not know are ignored, so a
-    /// report written by a later build with more in it still reads.
+    /// report written by a later build with more in it still reads, as long
+    /// as that build kept the schema. A higher schema throws before any other
+    /// field is looked at.
     init(jsonData: Data) throws {
         let decoder = JSONDecoder()
+        let schema = try decoder.decode(SchemaOnly.self, from: jsonData).schema
+        guard schema <= Self.currentSchema else { throw NewerSchema(schema: schema) }
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let text = try container.decode(String.self)
@@ -188,6 +205,15 @@ extension FeedbackReport {
         }
         decoder.nonConformingFloatDecodingStrategy = Self.nonConformingFloats.decoding
         self = try decoder.decode(FeedbackReport.self, from: jsonData)
+    }
+
+    /// `report.json` was written by a build with a higher `currentSchema`.
+    struct NewerSchema: Error, Equatable {
+        let schema: Int
+    }
+
+    private struct SchemaOnly: Decodable {
+        let schema: Int
     }
 
     private static let nonConformingFloats = (

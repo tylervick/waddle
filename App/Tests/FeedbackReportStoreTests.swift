@@ -356,13 +356,90 @@ final class FeedbackReportStoreTests: XCTestCase {
         var object = try XCTUnwrap(JSONSerialization.jsonObject(
             with: Data(contentsOf: reportURL)) as? [String: Any])
         object["markup"] = ["strokes": 3]
-        object["schema"] = 2
         try JSONSerialization.data(withJSONObject: object).write(to: reportURL)
 
-        var expected = report
-        expected.schema = 2
-        XCTAssertEqual(try store.read(id: id).report, expected)
-        XCTAssertEqual(store.list().map(\.report), [expected])
+        XCTAssertEqual(try store.read(id: id).report, report)
+        XCTAssertEqual(store.list().map(\.report), [report])
+    }
+
+    func testAReportWithANewerSchemaIsListedAsUnreadableAndCanBeDeleted() throws {
+        let newer = FeedbackReport.currentSchema + 1
+        let id = try store.save(sessionReport(), screenshotPNG: png)
+        let folder = store.directory.appendingPathComponent(id)
+        let reportURL = folder.appendingPathComponent("report.json")
+        // Every field is one this build could decode: only the number says
+        // that they may not mean what they mean here.
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Data(contentsOf: reportURL)) as? [String: Any])
+        object["schema"] = newer
+        let data = try JSONSerialization.data(withJSONObject: object)
+        try data.write(to: reportURL)
+
+        XCTAssertThrowsError(try FeedbackReport(jsonData: data)) { error in
+            XCTAssertEqual(error as? FeedbackReport.NewerSchema,
+                           FeedbackReport.NewerSchema(schema: newer))
+        }
+        XCTAssertEqual(store.list().map(\.id), [id])
+        XCTAssertEqual(store.list().map(\.isUnreadable), [true])
+        XCTAssertThrowsError(try store.read(id: id)) { error in
+            XCTAssertEqual(error as? FeedbackReportStore.StoreError, .unreadable(id))
+        }
+
+        try store.delete(id: id)
+        XCTAssertFalse(exists(folder))
+    }
+
+    // MARK: Abandoned saves
+
+    /// A staging folder as a process that died inside `save` leaves it,
+    /// last touched `age` seconds ago.
+    private func plantStagingFolder(_ name: String, age: TimeInterval) throws -> URL {
+        let folder = store.directory.appendingPathComponent(".staging-" + name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try png.write(to: folder.appendingPathComponent("screenshot.png"))
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-age)], ofItemAtPath: folder.path)
+        return folder
+    }
+
+    func testASaveRemovesAnOldStagingFolderAndLeavesAFreshOneAlone() throws {
+        let old = try plantStagingFolder("20261214T190307Z-0001", age: 2 * 3600)
+        let recent = try plantStagingFolder("20261214T190307Z-0002", age: 30 * 60)
+        let fresh = try plantStagingFolder("20261214T190307Z-0003", age: 0)
+
+        // Reports are never swept, however old their folder is.
+        let first = try store.save(launcherReport(at: base), screenshotPNG: png)
+        XCTAssertFalse(exists(old), "an abandoned save must not keep its screenshot for ever")
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-30 * 86400)],
+            ofItemAtPath: store.directory.appendingPathComponent(first).path)
+        let second = try store.save(launcherReport(at: base.addingTimeInterval(60)),
+                                    screenshotPNG: png)
+
+        XCTAssertTrue(exists(recent), "younger than the limit")
+        XCTAssertEqual(try names(in: fresh), ["screenshot.png"],
+                       "this could be a save in progress on another thread")
+        XCTAssertEqual(store.list().map(\.id), [second, first])
+    }
+
+    func testConcurrentSavesDoNotSweepEachOther() throws {
+        let old = try plantStagingFolder("20261214T190307Z-0001", age: 2 * 3600)
+        let store = try XCTUnwrap(self.store)
+        let png = self.png
+        // One second apart, so no two of them draw from the same 65536 names.
+        let reports = (0..<400).map { launcherReport(at: base.addingTimeInterval(TimeInterval($0))) }
+
+        DispatchQueue.concurrentPerform(iterations: reports.count) { index in
+            do {
+                try store.save(reports[index], screenshotPNG: png)
+            } catch {
+                XCTFail("save \(index): \(error)")
+            }
+        }
+
+        XCTAssertEqual(store.list().map(\.report), reports.reversed())
+        XCTAssertFalse(exists(old))
+        XCTAssertEqual(try names(in: store.directory).filter { $0.hasPrefix(".") }, [])
     }
 
     // MARK: Delete

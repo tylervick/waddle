@@ -47,8 +47,9 @@ struct FeedbackReportStore: Sendable {
         /// The folder's name, `<UTC timestamp>-<4 hex>`.
         let id: String
         let folder: URL
-        /// Nil when `report.json` is missing or does not parse. Such a
-        /// folder is still listed, and can still be deleted.
+        /// Nil when `report.json` is missing, does not parse, or has a
+        /// higher schema than this build knows. Such a folder is still
+        /// listed, and can still be deleted.
         let report: FeedbackReport?
 
         var isUnreadable: Bool { report == nil }
@@ -70,7 +71,8 @@ struct FeedbackReportStore: Sendable {
         /// Not the name of a report folder: empty, hidden, or a path.
         case invalidID(String)
         case notFound(String)
-        /// The folder is there and its `report.json` is missing or damaged.
+        /// The folder is there and its `report.json` is missing, damaged, or
+        /// written with a higher schema than this build knows.
         case unreadable(String)
     }
 
@@ -82,12 +84,14 @@ struct FeedbackReportStore: Sendable {
     /// length (`breadcrumbTail`, `newestSessionLogTail`); nil leaves the
     /// file out. The folder is assembled under a hidden name and renamed
     /// into place, so a save that fails part-way never shows up in the list
-    /// as a damaged report.
+    /// as a damaged report. A process that dies part-way leaves the hidden
+    /// folder behind, so each save first sweeps the old ones.
     @discardableResult
     func save(_ report: FeedbackReport, screenshotPNG: Data,
               breadcrumbs: String? = nil, sessionTail: String? = nil) throws -> String {
         let fm = FileManager.default
         try DiagnosticsPaths.ensureExcludedDirectory(directory)
+        sweepAbandonedStaging()
 
         var id = Self.newID(for: report.createdAt)
         while fm.fileExists(atPath: folder(for: id).path) {
@@ -215,6 +219,29 @@ struct FeedbackReportStore: Sendable {
 
     /// A folder being written. Hidden, so the list never shows it.
     private static let stagingPrefix = ".staging-"
+
+    /// How long a staging folder must have been untouched before a save may
+    /// remove it. A save takes well under a second, so an hour leaves one
+    /// running on another thread alone with a wide margin.
+    private static let stagingLifetime: TimeInterval = 3600
+
+    /// Removes staging folders left by a process that died inside `save`.
+    /// Nothing else would: the list hides them and `delete` refuses their
+    /// name, while each may hold a screenshot of several megabytes.
+    /// Best-effort, since clearing up must never cost the tester the report
+    /// being saved.
+    private func sweepAbandonedStaging() {
+        let fm = FileManager.default
+        let entries = (try? fm.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for entry in entries where entry.lastPathComponent.hasPrefix(Self.stagingPrefix) {
+            guard let modified = (try? entry.resourceValues(
+                forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                Date.now.timeIntervalSince(modified) > Self.stagingLifetime
+            else { continue }
+            try? fm.removeItem(at: entry)
+        }
+    }
 
     private static func newID(for date: Date) -> String {
         String(format: "%@-%04x", FeedbackReportDate.folderStamp(from: date),
