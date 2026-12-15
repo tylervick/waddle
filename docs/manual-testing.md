@@ -159,51 +159,35 @@ overlay to remain visible even when input devices are connected.
 - [ ] "Control Feel…" → "Edit Layout…" opens the full-screen layout editor
       (`editLayoutButton`): dragging a button (`layoutEditor.fireButton` and
       friends) moves it and keeps the grab point under the finger; a drag
-      past an edge parks the button at the edge; Done saves and the next
-      session's overlay has the button there, after an app relaunch too;
-      Cancel discards the drag; Reset shows the stock arrangement live. Save
-      a layout in landscape, then start a session in portrait: every button
-      is on screen (clamped), none resized
-- [ ] In the layout editor, touching a button rings it in yellow and puts
-      its size under the toolbar (`layoutEditorSizeMenu`,
-      `layoutEditorSizeSlider`); the menu chooses a button without touching
-      the canvas. The slider resizes that button only, live, up to 160 pt
-      at the reference scale and down to 44 pt on screen; moving it towards
-      smaller never draws the button bigger, and the label is the size
-      drawn. On a phone MAP, MENU and the weapon buttons start under 44 pt:
-      their slider starts at its left end, reads 100%, and only goes up.
-      Where two buttons overlap, a touch takes the one drawn on top, as in
-      play, and a dragged button is not brought to the front. A
-      button made bigger beside an edge moves in from the edge. Done saves
-      and the next session draws and presses the button at that size (a
-      touch just inside the new circle fires, one just outside does not),
-      after a relaunch too; Reset returns every size. With VoiceOver on,
-      the menu and the slider are reachable by swiping and the slider
-      adjusts with a swipe up or down; at the largest accessibility text
-      size the size control stays between MAP and MENU and above every
-      button at its default place (on a phone held upright the hint is
-      left out to make room)
-
-### Control-feel tuning procedure (on-device)
-
-Goal: find preferred slider values interactively instead of code-tweak
-loops, then report them back so the defaults can be baked in.
-
-1. Turn on "Show Debug Info" (gear menu) so the in-session HUD shows the
-   effective values as `turn <x.xx> · dz <x.xx> · move <x.xx>` — what the
-   HUD shows is what the session is actually using.
-2. Open "Control Feel…", adjust one slider, and start a session (values are
-   read at overlay install, so mid-session changes apply to the *next*
-   session — leave a session and re-enter after each adjustment).
-3. Retest the feel per the scheme checklists above (classic stick turn,
-   modern drag-turn, dead-zone wobble rejection, forward/strafe speed).
-4. Repeat per slider until it feels right; note interactions (a larger dead
-   zone shrinks the stick's active band, which makes mid-deflection turning
-   in classic feel faster for the same thumb travel).
-5. Report the preferred `turn`/`dz`/`move` values (screenshot of the HUD
-   line is enough) so they can be baked in as defaults.
-
-### Classic scheme (default)
+      past an edge parks the button at the edge; a tap never moves one. Done
+      saves and the next session's overlay has the button there, after an
+      app relaunch too. The X leaves at once with nothing changed, and asks
+      before discarding otherwise. Undo and Redo take back and put back one
+      gesture at a time
+- [ ] In the layout editor, tapping a button rings it in yellow and opens
+      its card beside it (`layoutEditorCardName`, `layoutEditorSizeSlider`),
+      never over it, and over another button only where there is no other
+      place. The slider resizes that button only, live, where it stands, up
+      to 160 pt at the reference scale and down to 44 pt on screen; a dashed
+      ring shows the default size. On a phone MAP, MENU and the weapon
+      buttons start under 44 pt: their slider starts at its left end, reads
+      100%, and only goes up. A button it now overlaps is ringed in red and
+      the card says which of them gets the touch, which is the one drawn on
+      top, as in play. The card is away while a button is dragged. The
+      arrows on it step through the buttons, and its Reset puts that one
+      back. Two fingers anywhere pinch the selected button. Done saves and
+      the next session draws and presses the button at that size, after a
+      relaunch too. With VoiceOver on, a double tap on a button opens its
+      card and the slider adjusts with a swipe up or down. At the largest
+      accessibility text size the card is whole on a phone held either way
+- [ ] In the layout editor, the layouts button (`layoutEditorLayoutsButton`)
+      opens a picture of each shape the device has (Portrait and Landscape;
+      Closed, Open and Tabletop on an iPhone Duo), the one on screen marked.
+      With "Same in every shape" on, a change made upright is there sideways
+      too. Off, each shape keeps its own: turn the device and the other is
+      untouched, in the next session as well; Copy puts this one over
+      another. Switching it on while they differ says which one wins, and
+      Undo takes that back. Reset All returns every button in every shape
 - [ ] Movement stick appears where the left thumb lands; releases to neutral
 - [ ] Stick's horizontal deflection turns the player (no strafe); vertical
       deflection moves forward/back

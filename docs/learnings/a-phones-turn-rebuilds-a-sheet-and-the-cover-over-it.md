@@ -52,7 +52,7 @@ still reports no size. A layout with no room has a size range of one value,
 and `Slider(value:in:step:)` traps on a range narrower than its step
 (`Normalizing.init(min:max:stride:)` in the crash report). Before, a new
 editor never had a selection, so the slider was never built that early.
-`TouchLayoutEditorSizeControl.sliderRange` leaves the slider out until
+`TouchLayoutEditorCard.sliderRange` leaves the slider out until
 there is a range.
 
 Expect the same of anything else that was only ever built after the first
