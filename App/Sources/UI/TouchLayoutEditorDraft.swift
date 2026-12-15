@@ -151,6 +151,11 @@ final class TouchLayoutEditorDraft {
         }
     }
 
+    /// Put Back As It Was: all three as they were when the editor opened,
+    /// kept as they were kept, as one step (Reset's second choice from
+    /// issue #676, in the layouts menu).
+    func putBack() { apply { $0 = history.opened } }
+
     /// Reset All: no button moved or resized in any layout, as one step.
     func resetAll() { apply { $0.clear() } }
 

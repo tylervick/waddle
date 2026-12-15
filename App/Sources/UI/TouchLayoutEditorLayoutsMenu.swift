@@ -155,6 +155,8 @@ struct TouchLayoutEditorLayoutsMenu: View {
         "\(here), the one on screen, replaces \(others.joined(separator: " and ")). Undo puts them back."
     }
 
+    static let putBackTitle = "Put Back As It Was"
+
     static let sameNote = "A change here is a change in every shape."
     static func separateNote(hasHinge: Bool) -> String {
         "Each shape keeps its own arrangement. \(hasHinge ? "Turn or fold" : "Turn") the device to edit another."
@@ -229,6 +231,18 @@ struct TouchLayoutEditorLayoutsMenu: View {
                     }
                 }
                 .padding(.top, 2)
+            }
+            // Reset's other choice from issue #676: everything as it was
+            // when the editor opened, without leaving it. Offered only when
+            // that is somewhere else.
+            if draft.hasChanges {
+                Button { draft.putBack() } label: {
+                    Label(Self.putBackTitle, systemImage: "arrow.uturn.backward")
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("layoutEditorPutBackButton")
             }
         }
         .padding(.horizontal, 16)

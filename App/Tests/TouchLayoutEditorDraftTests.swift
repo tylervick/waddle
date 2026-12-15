@@ -432,4 +432,35 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
         draft.slide(began: false)
         XCTAssertEqual(draft.layouts[.sideways].diameter(for: .fire), 130)
     }
+
+    /// Reset's second choice from issue #676 (review of pull request 703):
+    /// everything as the editor opened it, in every layout, without
+    /// leaving, as one step that Undo takes back.
+    func testPutBackIsEverythingAsItWasAsOneStep() {
+        var opened = TouchOverlayLayoutSet.none
+        opened.keepApart()
+        var upright = TouchOverlayLayoutOverrides.none
+        upright[.fire] = CGPoint(x: -40, y: -60)
+        opened[.upright] = upright
+        opened.save(to: defaults)
+        let draft = TouchLayoutEditorDraft()
+        draft.begin(defaults: defaults)
+        let atOpening = draft.layouts
+        XCTAssertFalse(draft.hasChanges)
+
+        draft.shape = .sideways
+        draft.overrides.setDiameter(120, for: .use)
+        draft.endStep()
+        draft.shareEverywhere()
+        draft.overrides.setOpacity(0.5, for: .menu)
+        draft.endStep()
+        let changed = draft.layouts
+        XCTAssertTrue(draft.hasChanges)
+
+        draft.putBack()
+        XCTAssertEqual(draft.layouts, atOpening)
+        XCTAssertFalse(draft.hasChanges)
+        draft.undo()
+        XCTAssertEqual(draft.layouts, changed, "one step")
+    }
 }
