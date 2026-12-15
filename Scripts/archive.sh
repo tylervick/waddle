@@ -90,6 +90,9 @@ xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
 # against: refuse it if a required-reason API it references is undeclared, or
 # a declared one is unused (issue #564).
 "$ROOT/Scripts/check-required-reason-apis.sh" "$ARCHIVE/Products/Applications/Waddle.app"
+# The feedback capture is Debug-only, and the "Data Not Collected" label
+# depends on that: refuse an archive that contains any of it (issue #689).
+"$ROOT/Scripts/check-feedback-capture-debug-only.sh" "$ARCHIVE/Products/Applications/Waddle.app"
 rm -rf "$ROOT/Vendor/archive/export"
 # The export MUST use the system rsync (/usr/bin/rsync, openrsync). A Homebrew
 # rsync 3.4.x earlier on PATH makes Xcode's IPA-copy step die with

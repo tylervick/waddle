@@ -189,6 +189,10 @@ jobs:
           # privacy manifest does not match the required-reason APIs its
           # binary references, either way (issue #564).
           Scripts/test-check-required-reason-apis.sh
+          # Hermetic: stubs nm and otool. Refuses a tree, or a Release app,
+          # in which the Debug-only feedback capture could ship (issue #689).
+          # The guard itself runs on this tree at the end of this step.
+          Scripts/test-check-feedback-capture-debug-only.sh
           # Hermetic fixtures plus one live case: refuses a ci.yml whose
           # testflight job does not wait for every check job in this file, or
           # would run after a failed or cancelled one. The gate is a list of
@@ -285,6 +289,11 @@ jobs:
           # fabricated answer -- the defect PR #66 and issue #68 each fixed one
           # instance of. Pure text scan of Scripts/; no network, no token.
           Scripts/check-masked-gh-status.sh
+          # Refuses feedback capture code outside `#if DEBUG`, and a Photos,
+          # microphone or speech usage string. Reads the sources only: the
+          # apps this workflow builds are Debug, so Scripts/archive.sh is
+          # where the same guard reads a Release binary (issue #689).
+          Scripts/check-feedback-capture-debug-only.sh
 
       # The hermetic suite above proves whats-to-test.sh against fixtures. This
       # runs it against THIS repository, on this pull request's own range, so a

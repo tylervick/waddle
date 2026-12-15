@@ -120,6 +120,10 @@ struct PlayerSettingsView: View {
                     Toggle("Show Debug Info", isOn: $debugHUD)
                         .accessibilityIdentifier("debugHUDToggle")
 
+                    #if DEBUG
+                    FeedbackCaptureToggle()
+                    #endif
+
                     NavigationLink(value: SettingsPresentation.Route.about) {
                         Label("About", systemImage: "info.circle")
                     }
