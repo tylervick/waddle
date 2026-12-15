@@ -2,8 +2,9 @@ import UIKit
 
 /// The drag-and-drop layout editor's canvas (issue #115): the six overlay
 /// buttons, drawn with the same `OverlayButton` class and placed by the same
-/// `TouchOverlayLayout` the session uses, over a black field with Doom's
-/// status-bar band marked. A drag that begins inside a button's circle moves
+/// `TouchOverlayLayout` the session uses, over a dimmed still of the game
+/// with the stick's and the view's touch areas marked
+/// (`TouchLayoutEditorBackdrop`, issue #701). A drag that begins inside a button's circle moves
 /// that button; the offset stored is the clamped one for where the button
 /// ended up, so the persisted layout is the one the player saw.
 ///
@@ -92,6 +93,7 @@ final class TouchLayoutEditorCanvas: UIView {
             guard selection != oldValue else { return }
             styleRings()
             placeGhost(in: layout)
+            showOrHideAreas()
         }
     }
 
@@ -100,9 +102,14 @@ final class TouchLayoutEditorCanvas: UIView {
     var onSelect: ((TouchOverlayControl?) -> Void)?
 
     private var buttons: [TouchOverlayControl: OverlayButton] = [:]
-    private let statusBarBand = UIView()
-    private let statusBarLabel = UILabel()
+    let backdrop = TouchLayoutEditorBackdrop()
     private let ghost = CAShapeLayer()
+
+    /// The scheme whose touch areas the backdrop shows: under one with no
+    /// drag-to-turn there is no look area.
+    var scheme: TouchControlScheme {
+        didSet { if scheme != oldValue { setNeedsLayout() } }
+    }
 
     /// How far a finger may wander before it is moving the button it is on.
     /// A tap is how a button is chosen, and a finger never taps on one
@@ -146,22 +153,15 @@ final class TouchLayoutEditorCanvas: UIView {
         self.init(layouts: TouchOverlayLayoutSet(all: overrides))
     }
 
-    init(layouts: TouchOverlayLayoutSet) {
+    init(layouts: TouchOverlayLayoutSet, scheme: TouchControlScheme = .current()) {
         self.layouts = layouts
+        self.scheme = scheme
         super.init(frame: .zero)
         backgroundColor = .black
         isMultipleTouchEnabled = true
         accessibilityIdentifier = "touchLayoutEditor"
 
-        statusBarBand.backgroundColor = UIColor.white.withAlphaComponent(0.08)
-        statusBarBand.isUserInteractionEnabled = false
-        addSubview(statusBarBand)
-        statusBarLabel.text = "Doom status bar"
-        statusBarLabel.font = .systemFont(ofSize: 11, weight: .medium)
-        statusBarLabel.textColor = UIColor.white.withAlphaComponent(0.35)
-        statusBarLabel.textAlignment = .center
-        statusBarLabel.isUserInteractionEnabled = false
-        statusBarBand.addSubview(statusBarLabel)
+        addSubview(backdrop)
 
         // Stacked as the session stacks them, and left that way: a dragged
         // button is not brought to the front, because in play it will not be.
@@ -228,10 +228,15 @@ final class TouchLayoutEditorCanvas: UIView {
             onShape?(shape)
         }
         let layout = self.layout
-        // Where the bar will be drawn, not the window's bottom edge: in a
-        // letterboxed window those are different places (issue #351).
-        statusBarBand.frame = layout.statusBarBand
-        statusBarLabel.frame = statusBarBand.bounds
+        // Where the picture will be drawn, not the window: in a letterboxed
+        // window those are different places (issue #351), and the still's
+        // status bar is then where the layout says the bar is.
+        backdrop.frame = bounds
+        let areas = TouchLayoutEditorBackdrop.areas(bounds: bounds, safeAreaInsets: safeAreaInsets,
+                                                    layout: layout, scheme: scheme)
+        backdrop.place(picture: TouchOverlayLayout.predictedPictureRect(in: bounds),
+                       stick: areas.stick, look: areas.look)
+        showOrHideAreas()
         for (control, button) in buttons {
             button.frame = layout.frame(for: control)
         }
@@ -258,6 +263,12 @@ final class TouchLayoutEditorCanvas: UIView {
         TouchOverlayControl.drawOrder.reversed().first { control in
             buttons[control].map { Self.circle($0.frame, contains: point) } ?? false
         }
+    }
+
+    /// The touch areas are shown while nothing is chosen and while a
+    /// button is dragged, and are out of the way while the card is up.
+    private func showOrHideAreas() {
+        backdrop.areasHidden = selection != nil && drag?.isMoving != true
     }
 
     private func styleRings() {
@@ -339,6 +350,7 @@ final class TouchLayoutEditorCanvas: UIView {
             held.isMoving = true
             drag = held
             isHolding = true
+            showOrHideAreas()
         }
         let center = CGPoint(x: point.x - held.grab.x, y: point.y - held.grab.y)
         overrides[held.control] = layout.clampedOverrideOffset(placing: held.control, at: center)
@@ -354,6 +366,7 @@ final class TouchLayoutEditorCanvas: UIView {
         }
         guard drag != nil else { return }
         drag = nil
+        showOrHideAreas()
         onEnd?()
         isHolding = false
     }
