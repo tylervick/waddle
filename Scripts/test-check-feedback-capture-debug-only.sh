@@ -173,7 +173,22 @@ ref add 'let t = "Add to Feedback"' 'the string "Add to Feedback"'
 ref interpolation 'let t = "n: \(FeedbackReport.count(of: (1)))"' 'FeedbackReport outside'
 ref raw 'let t = #"a " // \(x)"#; let w = ScreenshotWatcher()' 'ScreenshotWatcher outside'
 ref escaped 'let t = "\" /*"; let w = ScreenshotWatcher()' 'ScreenshotWatcher outside'
-# 4c. A Swift folder nobody has thought of yet (an app extension) ships too.
+# 4c. A quote in a regex literal opens no string. A division is not a
+#     regex, so it hides no string that follows it on the line.
+ref regex 'let r = /"/; let w = ScreenshotWatcher()' 'ScreenshotWatcher outside'
+ref extregex 'let r = #/a"b/#; let w = ScreenshotWatcher()' 'ScreenshotWatcher outside'
+ref keyword 'func g() -> Regex<Substring> { return /"/ }; let w = ScreenshotWatcher()' 'ScreenshotWatcher outside'
+ref division 'let q = a / b; let t = "Feedback Reports"; let z = c / 2' 'the string "Feedback Reports"'
+ref nospace 'let q = a/b; let t = "Feedback Reports"; let z = c/2' 'the string "Feedback Reports"'
+ref call 'let q = f(a)/b; let t = "Feedback Reports"; let z = c/2' 'the string "Feedback Reports"'
+new leading
+printf 'let q = a\n    / b; let t = "Feedback Reports"; let z = c / 2\n' >> "$T/$SETTINGS"
+run "$T"; expect 1 "$SETTINGS:21: the string \"Feedback Reports\"" "division starting a line"
+new multiline-regex
+printf 'let r = #/\n    a"b\n    /#; let w = ScreenshotWatcher(); let t = "Add to Feedback"\n' >> "$T/$SETTINGS"
+run "$T"; expect 1 "$SETTINGS:22: ScreenshotWatcher outside" "a regex over three lines"
+expect 1 "$SETTINGS:22: the string \"Add to Feedback\"" "a string after a regex over three lines"
+# 4d. A Swift folder nobody has thought of yet (an app extension) ships too.
 new extension
 mkdir "$T/App/Share"
 echo 'import PencilKit' > "$T/App/Share/Share.swift"
@@ -252,6 +267,8 @@ new bad-comment; echo '/* open' >> "$T/$SETTINGS"
 run "$T"; expect 2 "comment is never closed" "unclosed comment"
 new bad-string; echo 'let s = """' >> "$T/$SETTINGS"
 run "$T"; expect 2 "string literal is never closed" "unclosed string"
+new bad-regex; echo 'let r = #/a"b' >> "$T/$SETTINGS"
+run "$T"; expect 2 "regex literal #/... is never closed" "unclosed regex"
 new bad-nm; : > "$T/fixtures/Waddle.nm"
 run "$T" "$T"; expect 2 "nm found no imports" "nm read nothing"
 export NM_FAIL=1; run "$T" "$T"; unset NM_FAIL; expect 2 "nm failed" "failing nm"

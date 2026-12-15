@@ -25,7 +25,8 @@
 #      does not link PencilKit.
 # "Inside `#if DEBUG`" is strict: the branch's condition is `DEBUG` or
 # `DEBUG && ...`. `#if DEBUG || X` is not (Release can set X), nor is the
-# `#else` of anything. Comments never count, and a string's text is not code.
+# `#else` of anything. Comments never count, and a string's text is not code;
+# a regex literal's is read as code, so a quote in it opens no string.
 #
 # In the bundle: the user-visible strings in any file, the folder's type
 # names in any Mach-O file, and in what each Mach-O imports, the screenshot
@@ -91,6 +92,56 @@ def read(path):
         return path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         die(f"cannot read {path}: {exc}")
+
+
+# Keywords after which a `/` begins an operand, not a division. None can
+# name a variable, so none can be divided.
+BEFORE_OPERAND = {"return", "case", "in", "try", "await", "throw", "where",
+                  "if", "guard", "while", "else"}
+
+
+def regex_end(name, text, i, code):
+    """The index just past a regex literal starting at text[i], or None.
+
+    `#/.../#` (any number of #) is always one, and spans lines when the
+    opening is followed by a newline. A bare `/.../` is one where an operand
+    is expected and it closes on the same line, as Swift decides (SE-0354);
+    otherwise `/` is division.
+    `code` is what has been read so far, to look back at.
+    """
+    extended = re.compile(r"(#+)/").match(text, i)
+    if extended:
+        close = "/" + extended[1]
+        j = extended.end()
+        multiline = text[j:j + 1] == "\n"
+        while j < len(text):
+            if text[j] == "\\":
+                j += 2
+            elif text.startswith(close, j):
+                return j + len(close)
+            elif text[j] == "\n" and not multiline:
+                break
+            else:
+                j += 1
+        die(f"{name}: a regex literal {extended[0]}... is never closed")
+    if text[i] != "/":
+        return None
+    # The token before, on this line or an earlier one.
+    before = "".join(code[-64:]).rstrip()
+    word = re.search(r"\w+\Z", before)
+    if word and word[0] not in BEFORE_OPERAND:
+        return None  # `a / b`, `a/b`, `2/3`
+    if before[-1:] in (")", "]", "}", '"', "!", "?", ">"):
+        return None  # `f(x) / 2`, `"s".count/2`, `a! / b`
+    j = i + 1
+    while j < len(text) and text[j] != "\n":
+        if text[j] == "\\":
+            j += 2
+        elif text[j] == "/":
+            return j + 1
+        else:
+            j += 1
+    return None
 
 
 def lex(name, text):
@@ -160,6 +211,14 @@ def lex(name, text):
             if depth:
                 die(f"{name}: a /* comment is never closed")
             code.append(" ")
+            continue
+        # A regex literal holds no string: a quote inside it opens nothing.
+        # Its text stays code, as a name in it is worth refusing.
+        end = regex_end(name, text, i, code)
+        if end:
+            code.append(text[i:end])
+            line += text.count("\n", i, end)
+            i = end
             continue
         opening = re.compile(r'(#*)("""|")').match(text, i)
         if opening:
