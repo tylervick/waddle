@@ -17,6 +17,15 @@ enum TouchLayoutEditorStyle {
     static let ghostRing = UIColor.white.withAlphaComponent(0.45)
     static let ghostDashes: [NSNumber] = [5, 4]
 
+    /// The line a dragged control has been pulled onto, and the dashed
+    /// ring where it was when the drag began.
+    static let guide = UIColor.systemYellow
+    static let startRing = UIColor.white.withAlphaComponent(0.45)
+    /// The label naming what a dragged control lines up with: the editor's
+    /// one surface, in UIKit.
+    static let snapLabelSurface = UIColor(red: 0.173, green: 0.173, blue: 0.184, alpha: 1)
+    static let snapLabelText = UIColor.white
+
     // MARK: Behind the controls
 
     /// How much of the game still behind the controls is taken away, so

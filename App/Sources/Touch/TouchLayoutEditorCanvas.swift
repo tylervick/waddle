@@ -105,6 +105,23 @@ final class TouchLayoutEditorCanvas: UIView {
     let backdrop = TouchLayoutEditorBackdrop()
     private let ghost = CAShapeLayer()
 
+    // MARK: Lining up (issue #679)
+
+    /// The lines the dragged button has been pulled onto, while it is.
+    private(set) var guides: [TouchLayoutSnap.Guide] = [] {
+        didSet { if guides != oldValue { drawGuides() } }
+    }
+    private let guideLayer = CAShapeLayer()
+    /// Names what the dragged button lines up with, over it.
+    let snapLabel = UILabel()
+    /// The dashed ring where the dragged button was when the drag began.
+    private let startRing = CAShapeLayer()
+    var isShowingStartRing: Bool { !startRing.isHidden }
+    var startRingFrame: CGRect? { startRing.path?.boundingBox }
+    /// Played when a dragged button comes into a line it was not on. A
+    /// light tap under the finger by default; the tests count them.
+    var onTick: () -> Void = { UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.7) }
+
     /// The scheme whose touch areas the backdrop shows: under one with no
     /// drag-to-turn there is no look area.
     var scheme: TouchControlScheme {
@@ -185,6 +202,27 @@ final class TouchLayoutEditorCanvas: UIView {
         ghost.lineDashPattern = TouchLayoutEditorStyle.ghostDashes
         ghost.isHidden = true
         layer.addSublayer(ghost)
+
+        startRing.fillColor = nil
+        startRing.strokeColor = TouchLayoutEditorStyle.startRing.cgColor
+        startRing.lineWidth = 1.5
+        startRing.lineDashPattern = TouchLayoutEditorStyle.ghostDashes
+        startRing.isHidden = true
+        layer.addSublayer(startRing)
+        guideLayer.strokeColor = TouchLayoutEditorStyle.guide.cgColor
+        guideLayer.lineWidth = 1
+        guideLayer.fillColor = nil
+        layer.addSublayer(guideLayer)
+        snapLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+        snapLabel.textColor = TouchLayoutEditorStyle.snapLabelText
+        snapLabel.backgroundColor = TouchLayoutEditorStyle.snapLabelSurface
+        snapLabel.textAlignment = .center
+        snapLabel.layer.cornerRadius = 11
+        snapLabel.layer.masksToBounds = true
+        snapLabel.isHidden = true
+        snapLabel.isUserInteractionEnabled = false
+        snapLabel.isAccessibilityElement = false
+        addSubview(snapLabel)
         observeHinge()
     }
 
@@ -351,10 +389,70 @@ final class TouchLayoutEditorCanvas: UIView {
             drag = held
             isHolding = true
             showOrHideAreas()
+            if let frame = buttons[held.control]?.frame {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                startRing.path = UIBezierPath(ovalIn: frame).cgPath
+                startRing.isHidden = false
+                CATransaction.commit()
+            }
         }
-        let center = CGPoint(x: point.x - held.grab.x, y: point.y - held.grab.y)
-        overrides[held.control] = layout.clampedOverrideOffset(placing: held.control, at: center)
+        let wanted = CGPoint(x: point.x - held.grab.x, y: point.y - held.grab.y)
+        let layout = self.layout
+        let others = buttons.filter { $0.key != held.control }.mapValues(\.frame)
+        let snap = TouchLayoutSnap.snap(wanted: wanted, diameter: layout.diameter(for: held.control),
+                                        others: others, usable: layout.usableRect,
+                                        statusBar: layout.statusBarBand)
+        overrides[held.control] = layout.clampedOverrideOffset(placing: held.control, at: snap.center)
+        // What the session will draw, which the guides must agree with.
+        let placed = self.layout.frame(for: held.control)
+        let inForce = snap.guides.filter { guide in
+            abs((guide.axis == .vertical ? placed.midX : placed.midY) - guide.position) < 0.01
+        }
+        if inForce.contains(where: { new in !guides.contains { $0.axis == new.axis && $0.position == new.position } }) {
+            onTick()
+        }
+        guides = inForce
+        showSnapLabel(over: placed)
         onChange?(overrides)
+    }
+
+    /// The guides across the whole canvas.
+    private func drawGuides() {
+        let path = UIBezierPath()
+        for guide in guides {
+            switch guide.axis {
+            case .vertical:
+                path.move(to: CGPoint(x: guide.position, y: bounds.minY))
+                path.addLine(to: CGPoint(x: guide.position, y: bounds.maxY))
+            case .horizontal:
+                path.move(to: CGPoint(x: bounds.minX, y: guide.position))
+                path.addLine(to: CGPoint(x: bounds.maxX, y: guide.position))
+            }
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        guideLayer.path = guides.isEmpty ? nil : path.cgPath
+        CATransaction.commit()
+    }
+
+    /// The label over the dragged button, or under it where there is no
+    /// room above, kept inside the canvas.
+    private func showSnapLabel(over frame: CGRect) {
+        guard let text = TouchLayoutSnap.label(for: guides, titles: Self.titles) else {
+            snapLabel.isHidden = true
+            return
+        }
+        snapLabel.text = text
+        let size = snapLabel.sizeThatFits(CGSize(width: bounds.width - 16, height: 40))
+        let width = min(size.width + 20, bounds.width - 8), height: CGFloat = 22
+        let safe = bounds.inset(by: safeAreaInsets)
+        var y = frame.minY - 8 - height
+        if y < safe.minY { y = frame.maxY + 8 }
+        let x = min(max(frame.midX - width / 2, safe.minX + 4), safe.maxX - 4 - width)
+        snapLabel.frame = CGRect(x: x, y: min(y, bounds.maxY - height), width: width, height: height)
+        snapLabel.isHidden = false
+        bringSubviewToFront(snapLabel)
     }
 
     /// The finger lifted. A button it held keeps its ring: it is still the
@@ -366,6 +464,9 @@ final class TouchLayoutEditorCanvas: UIView {
         }
         guard drag != nil else { return }
         drag = nil
+        guides = []
+        snapLabel.isHidden = true
+        startRing.isHidden = true
         showOrHideAreas()
         onEnd?()
         isHolding = false
