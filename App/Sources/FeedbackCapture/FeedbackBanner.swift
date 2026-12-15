@@ -1,8 +1,8 @@
 #if DEBUG
 import UIKit
 
-/// The capsule a screenshot puts up: "Screenshot taken", Add to Feedback and
-/// Dismiss (issue #690).
+/// The capsule a screenshot puts up: "Screenshot taken", Add Note and
+/// Dismiss (issue #690). Add Note opens the feedback sheet (issue #691).
 ///
 /// In a window of its own, above SDL's and above the launcher with anything
 /// it presents. The window exists only while the capsule is up, takes only
@@ -27,17 +27,16 @@ final class FeedbackBanner {
     }
 
     /// Puts the offer up in place of whatever is showing. `add` runs when it
-    /// is taken up, and the capsule then waits for `say`; `dropped` when it
-    /// is dismissed or times out.
+    /// is taken up, with the capsule already gone, since what it opens
+    /// covers the place; `dropped` when it is dismissed or times out.
     func offer(add: @escaping @MainActor () -> Void, dropped: @escaping @MainActor () -> Void) {
         let drop: @MainActor @Sendable () -> Void = { [weak self] in
             dropped()
             self?.fade()
         }
         show(FeedbackBannerContent(text: "Screenshot taken", actions: [
-            .init(title: "Add to Feedback", identifier: "feedbackAddButton", isProminent: true) { [weak self] in
-                self?.expiry?.invalidate()
-                self?.window?.isUserInteractionEnabled = false
+            .init(title: "Add Note", identifier: "feedbackAddButton", isProminent: true) { [weak self] in
+                self?.hide()
                 add()
             },
             .init(title: "Dismiss", identifier: "feedbackDismissButton", isProminent: false, perform: drop),
@@ -148,7 +147,7 @@ enum FeedbackBannerPlacement {
     }
 }
 
-final class FeedbackBannerController: UIViewController {
+final class FeedbackBannerController: FeedbackOverlayController {
     /// The ways the words can stand, widest first. The first that fits
     /// between MAP and MENU is used, so those two can still be pressed.
     private enum Arrangement: CaseIterable {
@@ -169,7 +168,7 @@ final class FeedbackBannerController: UIViewController {
     private var foldPoll: Timer?
 
     init(content: FeedbackBannerContent) {
-        super.init(nibName: nil, bundle: nil)
+        super.init()
 
         let label = UILabel()
         label.text = content.text
@@ -193,9 +192,6 @@ final class FeedbackBannerController: UIViewController {
         capsule.maximumContentSizeCategory = .accessibilityExtraLarge
         capsule.addSubview(words)
     }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     private static func button(for action: FeedbackBannerContent.Action) -> UIButton {
         var configuration = UIButton.Configuration.plain()
@@ -282,18 +278,32 @@ final class FeedbackBannerController: UIViewController {
         buttons.axis = arrangement == .column ? .vertical : .horizontal
         buttons.spacing = arrangement == .column ? 0 : 10
     }
+}
 
-    // MARK: What the screen below wants
+/// The root of a window the feedback capture puts over the app: the banner's
+/// and the sheet's. Each covers the screen, so UIKit may ask its controller
+/// what only the window under it knows. It answers for that window, so the
+/// status bar does not come back over a session while the banner is up, the
+/// safe area does not move with it, and the sheet turns only as the screen
+/// under it would.
+class FeedbackOverlayController: UIViewController {
+    init() {
+        super.init(nibName: nil, bundle: nil)
+    }
 
-    // UIKit can ask the topmost full-screen window's controller these, and
-    // this one covers the screen. It answers for the window under it, so the
-    // status bar does not come back over a session for five seconds, and the
-    // safe area does not move with it.
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    /// The controller on top in the highest visible window under this one
+    /// that is not one of these, presentations included. Only windows
+    /// under it: the keyboard's, above, asks this one the same questions,
+    /// and asking it back recursed until the stack ran out.
     private var below: UIViewController? {
         guard let window = view.window, let scene = window.windowScene else { return nil }
         var top: UIWindow?
-        for other in scene.windows where other !== window && !other.isHidden {
+        for other in scene.windows where other !== window && !other.isHidden
+            && other.windowLevel <= window.windowLevel
+            && !(other.rootViewController is FeedbackOverlayController) {
             if let top, top.windowLevel > other.windowLevel { continue }
             top = other
         }

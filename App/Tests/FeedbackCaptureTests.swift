@@ -3,8 +3,10 @@ import XCTest
 @testable import Waddle
 
 /// The screenshot trigger and its banner (issue #690), by posting the
-/// notification iOS posts. The banner is the real one, in the test host's
-/// window scene, and its buttons are pressed the way a touch presses them.
+/// notification iOS posts, and the note sheet Add Note opens (issue #691).
+/// The banner is the real one, in the test host's window scene, and its
+/// buttons are pressed the way a touch presses them. The sheet and the
+/// engine are stand-ins that record what they were asked to do.
 @MainActor
 final class FeedbackCaptureTests: XCTestCase {
     private var diagnostics: URL!
@@ -15,6 +17,17 @@ final class FeedbackCaptureTests: XCTestCase {
     private var clock = ContinuousClock.now
     private var snapshots = 0
     private var capture: FeedbackCapture!
+    private var sheet: RecordingSheet!
+    private var engine: FeedbackGamePause.EngineState?
+    private var pausePresses = 0
+    private let logReads = Counter()
+
+    final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func add() { lock.withLock { count += 1 } }
+        var value: Int { lock.withLock { count } }
+    }
 
     override func setUp() async throws {
         let id = UUID().uuidString
@@ -33,6 +46,7 @@ final class FeedbackCaptureTests: XCTestCase {
     }
 
     private func makeCapture(offerDuration: TimeInterval = 60) {
+        sheet = RecordingSheet()
         capture = FeedbackCapture(
             defaults: defaults, center: center, store: store,
             banner: FeedbackBanner(offerDuration: offerDuration),
@@ -40,7 +54,39 @@ final class FeedbackCaptureTests: XCTestCase {
             takeSnapshot: { [unowned self] _ in
                 snapshots += 1
                 return Self.snapshot(number: snapshots)
+            },
+            sheet: sheet,
+            pause: FeedbackGamePause(read: { [unowned self] in engine },
+                                     pressPause: { [unowned self] in pausePresses += 1 }),
+            logTails: { [logReads] in
+                logReads.add()
+                return FeedbackLogTails(breadcrumbs: "crumb\n", sessionTail: "tail\n")
             })
+    }
+
+    /// Stands in for the sheet's window: keeps what it was handed, and Save
+    /// and Cancel are called the way the sheet's buttons call them.
+    final class RecordingSheet: FeedbackSheetPresenting {
+        private(set) var draft: FeedbackDraft?
+        private(set) var presented = 0
+        private(set) var dismissed = 0
+        private var save: (@MainActor () -> Void)?
+        private var cancel: (@MainActor () -> Void)?
+
+        var isUp: Bool { presented > dismissed }
+
+        func present(_ draft: FeedbackDraft, save: @escaping @MainActor () -> Void,
+                     cancel: @escaping @MainActor () -> Void) {
+            self.draft = draft
+            self.save = save
+            self.cancel = cancel
+            presented += 1
+        }
+
+        func dismiss() { dismissed += 1 }
+
+        func tapSave() { save?() }
+        func tapCancel() { cancel?() }
     }
 
     /// Told apart by the window width in the report.
@@ -128,38 +174,117 @@ final class FeedbackCaptureTests: XCTestCase {
         XCTAssertEqual(snapshots, 1)
     }
 
-    // MARK: The banner
+    // MARK: The banner and the sheet
 
-    func testAScreenshotShowsTheBannerAndSavesNothingUntilAddToFeedback() async throws {
+    func testAScreenshotShowsTheBannerAndAddNoteOpensTheSheetOnThatCapture() throws {
         switchOn()
         takeScreenshot()
         XCTAssertEqual(bannerWindows.count, 1)
         XCTAssertEqual(bannerText, "Screenshot taken")
-        XCTAssertEqual(store.list(), [], "a report exists before Add to Feedback")
+        XCTAssertEqual((find("feedbackAddButton") as? UIButton)?.configuration?.title, "Add Note")
+        XCTAssertFalse(sheet.isUp, "the sheet opened before Add Note")
 
         try press("feedbackAddButton")
-        await wait("Add to Feedback never said it saved") { self.bannerText == "Saved report" }
+        XCTAssertTrue(bannerWindows.isEmpty, "the banner stayed up over the sheet")
+        XCTAssertTrue(sheet.isUp, "Add Note opened no sheet")
+        XCTAssertEqual(sheet.draft?.snapshot.report, Self.snapshot(number: 1).report)
+        XCTAssertEqual(sheet.draft?.note, "")
+        XCTAssertEqual(sheet.draft?.includesLogTail, true, "the log tail starts switched on")
+        XCTAssertEqual(store.list(), [], "a report exists before Save")
+    }
+
+    func testSaveWritesTheReportWithTheNoteAndSaysSo() async throws {
+        switchOn()
+        takeScreenshot()
+        try press("feedbackAddButton")
+        let draft = try XCTUnwrap(sheet.draft)
+        draft.note = "  The fire button sits on the fold.\nSecond line\n "
+        sheet.tapSave()
+        XCTAssertFalse(sheet.isUp, "Save left the sheet up")
+        XCTAssertNil(capture.draft)
+
+        await wait("Save never said it saved") { self.bannerText == "Saved report" }
         XCTAssertEqual(store.list().count, 1)
         let saved = try store.read(id: XCTUnwrap(store.list().first).id)
-        XCTAssertEqual(saved.report.note, "")
-        XCTAssertEqual(saved.report, Self.snapshot(number: 1).report)
+        XCTAssertEqual(saved.report.note, "The fire button sits on the fold.\nSecond line")
+        var expected = Self.snapshot(number: 1).report
+        expected.note = saved.report.note
+        XCTAssertEqual(saved.report, expected)
         XCTAssertNotNil(UIImage(contentsOfFile: try XCTUnwrap(saved.screenshot).path))
-        // The tester has not been asked about the logs, so they are not in it.
-        XCTAssertNil(saved.breadcrumbs)
-        XCTAssertNil(saved.sessionTail)
+        XCTAssertEqual(try String(contentsOf: XCTUnwrap(saved.breadcrumbs), encoding: .utf8), "crumb\n")
+        XCTAssertEqual(try String(contentsOf: XCTUnwrap(saved.sessionTail), encoding: .utf8), "tail\n")
+        XCTAssertEqual(capture.reports.entries.map(\.id), store.list().map(\.id),
+                       "the list in Settings was not read again")
 
         await wait("\"Saved report\" never went away") { self.bannerWindows.isEmpty }
         XCTAssertEqual(store.list().count, 1)
     }
 
-    func testPressingAddTwiceSavesOneReport() async throws {
+    /// Issue #691: switching the log tail off leaves both log files out.
+    func testWithTheLogTailOffTheReportHasNeitherLogFile() async throws {
+        switchOn()
+        takeScreenshot()
+        try press("feedbackAddButton")
+        try XCTUnwrap(sheet.draft).includesLogTail = false
+        sheet.tapSave()
+        await wait("never saved") { self.bannerText == "Saved report" }
+        let saved = try store.read(id: XCTUnwrap(store.list().first).id)
+        XCTAssertNil(saved.breadcrumbs)
+        XCTAssertNil(saved.sessionTail)
+        XCTAssertNotNil(saved.screenshot)
+        let files = try FileManager.default.contentsOfDirectory(atPath: saved.folder.path).sorted()
+        XCTAssertEqual(files, [FeedbackReportStore.reportFileName, FeedbackReportStore.screenshotFileName])
+        XCTAssertEqual(logReads.value, 0, "the logs were read for a report that leaves them out")
+    }
+
+    func testCancelWritesNothing() async throws {
+        switchOn()
+        takeScreenshot()
+        try press("feedbackAddButton")
+        try XCTUnwrap(sheet.draft).note = "never mind"
+        sheet.tapCancel()
+        XCTAssertFalse(sheet.isUp, "Cancel left the sheet up")
+        XCTAssertNil(capture.draft)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(store.list(), [])
+        XCTAssertTrue(bannerWindows.isEmpty, "Cancel put a banner up")
+        // Save after Cancel, as a second tap that arrives late, does nothing.
+        sheet.tapSave()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(store.list(), [])
+    }
+
+    func testPressingAddNoteTwiceOpensOneSheet() async throws {
         switchOn()
         takeScreenshot()
         let add = try XCTUnwrap(find("feedbackAddButton") as? UIButton)
         add.sendActions(for: .primaryActionTriggered)
         add.sendActions(for: .primaryActionTriggered)
+        XCTAssertEqual(sheet.presented, 1)
+        sheet.tapSave()
+        sheet.tapSave()
         await wait("never saved") { self.bannerText == "Saved report" }
         XCTAssertEqual(store.list().count, 1)
+    }
+
+    func testAScreenshotWhileTheSheetIsOpenOffersNothing() throws {
+        switchOn()
+        takeScreenshot()
+        try press("feedbackAddButton")
+        takeScreenshot()
+        XCTAssertEqual(snapshots, 1, "the sheet itself was captured")
+        XCTAssertTrue(bannerWindows.isEmpty, "a banner came up over the sheet")
+        XCTAssertEqual(sheet.draft?.snapshot.report, Self.snapshot(number: 1).report)
+    }
+
+    func testSwitchingOffWithTheSheetOpenClosesItAndWritesNothing() throws {
+        switchOn()
+        takeScreenshot()
+        try press("feedbackAddButton")
+        switchOn(false)
+        XCTAssertFalse(sheet.isUp)
+        XCTAssertNil(capture.draft)
+        XCTAssertEqual(store.list(), [])
     }
 
     func testDismissSavesNothing() async throws {
@@ -168,6 +293,7 @@ final class FeedbackCaptureTests: XCTestCase {
         try press("feedbackDismissButton")
         await wait("the banner stayed up after Dismiss") { self.bannerWindows.isEmpty }
         XCTAssertEqual(store.list(), [])
+        XCTAssertFalse(sheet.isUp)
     }
 
     func testTimingOutSavesNothing() async {
@@ -178,6 +304,43 @@ final class FeedbackCaptureTests: XCTestCase {
         XCTAssertEqual(bannerWindows.count, 1)
         await wait("the banner never timed out") { self.bannerWindows.isEmpty }
         XCTAssertEqual(store.list(), [])
+        XCTAssertFalse(sheet.isUp)
+    }
+
+    // MARK: The game under the sheet
+
+    private static let level = FeedbackGamePause.EngineState(inLevel: true, menuActive: false, paused: false)
+
+    func testTheSheetPausesALevelAndResumesItOnSave() async throws {
+        engine = Self.level
+        switchOn()
+        takeScreenshot()
+        XCTAssertEqual(pausePresses, 0, "the banner paused the game")
+        try press("feedbackAddButton")
+        XCTAssertEqual(pausePresses, 1, "opening the sheet did not pause the level")
+        engine?.paused = true
+        sheet.tapSave()
+        XCTAssertEqual(pausePresses, 2, "saving did not resume the level")
+        await wait("never saved") { self.bannerText == "Saved report" }
+    }
+
+    func testTheSheetResumesALevelOnCancel() throws {
+        engine = Self.level
+        switchOn()
+        takeScreenshot()
+        try press("feedbackAddButton")
+        engine?.paused = true
+        sheet.tapCancel()
+        XCTAssertEqual(pausePresses, 2)
+    }
+
+    func testTheSheetLeavesAGameThePlayerPausedAsItWas() throws {
+        engine = FeedbackGamePause.EngineState(inLevel: true, menuActive: false, paused: true)
+        switchOn()
+        takeScreenshot()
+        try press("feedbackAddButton")
+        sheet.tapCancel()
+        XCTAssertEqual(pausePresses, 0)
     }
 
     // MARK: Two notifications, one screenshot
@@ -188,6 +351,8 @@ final class FeedbackCaptureTests: XCTestCase {
         XCTAssertEqual(snapshots, 1, "one screenshot was captured twice")
         XCTAssertEqual(bannerWindows.count, 1)
         try press("feedbackAddButton")
+        XCTAssertEqual(sheet.presented, 1)
+        sheet.tapSave()
         await wait("never saved") { self.bannerText == "Saved report" }
         XCTAssertEqual(store.list().count, 1, "one screenshot became two reports")
     }
@@ -199,6 +364,8 @@ final class FeedbackCaptureTests: XCTestCase {
         XCTAssertEqual(snapshots, 2)
         XCTAssertEqual(bannerWindows.count, 1, "banners stacked")
         try press("feedbackAddButton")
+        XCTAssertEqual(sheet.draft?.snapshot.report, Self.snapshot(number: 2).report)
+        sheet.tapSave()
         await wait("never saved") { self.bannerText == "Saved report" }
         XCTAssertEqual(store.list().map(\.report), [Self.snapshot(number: 2).report])
     }

@@ -32,6 +32,10 @@ final class SettingsPresentation {
         case about
         case license(title: String, filename: String)
         case usageSummary
+        #if DEBUG
+        /// The Debug-only list of saved feedback reports (#691).
+        case feedbackReports
+        #endif
     }
 
     var path: [Route] = []

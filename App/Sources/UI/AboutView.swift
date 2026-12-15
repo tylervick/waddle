@@ -88,6 +88,11 @@ struct AboutView: View {
                     }
                     .accessibilityIdentifier("viewUsageSummaryButton")
                 }
+                #if DEBUG
+                // The Debug-only feedback reports (#691), with their own
+                // caption: they are not part of the export above.
+                FeedbackReportsRow(navigatesByRoute: presentation != nil)
+                #endif
             } header: {
                 WaddleSectionHeader("Diagnostics")
             }

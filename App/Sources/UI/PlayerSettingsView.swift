@@ -163,6 +163,9 @@ struct PlayerSettingsView: View {
                 case .about: AboutView(library: library, presentation: shown)
                 case .license(let title, let filename): LicenseTextView(title: title, filename: filename)
                 case .usageSummary: UsageSummaryView(presentation: shown)
+                #if DEBUG
+                case .feedbackReports: FeedbackReportsView()
+                #endif
                 }
             }
         }
