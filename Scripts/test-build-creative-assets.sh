@@ -39,7 +39,9 @@ pass "Freedoom's freedoom1.wad is staged"
 "$PY_LOCKED" "$LOCKED_SCRIPT" --out-dir "$TMP" --universal >/dev/null || fail "the generator exited non-zero"
 pass "the generator runs, with every element inside its safe area"
 
-"$PY_LOCKED" - "$TMP" docs/app-store/creative-assets <<'PY' || exit 1
+# The comparison, kept in a file so the cases below can run it against
+# tampered copies of the committed images.
+cat > "$TMP/compare.py" <<'PY'
 import sys
 from pathlib import Path
 import numpy as np
@@ -53,16 +55,51 @@ for name, size in sizes.items():
     if name == "universal":
         continue  # drawn on request, not committed
     kept = Image.open(committed / f"{name}.png")
-    if kept.size != size or kept.mode != "RGB" or "transparency" in kept.info:
-        sys.exit(f"FAIL: the committed {name}.png is {kept.size} {kept.mode}, expected an opaque {size}")
-    # A little room for another machine's floating point: a dithered cell may
-    # land on the neighbouring green. Changed artwork moves far more than this.
-    off = (np.abs(np.asarray(image).astype(int) - np.asarray(kept).astype(int)).max(2) > 2).mean()
-    if off > 0.001:
-        sys.exit(f"FAIL: the committed {name}.png is not what the generator draws ({off:.2%} of pixels differ); "
+    if kept.format != "PNG" or kept.size != size or kept.mode != "RGB" or "transparency" in kept.info:
+        sys.exit(f"FAIL: the committed {name}.png is {kept.format} {kept.size} {kept.mode}, "
+                 f"expected an opaque {size} PNG")
+    # Exact: the generator has no randomness and no dithering, so the same
+    # pinned inputs and locked packages draw the same pixels on any machine.
+    # Any tolerance would let a small edit to the artwork through.
+    off = int((np.asarray(image) != np.asarray(kept)).any(2).sum())
+    if off:
+        sys.exit(f"FAIL: the committed {name}.png is not what the generator draws ({off} pixels differ); "
                  "run Scripts/build-creative-assets.py and commit the result")
 PY
+"$PY_LOCKED" "$TMP/compare.py" "$TMP" docs/app-store/creative-assets || exit 1
 pass "the committed images are what it draws, at the store's sizes, with no alpha"
+
+# The comparison refuses a committed image with one pixel changed, and one
+# that is not a PNG under a .png name.
+for name in product-page-header search-results; do
+    rm -rf "$TMP/tampered" && mkdir "$TMP/tampered"
+    cp docs/app-store/creative-assets/*.png "$TMP/tampered/"
+    "$PY_LOCKED" - "$TMP/tampered/$name.png" <<'PY'
+import sys
+from PIL import Image
+image = Image.open(sys.argv[1])
+r, g, b = image.getpixel((1000, 1000))
+image.putpixel((1000, 1000), (r ^ 1, g, b))
+image.save(sys.argv[1])
+PY
+    if "$PY_LOCKED" "$TMP/compare.py" "$TMP" "$TMP/tampered" 2> "$TMP/tampered.err"; then
+        fail "a committed $name.png with one pixel changed was accepted"
+    fi
+    grep -q "$name.png is not what the generator draws (1 pixels differ)" "$TMP/tampered.err" \
+        || fail "the one-pixel change to $name.png was refused for another reason: $(cat "$TMP/tampered.err")"
+done
+pass "a committed image with one pixel changed is refused"
+
+rm -rf "$TMP/tampered" && mkdir "$TMP/tampered"
+cp docs/app-store/creative-assets/*.png "$TMP/tampered/"
+"$PY_LOCKED" -c 'import sys; from PIL import Image; Image.open(sys.argv[1]).save(sys.argv[1], "TIFF")' \
+    "$TMP/tampered/search-results.png"
+if "$PY_LOCKED" "$TMP/compare.py" "$TMP" "$TMP/tampered" 2> "$TMP/tampered.err"; then
+    fail "a committed search-results.png that is not a PNG was accepted"
+fi
+grep -q "committed search-results.png is TIFF" "$TMP/tampered.err" \
+    || fail "the non-PNG search-results.png was refused for another reason: $(cat "$TMP/tampered.err")"
+pass "a committed image that is not a PNG is refused"
 
 # The safe-area refusal, on a copy with the caption set too large to fit.
 mkdir -p "$TMP/copy/Scripts" "$TMP/copy/Design"
