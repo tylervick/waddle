@@ -252,6 +252,9 @@ struct WaddleApp: App {
             if let container, let library, let importer {
                 ContentView(library: library, importer: importer)
                     .task {
+                        #if DEBUG
+                        FeedbackCapture.shared.start(library: library)
+                        #endif
                         await runLaunchPass()
                         #if DEBUG || WADDLE_PROFILE_HARNESS
                         ProfileHarness.adoptionFinished = true
