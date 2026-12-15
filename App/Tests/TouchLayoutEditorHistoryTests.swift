@@ -308,6 +308,7 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
         XCTAssertEqual(draft.overrides, opened)
         XCTAssertEqual(offered(), [false, false, false])
 
+        let home = view.frame(for: .fire)
         drag(.fire, by: CGVector(dx: -120, dy: -80), on: view, draft: draft)
         XCTAssertEqual(offered(), [true, false, true], "after a drag")
         draft.undo()
@@ -317,7 +318,10 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
 
         // Dragged back by hand to where it was: there are steps to undo,
         // and nothing differs from how the editor opened.
-        drag(.fire, by: CGVector(dx: 120, dy: 80), on: view, draft: draft)
+        // Aimed at where FIRE began, not back by the vector it went: the
+        // first drag may have been pulled into line on the way (issue #679).
+        let away = view.frame(for: .fire)
+        drag(.fire, by: CGVector(dx: home.midX - away.midX, dy: home.midY - away.midY), on: view, draft: draft)
         XCTAssertEqual(draft.overrides, opened, "the premise: the second drag undid the first")
         XCTAssertEqual(offered(), [true, false, false], "back where it was by hand")
 
