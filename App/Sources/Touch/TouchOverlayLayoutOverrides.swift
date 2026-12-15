@@ -13,6 +13,11 @@ import Foundation
 /// bigger on a phone is as much bigger on an iPad. A control with no entry
 /// is drawn at its `baseDiameter`.
 ///
+/// And how strongly the player wants each button drawn (issue #702): an
+/// opacity in `opacityRange`, in a table of its own under `opacity` for the
+/// reason sizes have one. A control with no entry is drawn as it always
+/// has been.
+///
 /// This is one layout. The player has three, one for each shape the
 /// window can have (`TouchOverlayLayoutSet`, issue #677), and that is what
 /// is stored and read.
@@ -33,6 +38,14 @@ struct TouchOverlayLayoutOverrides: Equatable {
     /// Diameters in reference points, each within `diameterRange` and none
     /// equal to its control's `baseDiameter`.
     private(set) var diameters: [TouchOverlayControl: CGFloat]
+    /// Opacities, each within `opacityRange` and none 1.
+    private(set) var opacities: [TouchOverlayControl: CGFloat]
+
+    /// The faintest a button can be made, and the default, which is as
+    /// buttons have always been drawn. At 40 percent the label is still
+    /// read at a glance over the dimmed picture and over the bright status
+    /// bar; at 30 a button over the sky is a smudge (issue #702).
+    static let opacityRange: ClosedRange<CGFloat> = 0.4...1
 
     /// The smallest and largest a button can be made, in reference points.
     /// 44 is the smallest target Apple's guidelines call hittable;
@@ -43,16 +56,19 @@ struct TouchOverlayLayoutOverrides: Equatable {
     static let diameterRange: ClosedRange<CGFloat> = 44...160
 
     init(offsets: [TouchOverlayControl: CGPoint] = [:],
-         diameters: [TouchOverlayControl: CGFloat] = [:]) {
+         diameters: [TouchOverlayControl: CGFloat] = [:],
+         opacities: [TouchOverlayControl: CGFloat] = [:]) {
         self.offsets = offsets.filter { $0.value.x.isFinite && $0.value.y.isFinite }
         self.diameters = [:]
+        self.opacities = [:]
         for (control, diameter) in diameters { setDiameter(diameter, for: control) }
+        for (control, opacity) in opacities { setOpacity(opacity, for: control) }
     }
 
     /// The shipped layout: nothing moved, nothing resized.
     static let none = TouchOverlayLayoutOverrides()
 
-    var isEmpty: Bool { offsets.isEmpty && diameters.isEmpty }
+    var isEmpty: Bool { offsets.isEmpty && diameters.isEmpty && opacities.isEmpty }
 
     /// The diameter the player gave `control`, in reference points, or nil
     /// when it is its default size.
@@ -76,6 +92,28 @@ struct TouchOverlayLayoutOverrides: Equatable {
         }
     }
 
+    /// The opacity the player gave `control`, or nil when it is drawn as
+    /// it always has been.
+    func opacity(for control: TouchOverlayControl) -> CGFloat? {
+        opacities[control]
+    }
+
+    /// Stores `opacity` clamped into `opacityRange`: a value under the
+    /// limit, which a build with a lower one may have written, is read as
+    /// the limit. Nil, a non-finite value or 1 removes the entry.
+    mutating func setOpacity(_ opacity: CGFloat?, for control: TouchOverlayControl) {
+        guard let opacity, opacity.isFinite else {
+            opacities.removeValue(forKey: control)
+            return
+        }
+        let clamped = min(max(opacity, Self.opacityRange.lowerBound), Self.opacityRange.upperBound)
+        if clamped == Self.opacityRange.upperBound {
+            opacities.removeValue(forKey: control)
+        } else {
+            opacities[control] = clamped
+        }
+    }
+
     /// The control's offset, or nil when it sits at its default. Setting nil
     /// (or a non-finite point, which could put a button nowhere) removes it.
     subscript(control: TouchOverlayControl) -> CGPoint? {
@@ -92,6 +130,9 @@ struct TouchOverlayLayoutOverrides: Equatable {
     /// The key of the sizes table inside the stored object. Not a control's
     /// identifier, and must never become one.
     static let sizesKey = "sizes"
+    /// The key of the opacities table, beside `sizes` and for the same
+    /// reason.
+    static let opacityKey = "opacity"
 
     /// One layout as a JSON object, which is how it is stored: on its own
     /// before there were three (issue #677), and as one of
@@ -105,6 +146,11 @@ struct TouchOverlayLayoutOverrides: Equatable {
             var sizes: [String: Double] = [:]
             for (control, diameter) in diameters { sizes[control.rawValue] = Double(diameter) }
             object[Self.sizesKey] = sizes
+        }
+        if !opacities.isEmpty {
+            var table: [String: Double] = [:]
+            for (control, opacity) in opacities { table[control.rawValue] = Double(opacity) }
+            object[Self.opacityKey] = table
         }
         return object
     }
@@ -135,18 +181,23 @@ struct TouchOverlayLayoutOverrides: Equatable {
         // A size outside the range is clamped by the initializer rather than
         // dropped: a build with a wider range wrote it, and the nearest size
         // this one allows is closer to what the player chose than the default.
-        var diameters: [TouchOverlayControl: CGFloat] = [:]
-        if let sizes = object[Self.sizesKey] as? [String: Any] {
-            for (key, value) in sizes {
-                // `as? Double` alone would take `true` for 1.
-                guard let control = TouchOverlayControl(rawValue: key),
-                      let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-                      number.doubleValue.isFinite
-                else { continue }
-                diameters[control] = CGFloat(number.doubleValue)
-            }
+        self.init(offsets: offsets, diameters: Self.table(object[Self.sizesKey]),
+                  opacities: Self.table(object[Self.opacityKey]))
+    }
+
+    /// A table of a number for each control, the numbers as stored: the
+    /// initializer clamps them.
+    private static func table(_ value: Any?) -> [TouchOverlayControl: CGFloat] {
+        var table: [TouchOverlayControl: CGFloat] = [:]
+        for (key, value) in value as? [String: Any] ?? [:] {
+            // `as? Double` alone would take `true` for 1.
+            guard let control = TouchOverlayControl(rawValue: key),
+                  let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  number.doubleValue.isFinite
+            else { continue }
+            table[control] = CGFloat(number.doubleValue)
         }
-        self.init(offsets: offsets, diameters: diameters)
+        return table
     }
 }
 

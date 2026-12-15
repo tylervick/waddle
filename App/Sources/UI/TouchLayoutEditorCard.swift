@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The card that opens beside the selected control (issue #678): its name,
-/// a Size slider with the size, Reset, and a warning while the control lies
-/// over another. The arrows step through the controls, so none has to be
+/// a Size slider with the size, an Opacity slider (issue #702), Reset, and a
+/// warning while the control lies over another. The arrows step through the controls, so none has to be
 /// hit on the canvas.
 ///
 /// It is the only thing on screen that changes a size. The slider stands
@@ -14,6 +14,10 @@ struct TouchLayoutEditorCard: View {
     /// and the words need more across.
     static let accessibilityWidth: CGFloat = 400
     static let padding: CGFloat = 16
+    /// A slider's row, as the mockup has it: the thumb is 28 pt, and the
+    /// two rows together are less than two rows of 44, which is what lets
+    /// the card stand above the weapon buttons on a phone held sideways.
+    static let sliderRowHeight: CGFloat = 36
 
     @Bindable var draft: TouchLayoutEditorDraft
     let control: TouchOverlayControl
@@ -57,6 +61,11 @@ struct TouchLayoutEditorCard: View {
     /// The drawn size as a whole percentage of the control's default.
     static func percent(of control: TouchOverlayControl, in layout: TouchOverlayLayout) -> Int {
         Int((diameter(of: control, in: layout) / control.baseDiameter * 100).rounded())
+    }
+
+    /// How strongly the control is drawn, as a whole percentage.
+    static func opacityPercent(of control: TouchOverlayControl, in layout: TouchOverlayLayout) -> Int {
+        Int((layout.opacity(for: control) * 100).rounded())
     }
 
     /// The range the slider for `control` offers, or nil when there is
@@ -140,12 +149,17 @@ private struct TouchLayoutEditorCardRows: View {
         VStack(alignment: .leading, spacing: 0) {
             if typeSize.isAccessibilitySize {
                 chooser
-                HStack { label; Spacer(); value }
+                HStack { label("Size"); Spacer(); value(percent) }
                 slider
+                HStack { label("Opacity"); Spacer(); value(opacityPercent) }
+                opacitySlider
                 reset
             } else {
                 HStack(spacing: 8) { chooser; Spacer(minLength: 8); reset }
-                HStack(spacing: 12) { label; slider; value }
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 0) {
+                    GridRow { label("Size"); slider; value(percent) }
+                    GridRow { label("Opacity"); opacitySlider; value(opacityPercent) }
+                }
             }
             let others = TouchLayoutEditorCard.overlapped(by: control, in: layout)
             if let warning = TouchLayoutEditorCard.warning(for: control, over: others,
@@ -159,8 +173,8 @@ private struct TouchLayoutEditorCardRows: View {
             }
         }
         .padding(.horizontal, TouchLayoutEditorCard.padding)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
     }
 
     /// ‹ Fire ›. The chevrons' touch areas reach the card's edge.
@@ -209,11 +223,13 @@ private struct TouchLayoutEditorCardRows: View {
         .accessibilityIdentifier("layoutEditorCardReset")
     }
 
-    private var label: some View {
-        Text("Size").font(.subheadline).foregroundStyle(TouchLayoutEditorStyle.secondaryText)
+    private func label(_ text: String) -> some View {
+        Text(text).font(.subheadline).foregroundStyle(TouchLayoutEditorStyle.secondaryText)
     }
 
-    private var value: some View {
+    private var opacityPercent: Int { TouchLayoutEditorCard.opacityPercent(of: control, in: layout) }
+
+    private func value(_ percent: Int) -> some View {
         Text("\(percent)%")
             .font(.subheadline)
             .monospacedDigit()
@@ -245,8 +261,27 @@ private struct TouchLayoutEditorCardRows: View {
                         min(max(now + by, CGFloat(range.lowerBound)), CGFloat(range.upperBound)), for: control)
                 }
                 .accessibilityIdentifier("layoutEditorSizeSlider")
-                .frame(minHeight: 44)
+                .frame(minHeight: TouchLayoutEditorCard.sliderRowHeight)
         }
+    }
+
+    /// From the faintest a control may be to as it has always been drawn,
+    /// in whole percents, unstepped for the reason the Size slider is.
+    private var opacitySlider: some View {
+        let range = TouchOverlayLayoutOverrides.opacityRange
+        return Slider(value: Binding(
+            get: { Double(layout.opacity(for: control)) },
+            set: { draft.overrides.setOpacity(CGFloat(($0 * 100).rounded() / 100), for: control) }),
+                      in: Double(range.lowerBound)...Double(range.upperBound),
+                      label: { Text("\(name) opacity") },
+                      onEditingChanged: { draft.slide(began: $0) })
+            .accessibilityValue("\(opacityPercent) percent")
+            .accessibilityAdjustableAction { direction in
+                let by: CGFloat = direction == .increment ? 0.05 : -0.05
+                draft.overrides.setOpacity(layout.opacity(for: control) + by, for: control)
+            }
+            .accessibilityIdentifier("layoutEditorOpacitySlider")
+            .frame(minHeight: TouchLayoutEditorCard.sliderRowHeight)
     }
 }
 
@@ -260,6 +295,12 @@ enum TouchLayoutEditorCardSpot {
     /// tall: there the height is what is scarce, and the picture is under
     /// whatever stands above the controls.
     static let besideBonus: CGFloat = 60
+    /// What a point of being out of level with the control costs a card
+    /// beside it, against a point further away. Under 1, so that a card
+    /// kept from being level by a neighbour below (the weapon buttons, with
+    /// USE under the card) stays beside its control rather than going round
+    /// the neighbour; the card with both sliders is that much taller.
+    static let levelWeight: CGFloat = 0.6
 
     /// The control a card is placed for, in the safe area's coordinates, as
     /// everything here is.
@@ -304,13 +345,33 @@ enum TouchLayoutEditorCardSpot {
         let wanted = min(wanted, room.width)
         let beside = max(control.reach.minX - gap - room.minX, room.maxX - control.reach.maxX - gap)
         guard beside < wanted, beside >= narrowest else { return wanted }
-        return tallest(width: wanted, for: control, chrome: chrome, in: bounds) >= shortest ? wanted : beside
+        return roomiest(width: wanted, for: control, chrome: chrome, in: bounds) >= shortest ? wanted : beside
     }
 
     /// The tallest a card `width` wide may be and still have somewhere to
-    /// stand whatever size the control is given: the most there is above
-    /// it, below it, or beside it.
-    static func tallest(width: CGFloat, for control: Control, chrome: CGRect, in bounds: CGRect) -> CGFloat {
+    /// stand whatever size the control is given, clear of the toolbar and
+    /// of every neighbour if a card of the least height can be. Where none
+    /// can, the most room there is (`roomiest`), and the card covers what
+    /// it must.
+    static func tallest(width: CGFloat, for control: Control, neighbours: [CGRect],
+                        chrome: CGRect, in bounds: CGRect) -> CGFloat {
+        let most = roomiest(width: width, for: control, chrome: chrome, in: bounds)
+        func isClear(_ height: CGFloat) -> Bool {
+            placed(CGSize(width: width, height: height), beside: control, neighbours: neighbours,
+                   chrome: chrome, in: bounds).cost.prefix(3).allSatisfy { $0 == 0 }
+        }
+        guard most > shortest, !isClear(most), isClear(shortest) else { return most }
+        var clear = shortest, covering = most
+        while covering - clear > 1 {
+            let middle = ((clear + covering) / 2).rounded()
+            if isClear(middle) { clear = middle } else { covering = middle }
+        }
+        return clear
+    }
+
+    /// The most room there is for a card `width` wide whatever size the
+    /// control is given: above it, below it, or beside it.
+    static func roomiest(width: CGFloat, for control: Control, chrome: CGRect, in bounds: CGRect) -> CGFloat {
         let room = bounds.insetBy(dx: margin, dy: margin)
         let top = top(room, chrome), reach = control.reach
         let above = reach.minY - gap - top
@@ -335,6 +396,14 @@ enum TouchLayoutEditorCardSpot {
     /// level with the selected control. So those are the places tried.
     static func frame(for size: CGSize, beside control: Control, neighbours: [CGRect],
                       chrome: CGRect, in bounds: CGRect) -> CGRect {
+        placed(size, beside: control, neighbours: neighbours, chrome: chrome, in: bounds).card
+    }
+
+    /// `frame(for:beside:neighbours:chrome:in:)`, and what the place costs:
+    /// over its control, over the toolbar, over the neighbours (each zero
+    /// when clear), and how far off.
+    static func placed(_ size: CGSize, beside control: Control, neighbours: [CGRect],
+                       chrome: CGRect, in bounds: CGRect) -> (card: CGRect, cost: [CGFloat]) {
         let room = bounds.insetBy(dx: margin, dy: margin)
         let frame = control.frame, reach = control.reach
         func spots(_ low: CGFloat, _ high: CGFloat, _ length: CGFloat, _ middle: CGFloat,
@@ -370,7 +439,7 @@ enum TouchLayoutEditorCardSpot {
         func cost(_ card: CGRect) -> [CGFloat] {
             let dx = max(frame.minX - card.maxX, card.minX - frame.maxX, 0)
             let dy = max(frame.minY - card.maxY, card.minY - frame.maxY, 0)
-            let off = dx > 0 ? abs(card.midY - frame.midY) * 0.8 : abs(card.midX - frame.midX) * 0.05
+            let off = dx > 0 ? abs(card.midY - frame.midY) * Self.levelWeight : abs(card.midX - frame.midX) * 0.05
             return [
                 isOff(card) ? 0 : 1 + area(card, frame).rounded(),
                 area(card, chrome.insetBy(dx: -gap + 1, dy: -gap + 1)).rounded(),
@@ -387,7 +456,7 @@ enum TouchLayoutEditorCardSpot {
                 best = (cost, card)
             }
         }
-        return best?.card ?? CGRect(origin: room.origin, size: size)
+        return best.map { ($0.card, $0.cost) } ?? (CGRect(origin: room.origin, size: size), [1, 0, 0, 0])
     }
 
     /// `card`, placed when its control was smaller, moved up or down just
@@ -421,7 +490,8 @@ struct TouchLayoutEditorCardPlacement: Layout {
     func frame(in bounds: CGSize, spare: CGFloat, measure: (CGSize) -> CGSize) -> CGRect {
         let bounds = CGRect(origin: .zero, size: bounds)
         let width = TouchLayoutEditorCardSpot.width(width, for: placedFor, chrome: chrome, in: bounds)
-        let tallest = TouchLayoutEditorCardSpot.tallest(width: width, for: placedFor, chrome: chrome, in: bounds)
+        let tallest = TouchLayoutEditorCardSpot.tallest(width: width, for: placedFor, neighbours: neighbours,
+                                                        chrome: chrome, in: bounds)
         let height = measure(CGSize(width: width, height: max(tallest - spare, 0))).height
         var card = TouchLayoutEditorCardSpot.pushed(
             TouchLayoutEditorCardSpot.frame(for: CGSize(width: width, height: height + spare), beside: placedFor,

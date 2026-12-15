@@ -277,6 +277,8 @@ final class TouchLayoutEditorCanvas: UIView {
         showOrHideAreas()
         for (control, button) in buttons {
             button.frame = layout.frame(for: control)
+            // As faint as it will be in play (issue #702).
+            button.alpha = layout.opacity(for: control)
         }
         styleRings()
         placeGhost(in: layout)

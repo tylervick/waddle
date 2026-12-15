@@ -917,6 +917,7 @@ final class TouchOverlayView: UIView {
             guard let id = button.accessibilityIdentifier,
                   let control = TouchOverlayControl(rawValue: id) else { continue }
             button.frame = layout.frame(for: control)
+            button.alpha = layout.opacity(for: control)
         }
         let prompt = layout.promptButtonFrames()
         promptNoButton.frame = prompt.no

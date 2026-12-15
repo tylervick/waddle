@@ -291,6 +291,13 @@ struct TouchOverlayLayout {
                       width: diameter, height: diameter)
     }
 
+    /// How strongly `control` is drawn: the player's opacity, or 1, which
+    /// is how every button was drawn before there was a choice (issue
+    /// #702). It changes nothing about where a touch lands.
+    func opacity(for control: TouchOverlayControl) -> CGFloat {
+        overrides.opacity(for: control) ?? 1
+    }
+
     /// The diameter `control` is drawn and hit at. Its default, `baseDiameter`
     /// times `scale`, unless the player resized it; then the player's
     /// diameter times `scale`, never under `minimumDiameter(for:)` and never

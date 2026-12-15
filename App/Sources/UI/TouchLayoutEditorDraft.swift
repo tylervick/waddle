@@ -117,18 +117,20 @@ final class TouchLayoutEditorDraft {
         history.apply(changed)
     }
 
-    /// Whether `control` is anywhere but its default place, or any size but
-    /// its default.
+    /// Whether `control` is anywhere but its default place, or any size or
+    /// opacity but its default.
     func isChanged(_ control: TouchOverlayControl) -> Bool {
         overrides[control] != nil || overrides.diameter(for: control) != nil
+            || overrides.opacity(for: control) != nil
     }
 
-    /// The card's Reset: `control` at its default place and size in the
-    /// layout on screen, as one step.
+    /// The card's Reset: `control` at its default place, size and opacity
+    /// in the layout on screen, as one step.
     func reset(_ control: TouchOverlayControl) {
         apply {
             $0[shape][control] = nil
             $0[shape].setDiameter(nil, for: control)
+            $0[shape].setOpacity(nil, for: control)
         }
     }
 
