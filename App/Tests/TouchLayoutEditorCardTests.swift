@@ -17,6 +17,8 @@ final class TouchLayoutEditorCardTests: XCTestCase {
         var neighbours: [CGRect]
         var chrome: CGRect
         var bounds: CGRect
+        /// The height of the warning the card shows, 0 for none.
+        var warning: CGFloat
 
         var covered: [CGRect] {
             neighbours.filter { circle in
@@ -46,7 +48,6 @@ final class TouchLayoutEditorCardTests: XCTestCase {
                                                    offered: CGSize(width: 2000, height: 2000))
         let chrome = CGRect(x: (space.size.width - pill.width) / 2, y: TouchLayoutEditorToolbar.topPadding,
                             width: pill.width, height: pill.height)
-        let isLarge = size.isAccessibilitySize
         let others = TouchLayoutEditorCard.overlapped(by: control, in: layout)
         let warning = TouchLayoutEditorCard.warning(for: control, over: others,
                                                     named: TouchLayoutEditorCard.glyph(of:))
@@ -55,16 +56,19 @@ final class TouchLayoutEditorCardTests: XCTestCase {
             placedFor: .init(control, in: space, overrides: slidingFrom ?? overrides),
             neighbours: TouchOverlayControl.allCases.filter { $0 != control }.map { space.frame(for: $0, in: layout) },
             chrome: chrome,
-            width: isLarge ? TouchLayoutEditorCard.accessibilityWidth : TouchLayoutEditorCard.width)
+            width: size.isAccessibilitySize ? TouchLayoutEditorCard.accessibilityWidth : TouchLayoutEditorCard.width)
         func height(_ text: String?) -> CGFloat {
             guard let text else { return 0 }
-            return TouchLayoutEditorWindows.fitted(
-                TouchLayoutEditorCard.warningText(text, isLarge: isLarge)
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility1), size,
-                offered: CGSize(width: placement.width - 32, height: 2000)).height
+            let key = "\(size) \(text)"
+            let height = heights[key] ?? TouchLayoutEditorWindows.fitted(
+                TouchLayoutEditorCard.warningRow(text), size,
+                offered: CGSize(width: placement.width - 2 * TouchLayoutEditorCard.padding, height: 2000)).height
+            heights[key] = height
+            return height
         }
-        let card = placement.frame(
-            in: space.size, spare: max(height(TouchLayoutEditorCard.longestWarning) - height(warning), 0)) { offered in
+        let current = height(warning)
+        let card = placement.frame(in: space.size, longest: max(height(TouchLayoutEditorCard.longestWarning), current),
+                                   current: current) { offered in
                 // Measuring is what is slow, and the same card comes up often.
                 let key = "\(size) \(control) \(offered) \(warning ?? "") \(draft.isChanged(control))"
                 let height = heights[key] ?? TouchLayoutEditorWindows.fitted(
@@ -73,7 +77,7 @@ final class TouchLayoutEditorCardTests: XCTestCase {
                 return CGSize(width: offered.width, height: height)
             }
         return Placed(card: card, control: placement.control, neighbours: placement.neighbours, chrome: chrome,
-                      bounds: CGRect(origin: .zero, size: space.size))
+                      bounds: CGRect(origin: .zero, size: space.size), warning: current)
     }
 
     /// At the default places, at the default text size: the card covers
@@ -139,23 +143,36 @@ final class TouchLayoutEditorCardTests: XCTestCase {
     /// One touch of the slider, from the smallest size to the largest: the
     /// control never grows under the card, the card never moves sideways
     /// from under the finger, and it moves up or down only as far as the
-    /// control pushes it.
+    /// control pushes it. Its text stays one size the whole touch, so its
+    /// rows stay one height, whether or not the control has grown on to
+    /// another and the card warns of it: at the accessibility sizes on an
+    /// open Duo a warning that came partway through used to change the
+    /// text size and move the card (review of pull request 703).
     func testTheCardKeepsOffAControlThatGrowsUnderItsSlider() {
-        for window in TouchLayoutEditorWindows.phones + TouchLayoutEditorWindows.duo {
-            for control in TouchOverlayControl.allCases {
-                for start in [TouchOverlayLayoutOverrides.none] + layouts(of: control, in: window).prefix(6) {
-                    let range = window.space.layout().diameterRange(for: control)
-                    var first: CGRect?
-                    for diameter in stride(from: range.lowerBound, through: range.upperBound, by: 29) {
-                        var now = start
-                        now.setDiameter(diameter, for: control)
-                        let placed = place(control, in: window, now, slidingFrom: start)
-                        let name = "\(control.rawValue) at \(diameter), \(window.name): \(placed.card)"
-                        XCTAssertFalse(placed.card.intersects(placed.control.frame), "over its control. \(name)")
-                        XCTAssertTrue(placed.bounds.insetBy(dx: -0.01, dy: -0.01).contains(placed.card), "off screen. \(name)")
-                        let at = first ?? placed.card
-                        XCTAssertEqual(placed.card.minX, at.minX, accuracy: 0.01, "moved sideways. \(name)")
-                        first = at
+        for size in [DynamicTypeSize.large, .accessibility3, .accessibility5] {
+            for window in TouchLayoutEditorWindows.phones + TouchLayoutEditorWindows.duo {
+                for control in TouchOverlayControl.allCases {
+                    for start in [TouchOverlayLayoutOverrides.none] + layouts(of: control, in: window).prefix(6) {
+                        let range = window.space.layout().diameterRange(for: control)
+                        var first: Placed?
+                        for diameter in stride(from: range.lowerBound, through: range.upperBound, by: 29) {
+                            var now = start
+                            now.setDiameter(diameter, for: control)
+                            let placed = place(control, in: window, now, slidingFrom: start, size)
+                            let name = "\(control.rawValue) at \(diameter), \(window.name), \(size): \(placed.card)"
+                            XCTAssertFalse(placed.card.intersects(placed.control.frame), "over its control. \(name)")
+                            XCTAssertTrue(placed.bounds.insetBy(dx: -0.01, dy: -0.01).contains(placed.card),
+                                          "off screen. \(name)")
+                            let at = first ?? placed
+                            XCTAssertEqual(placed.card.minX, at.card.minX, accuracy: 0.01, "moved sideways. \(name)")
+                            XCTAssertEqual(placed.card.width, at.card.width, accuracy: 0.01, "changed width. \(name)")
+                            // Within a pixel: the warning measured alone
+                            // rounds apart from the card round it by 1/3 pt.
+                            // A step of text size is several points.
+                            XCTAssertEqual(placed.card.height - placed.warning, at.card.height - at.warning,
+                                           accuracy: 0.5, "changed its text size. \(name)")
+                            first = at
+                        }
                     }
                 }
             }

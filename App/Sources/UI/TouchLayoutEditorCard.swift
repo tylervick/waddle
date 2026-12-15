@@ -29,13 +29,31 @@ struct TouchLayoutEditorCard: View {
     /// text that fits the height offered. Beside a control on a phone held
     /// sideways there are about 300 pt, and the card has to be whole: a
     /// card that scrolled would hide the slider it is there for.
+    ///
+    /// The warning is under the rows and not among them, at a size of its
+    /// own: the text size is chosen for the rows against the room left when
+    /// the longest warning is kept free (`TouchLayoutEditorCardPlacement`),
+    /// so a warning that comes and goes partway through a touch of the
+    /// slider changes neither the text nor the card's place (review of pull
+    /// request 703).
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            rows
-            rows.dynamicTypeSize(...DynamicTypeSize.accessibility3)
-            rows.dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            rows.dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            rows.dynamicTypeSize(...DynamicTypeSize.large)
+        VStack(alignment: .leading, spacing: 0) {
+            ViewThatFits(in: .vertical) {
+                rows
+                rows.dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                rows.dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                rows.dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                rows.dynamicTypeSize(...DynamicTypeSize.large)
+            }
+            let others = Self.overlapped(by: control, in: layout)
+            if let warning = Self.warning(for: control, over: others, named: Self.glyph(of:)) {
+                Self.warningRow(warning)
+                    .foregroundStyle(TouchLayoutEditorStyle.warning)
+                    .padding(.horizontal, Self.padding)
+                    .accessibilityElement()
+                    .accessibilityLabel(Self.warning(for: control, over: others, named: Self.name(of:)) ?? warning)
+                    .accessibilityIdentifier("layoutEditorCardWarning")
+            }
         }
         .touchLayoutEditorSurface(in: RoundedRectangle(cornerRadius: TouchLayoutEditorStyle.cornerRadius,
                                                        style: .continuous))
@@ -116,15 +134,30 @@ struct TouchLayoutEditorCard: View {
     /// under the card for whichever comes (`TouchLayoutEditorCardPlacement`).
     static let longestWarning = "Overlaps USE, ◀, ▶. They get the touch there."
 
-    /// One line, as the mockup has it, except at the accessibility sizes.
-    static func warningText(_ text: String, isLarge: Bool) -> some View {
+    /// One line, as the mockup has it, except at the accessibility sizes,
+    /// where it wraps. The same view is the card's warning and what the
+    /// placement measures warnings with, so the two cannot disagree.
+    static func warningRow(_ text: String) -> some View {
+        TouchLayoutEditorWarningRow(text: text)
+    }
+}
+
+/// A warning under the card's rows, and its room below.
+struct TouchLayoutEditorWarningRow: View {
+    let text: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let isLarge = typeSize.isAccessibilitySize
         Text(text)
             .font(.footnote)
             .lineLimit(isLarge ? nil : 1)
             .minimumScaleFactor(isLarge ? 1 : 0.7)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 2)
+            .padding(.top, -2)
+            .padding(.bottom, 8)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 
@@ -160,16 +193,6 @@ private struct TouchLayoutEditorCardRows: View {
                     GridRow { label("Size"); slider; value(percent) }
                     GridRow { label("Opacity"); opacitySlider; value(opacityPercent) }
                 }
-            }
-            let others = TouchLayoutEditorCard.overlapped(by: control, in: layout)
-            if let warning = TouchLayoutEditorCard.warning(for: control, over: others,
-                                                           named: TouchLayoutEditorCard.glyph(of:)) {
-                TouchLayoutEditorCard.warningText(warning, isLarge: typeSize.isAccessibilitySize)
-                    .foregroundStyle(TouchLayoutEditorStyle.warning)
-                    .accessibilityElement()
-                    .accessibilityLabel(TouchLayoutEditorCard.warning(
-                        for: control, over: others, named: TouchLayoutEditorCard.name(of:)) ?? warning)
-                    .accessibilityIdentifier("layoutEditorCardWarning")
             }
         }
         .padding(.horizontal, TouchLayoutEditorCard.padding)
@@ -473,10 +496,11 @@ enum TouchLayoutEditorCardSpot {
 
 /// Stands the card beside its control (`TouchLayoutEditorCardSpot`). Takes
 /// all it is offered, and has three subviews: the card, and unseen, the
-/// longest warning and the one the card shows now. The height of the first
-/// less that of the second is kept free under the card, so that the card
-/// has one place whether it warns or not, and the slider does not move from
-/// under the finger when a control grows on to another.
+/// longest warning and the one the card shows now. The card is placed as if
+/// it carried the longest, so that it has one place whether it warns or
+/// not, and its rows are given the room that leaves them, which is the same
+/// whatever the warning: the slider does not move from under the finger
+/// when a control grows on to another, and the text does not change size.
 struct TouchLayoutEditorCardPlacement: Layout {
     /// The control as it is, and as it was when the touch of the slider
     /// that is going on began: what the card was placed for.
@@ -486,16 +510,18 @@ struct TouchLayoutEditorCardPlacement: Layout {
     let chrome: CGRect
     let width: CGFloat
 
-    /// The card's frame, given what it and its warnings measure.
-    func frame(in bounds: CGSize, spare: CGFloat, measure: (CGSize) -> CGSize) -> CGRect {
+    /// The card's frame, given the height of the longest warning and of
+    /// the one it shows now (0 for none), and what the card measures when
+    /// offered a size.
+    func frame(in bounds: CGSize, longest: CGFloat, current: CGFloat, measure: (CGSize) -> CGSize) -> CGRect {
         let bounds = CGRect(origin: .zero, size: bounds)
         let width = TouchLayoutEditorCardSpot.width(width, for: placedFor, chrome: chrome, in: bounds)
         let tallest = TouchLayoutEditorCardSpot.tallest(width: width, for: placedFor, neighbours: neighbours,
                                                         chrome: chrome, in: bounds)
-        let height = measure(CGSize(width: width, height: max(tallest - spare, 0))).height
+        let height = measure(CGSize(width: width, height: max(tallest - longest, 0) + current)).height
         var card = TouchLayoutEditorCardSpot.pushed(
-            TouchLayoutEditorCardSpot.frame(for: CGSize(width: width, height: height + spare), beside: placedFor,
-                                            neighbours: neighbours, chrome: chrome, in: bounds),
+            TouchLayoutEditorCardSpot.frame(for: CGSize(width: width, height: height - current + longest),
+                                            beside: placedFor, neighbours: neighbours, chrome: chrome, in: bounds),
             off: control.frame, from: placedFor.frame)
         card.size.height = height
         return card
@@ -513,7 +539,7 @@ struct TouchLayoutEditorCardPlacement: Layout {
         let warnings = subviews.dropFirst().map {
             $0.sizeThatFits(ProposedViewSize(width: inside, height: nil)).height
         }
-        let frame = frame(in: bounds.size, spare: max(warnings[0] - warnings[1], 0)) {
+        let frame = frame(in: bounds.size, longest: max(warnings[0], warnings[1]), current: warnings[1]) {
             subviews[0].sizeThatFits(ProposedViewSize($0))
         }.offsetBy(dx: bounds.minX, dy: bounds.minY)
         subviews[0].place(at: frame.origin, proposal: ProposedViewSize(frame.size))
@@ -556,12 +582,11 @@ struct TouchLayoutEditorPlacedCard: View {
     @ViewBuilder private func unseen(_ warning: String?) -> some View {
         Group {
             if let warning {
-                TouchLayoutEditorCard.warningText(warning, isLarge: typeSize.isAccessibilitySize)
+                TouchLayoutEditorCard.warningRow(warning)
             } else {
                 Color.clear.frame(height: 0)
             }
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .hidden()
         .accessibilityHidden(true)
     }
