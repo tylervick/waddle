@@ -410,11 +410,13 @@ extension FeedbackReport.TouchSetup {
                   weaponSelector: weaponSelector.rawValue, controlHints: controlHints)
     }
 
-    /// The touch setup as the settings have it now.
-    static func current(defaults: UserDefaults = .standard) -> FeedbackReport.TouchSetup {
+    /// The touch setup as the settings have it now, with the layout of the
+    /// three (`TouchOverlayLayoutSet`) that a window of `shape` draws.
+    static func current(shape: TouchLayoutShape,
+                        defaults: UserDefaults = .standard) -> FeedbackReport.TouchSetup {
         FeedbackReport.TouchSetup(
             scheme: TouchControlScheme.current(defaults: defaults),
-            overrides: TouchOverlayLayoutOverrides.current(defaults: defaults),
+            overrides: TouchOverlayLayoutSet.current(defaults: defaults)[shape],
             tuning: TouchTuning.current(defaults: defaults),
             weaponSelector: WeaponSelectorStyle.current(defaults: defaults),
             controlHints: ControlHintsSetting.current(defaults: defaults))

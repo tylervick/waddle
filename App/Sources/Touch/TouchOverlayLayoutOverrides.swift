@@ -187,9 +187,6 @@ enum TouchLayoutShape: String, CaseIterable, Hashable {
     init(bounds: CGRect, split: HalfOpenSplit? = nil) {
         self.init(windowSize: bounds.size, split: split)
     }
-
-    /// What the player reads: "Upright", "Sideways", "Tabletop".
-    var name: String { rawValue.capitalized }
 }
 
 /// The three layouts, one for each `TouchLayoutShape` (issue #677).
@@ -201,6 +198,14 @@ enum TouchLayoutShape: String, CaseIterable, Hashable {
 /// A layout with nothing moved has no entry, and with all three empty the
 /// key is removed, so "reset" and "never moved" are the same stored state.
 ///
+/// Most players want one arrangement, so the three are kept the same until
+/// the player says otherwise (`sameInEveryShape`): a write to one is then
+/// a write to all. That is the default, and it is also what a player gets
+/// who has never heard of it, with one exception: stored layouts that
+/// already differ are read as kept apart, so nothing is overwritten. Kept
+/// apart while still equal is the one state the layouts cannot say for
+/// themselves, so it is stored, as `"separate": true`.
+///
 /// Read once at overlay-install time like `TouchTuning` and the scheme: a
 /// layout saved mid-session applies to the next session. Tolerant on read:
 /// garbage is no layouts, an unknown shape or a value that is not an object
@@ -208,6 +213,30 @@ enum TouchLayoutShape: String, CaseIterable, Hashable {
 struct TouchOverlayLayoutSet: Equatable {
     /// Only the layouts with something moved or resized.
     private var layouts: [TouchLayoutShape: TouchOverlayLayoutOverrides] = [:]
+
+    /// Whether a change to one layout is a change to all three. While it is
+    /// true the three are equal. See `shareEverywhere(_:)` and `keepApart()`.
+    private(set) var sameInEveryShape = true
+
+    /// Whether the three hold the same arrangement, however they are kept.
+    var areEqual: Bool {
+        let first = self[.upright]
+        return TouchLayoutShape.allCases.allSatisfy { self[$0] == first }
+    }
+
+    /// One arrangement from here on: the one for `shape`, which replaces
+    /// the other two.
+    mutating func shareEverywhere(_ shape: TouchLayoutShape) {
+        let chosen = self[shape]
+        sameInEveryShape = true
+        self[shape] = chosen
+    }
+
+    /// An arrangement for each shape from here on, each starting as it is.
+    mutating func keepApart() { sameInEveryShape = false }
+
+    /// Every layout as shipped, kept as they were kept.
+    mutating func clear() { layouts = [:] }
 
     /// Three shipped layouts.
     static let none = TouchOverlayLayoutSet()
@@ -220,12 +249,20 @@ struct TouchOverlayLayoutSet: Equatable {
         for shape in TouchLayoutShape.allCases { self[shape] = layout }
     }
 
-    var isEmpty: Bool { layouts.isEmpty }
+    /// Nothing moved or resized, and nothing to remember about it.
+    var isEmpty: Bool { layouts.isEmpty && sameInEveryShape }
 
     subscript(shape: TouchLayoutShape) -> TouchOverlayLayoutOverrides {
         get { layouts[shape] ?? .none }
-        set { layouts[shape] = newValue.isEmpty ? nil : newValue }
+        set {
+            let stored = newValue.isEmpty ? nil : newValue
+            for target in sameInEveryShape ? TouchLayoutShape.allCases : [shape] { layouts[target] = stored }
+        }
     }
+
+    /// Beside the shapes in the stored object. Not a shape's name, and must
+    /// never become one; a reader that does not know it drops it.
+    static let separateKey = "separate"
 
     static let userDefaultsKey = "touchOverlayLayouts"
     /// Where the one layout was kept before there were three. Read by
@@ -281,6 +318,7 @@ struct TouchOverlayLayoutSet: Equatable {
     func encoded() -> Data {
         var object: [String: Any] = [:]
         for (shape, layout) in layouts { object[shape.rawValue] = layout.jsonObject }
+        if !sameInEveryShape { object[Self.separateKey] = true }
         // Every value is a finite Double by construction, so this cannot throw.
         return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
     }
@@ -290,11 +328,14 @@ struct TouchOverlayLayoutSet: Equatable {
             return .none
         }
         var set = TouchOverlayLayoutSet()
+        set.keepApart()
         for (key, value) in object {
             guard let shape = TouchLayoutShape(rawValue: key), let layout = value as? [String: Any]
             else { continue }
             set[shape] = TouchOverlayLayoutOverrides(jsonObject: layout)
         }
+        // Layouts that differ are kept apart whatever else is stored.
+        if set.areEqual, object[separateKey] as? Bool != true { set.shareEverywhere(.upright) }
         return set
     }
 }

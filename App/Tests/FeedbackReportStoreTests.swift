@@ -576,9 +576,14 @@ final class FeedbackReportStoreTests: XCTestCase {
         defaults.set(2.0, forKey: TouchTuning.turnSpeedKey)
         var overrides = TouchOverlayLayoutOverrides.none
         overrides[.menu] = CGPoint(x: 4, y: 8)
-        overrides.save(to: defaults)
+        var layouts = TouchOverlayLayoutSet()
+        layouts.keepApart()
+        layouts[.sideways] = overrides
+        layouts.save(to: defaults)
 
-        let setup = FeedbackReport.TouchSetup.current(defaults: defaults)
+        let setup = FeedbackReport.TouchSetup.current(shape: .sideways, defaults: defaults)
+        XCTAssertEqual(FeedbackReport.TouchSetup.current(shape: .upright, defaults: defaults).layoutOffsets, [:],
+                       "the report names the layout of another shape")
 
         XCTAssertEqual(setup.tuning.turnSpeed, 2.0)
         XCTAssertEqual(setup.layoutOffsets, ["menuButton": FeedbackReport.Offset(x: 4, y: 8)])

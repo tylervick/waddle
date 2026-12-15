@@ -366,7 +366,6 @@ final class TouchOverlayLayoutOverridesTests: XCTestCase {
         XCTAssertEqual(TouchLayoutShape(windowSize: CGSize(width: 951, height: 669), split: split), .tabletop)
         XCTAssertEqual(TouchLayoutShape(bounds: duo, split: split), .tabletop)
         XCTAssertEqual(TouchLayoutShape(windowSize: duo.size, split: nil), .upright)
-        XCTAssertEqual(TouchLayoutShape.allCases.map(\.name), ["Upright", "Sideways", "Tabletop"])
     }
 
     /// The windows the app is really shown in map as they did when the
@@ -419,7 +418,7 @@ final class TouchOverlayLayoutOverridesTests: XCTestCase {
     /// Rule 2. Three different layouts survive a save and a read, each
     /// under its own shape and each in the one layout's format.
     func testThreeLayoutsReadBackEachUnderItsShape() throws {
-        var set = TouchOverlayLayoutSet.none
+        var set = TouchOverlayLayoutSet.apart
         set[.upright] = layout(fire: CGPoint(x: -10, y: -20))
         set[.sideways] = layout(fire: CGPoint(x: -30, y: -40), useDiameter: 96)
         set[.tabletop] = layout(fire: CGPoint(x: -50, y: -60))
@@ -444,15 +443,16 @@ final class TouchOverlayLayoutOverridesTests: XCTestCase {
     /// Rule 2. A layout with nothing moved has no entry, and with all
     /// three empty the key is removed.
     func testAnUntouchedLayoutHasNoEntryAndThreeOfThemNoKey() throws {
-        var set = TouchOverlayLayoutSet.none
-        XCTAssertTrue(set.isEmpty)
+        XCTAssertTrue(TouchOverlayLayoutSet.none.isEmpty)
+        var set = TouchOverlayLayoutSet.apart
         set[.sideways] = layout(fire: CGPoint(x: 5, y: 5))
         XCTAssertFalse(set.isEmpty)
         set.save(to: defaults)
-        XCTAssertEqual(Set(try stored().keys), ["sideways"])
+        XCTAssertEqual(Set(try stored().keys), ["sideways", "separate"])
         XCTAssertEqual(TouchOverlayLayoutSet.current(defaults: defaults)[.upright], .none)
 
         set[.sideways] = .none
+        set.shareEverywhere(.sideways)
         XCTAssertTrue(set.isEmpty)
         XCTAssertEqual(set, .none)
         set.save(to: defaults)
@@ -532,6 +532,8 @@ final class TouchOverlayLayoutOverridesTests: XCTestCase {
         let old = layout(fire: CGPoint(x: -120, y: -80))
         defaults.set(old.encoded(), forKey: legacyKey)
         var set = TouchOverlayLayoutSet.current(defaults: defaults)
+        XCTAssertTrue(set.sameInEveryShape, "one layout migrated into three is one arrangement")
+        set.keepApart()
         set[.sideways] = layout(fire: CGPoint(x: 10, y: 10))
         set.save(to: defaults)
 
@@ -547,7 +549,7 @@ final class TouchOverlayLayoutOverridesTests: XCTestCase {
     /// taking it would put one layout over three, and it must go so that
     /// it cannot come back after a later reset.
     func testAnOldKeyWrittenBesideTheNewOneIsDroppedAndTheThreeKept() {
-        var set = TouchOverlayLayoutSet.none
+        var set = TouchOverlayLayoutSet.apart
         set[.upright] = layout(fire: CGPoint(x: 1, y: 2))
         set.save(to: defaults)
         defaults.set(layout(fire: CGPoint(x: -120, y: -80)).encoded(), forKey: legacyKey)
@@ -586,5 +588,84 @@ final class TouchOverlayLayoutOverridesTests: XCTestCase {
         TouchOverlayLayoutSet.reset(in: defaults)
         XCTAssertNil(defaults.object(forKey: key))
         XCTAssertNil(defaults.object(forKey: legacyKey))
+    }
+
+    // MARK: Same in every shape
+
+    /// The default, and what a set is until the player says otherwise: a
+    /// write to one layout is a write to all three, and nothing but the
+    /// layouts is stored.
+    func testALayoutIsTheSameInEveryShapeUntilKeptApart() throws {
+        var set = TouchOverlayLayoutSet.current(defaults: defaults)
+        XCTAssertTrue(set.sameInEveryShape)
+        let first = layout(fire: CGPoint(x: -10, y: -20), useDiameter: 96)
+        set[.sideways] = first
+        for shape in TouchLayoutShape.allCases { XCTAssertEqual(set[shape], first, shape.rawValue) }
+        set.save(to: defaults)
+        XCTAssertEqual(Set(try stored().keys), ["upright", "sideways", "tabletop"])
+        XCTAssertEqual(TouchOverlayLayoutSet.current(defaults: defaults), set)
+
+        set.keepApart()
+        set[.upright] = .none
+        XCTAssertEqual(set[.upright], .none)
+        XCTAssertEqual(set[.sideways], first, "a change kept apart reached another layout")
+        XCTAssertEqual(set[.tabletop], first)
+    }
+
+    /// A player whose stored layouts already differ has them kept apart,
+    /// though nothing stored says so: switched on for them, the first
+    /// change would overwrite the other two.
+    func testStoredLayoutsThatDifferAreKeptApart() {
+        defaults.set(Data(#"{"upright":{"fireButton":[-10,-20]},"sideways":{"fireButton":[-30,-40]}}"#.utf8),
+                     forKey: key)
+        var read = TouchOverlayLayoutSet.current(defaults: defaults)
+        XCTAssertFalse(read.sameInEveryShape)
+        read[.upright][.use] = CGPoint(x: 1, y: 1)
+        XCTAssertEqual(read[.sideways][.fire], CGPoint(x: -30, y: -40))
+        XCTAssertNil(read[.sideways][.use])
+        XCTAssertEqual(read[.tabletop], .none)
+
+        // Only one of the three moved is a difference too.
+        defaults.set(Data(#"{"tabletop":{"fireButton":[-10,-20]}}"#.utf8), forKey: key)
+        XCTAssertFalse(TouchOverlayLayoutSet.current(defaults: defaults).sameInEveryShape)
+        // And three that are equal are one arrangement.
+        let one = #"{"fireButton":[-10,-20]}"#
+        defaults.set(Data(#"{"upright":\#(one),"sideways":\#(one),"tabletop":\#(one)}"#.utf8), forKey: key)
+        XCTAssertTrue(TouchOverlayLayoutSet.current(defaults: defaults).sameInEveryShape)
+    }
+
+    /// Kept apart while still equal, or with nothing moved, is remembered.
+    func testKeptApartIsRememberedWhileTheLayoutsAreEqual() {
+        for moved in [TouchOverlayLayoutOverrides.none, layout(fire: CGPoint(x: -10, y: -20))] {
+            var set = TouchOverlayLayoutSet(all: moved)
+            set.keepApart()
+            XCTAssertFalse(set.isEmpty)
+            set.save(to: defaults)
+            let read = TouchOverlayLayoutSet.current(defaults: defaults)
+            XCTAssertFalse(read.sameInEveryShape)
+            XCTAssertEqual(read, set)
+        }
+    }
+
+    /// One arrangement again: the layout named replaces the other two.
+    func testSharingMakesTheNamedLayoutAllThree() {
+        var set = TouchOverlayLayoutSet.apart
+        set[.upright] = layout(fire: CGPoint(x: -10, y: -20))
+        set[.sideways] = layout(fire: CGPoint(x: -30, y: -40))
+        XCTAssertFalse(set.areEqual)
+        set.shareEverywhere(.sideways)
+        XCTAssertTrue(set.sameInEveryShape)
+        for shape in TouchLayoutShape.allCases {
+            XCTAssertEqual(set[shape][.fire], CGPoint(x: -30, y: -40), shape.rawValue)
+        }
+    }
+}
+
+extension TouchOverlayLayoutSet {
+    /// Three shipped layouts, each to be changed by itself.
+    static var apart: TouchOverlayLayoutSet {
+        var set = TouchOverlayLayoutSet.none
+        set.keepApart()
+        return set
     }
 }

@@ -60,7 +60,7 @@ final class TouchOverlayLayoutShapeSessionTests: XCTestCase {
         var moved = TouchOverlayLayoutOverrides.none
         moved[.fire] = CGPoint(x: -90, y: -160)
         moved.setDiameter(100, for: .use)
-        var layouts = TouchOverlayLayoutSet.none
+        var layouts = TouchOverlayLayoutSet.apart
         layouts[.upright] = moved
         let view = overlay(layouts)
 
@@ -88,7 +88,7 @@ final class TouchOverlayLayoutShapeSessionTests: XCTestCase {
     func testALayoutMadeSidewaysIsDrawnSidewaysOnly() throws {
         var moved = TouchOverlayLayoutOverrides.none
         moved[.fire] = CGPoint(x: -200, y: -60)
-        var layouts = TouchOverlayLayoutSet.none
+        var layouts = TouchOverlayLayoutSet.apart
         layouts[.sideways] = moved
         let view = overlay(layouts)
 
@@ -101,7 +101,7 @@ final class TouchOverlayLayoutShapeSessionTests: XCTestCase {
     /// Every button of each layout, three different ones: nothing of one
     /// shows in the other's window.
     func testEachWindowDrawsItsOwnLayoutForEveryButton() throws {
-        var layouts = TouchOverlayLayoutSet.none
+        var layouts = TouchOverlayLayoutSet.apart
         var upright = TouchOverlayLayoutOverrides.none, sideways = TouchOverlayLayoutOverrides.none
         for (index, control) in TouchOverlayControl.allCases.enumerated() {
             upright[control] = CGPoint(x: control == .automap ? 20 : -20, y: 30 + CGFloat(index) * 4)
@@ -128,7 +128,7 @@ final class TouchOverlayLayoutShapeSessionTests: XCTestCase {
         tabletop[.fire] = CGPoint(x: -150, y: -40)
         var upright = TouchOverlayLayoutOverrides.none
         upright[.fire] = CGPoint(x: -20, y: -200)
-        var layouts = TouchOverlayLayoutSet.none
+        var layouts = TouchOverlayLayoutSet.apart
         layouts[.tabletop] = tabletop
         layouts[.upright] = upright
         let view = overlay(layouts)
