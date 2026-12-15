@@ -104,11 +104,13 @@ final class TouchAreaView: UIView {
         isUserInteractionEnabled = false
         outline.fillColor = nil
         outline.strokeColor = TouchLayoutEditorStyle.touchAreaStroke.cgColor
-        outline.lineWidth = 1
+        outline.lineWidth = 1.5
         outline.lineDashPattern = TouchLayoutEditorStyle.touchAreaDashes
         layer.addSublayer(outline)
         label.text = text
-        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        label.shadowColor = UIColor.black.withAlphaComponent(0.6)
+        label.shadowOffset = CGSize(width: 0, height: 1)
         label.textColor = TouchLayoutEditorStyle.touchAreaText
         label.textAlignment = .center
         label.numberOfLines = 2
@@ -120,10 +122,10 @@ final class TouchAreaView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         outline.frame = bounds
-        outline.path = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 14).cgPath
+        outline.path = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 18).cgPath
         let width = max(bounds.width - 16, 0)
         let height = min(label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height,
                          bounds.height)
-        label.frame = CGRect(x: 8, y: bounds.height - height - 8, width: width, height: height)
+        label.frame = CGRect(x: 8, y: bounds.height - height - 10, width: width, height: height)
     }
 }

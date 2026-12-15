@@ -30,11 +30,11 @@ enum TouchLayoutEditorStyle {
 
     /// How much of the game still behind the controls is taken away, so
     /// that it reads as a picture to place things on and not as the game.
-    static let backdropDim: CGFloat = 0.55
+    static let backdropDim: CGFloat = 0.4
     /// The outline of the stick's and the view's touch areas, and their
     /// labels.
-    static let touchAreaStroke = UIColor.white.withAlphaComponent(0.28)
-    static let touchAreaText = UIColor.white.withAlphaComponent(0.7)
+    static let touchAreaStroke = UIColor.white.withAlphaComponent(0.22)
+    static let touchAreaText = UIColor.white.withAlphaComponent(0.75)
     static let touchAreaDashes: [NSNumber] = [6, 5]
 
     // MARK: Over the canvas
