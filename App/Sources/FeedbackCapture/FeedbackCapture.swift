@@ -8,8 +8,9 @@ import UIKit
 ///
 /// The notification carries no image, so the app draws its own picture of
 /// the window the moment it arrives and reads the state that goes in
-/// `report.json` with it (`FeedbackSnapshot`). Nothing is written until the
-/// tester taps Add to Feedback on the banner, and the game is never paused.
+/// `report.json` with it (`FeedbackSnapshot`). The game goes on under the
+/// banner. Add Note opens the feedback sheet, which pauses a level while it
+/// is up (issue #691), and nothing is written until the tester taps Save.
 @MainActor
 final class FeedbackCapture {
     static let shared = FeedbackCapture(store: storeForThisLaunch(), banner: bannerForThisLaunch())
@@ -26,12 +27,17 @@ final class FeedbackCapture {
     static let duplicateInterval: Duration = .milliseconds(500)
 
     let banner: FeedbackBanner
+    /// The saved reports as Settings > About > Feedback Reports lists them.
+    let reports: FeedbackReportList
 
     private let defaults: UserDefaults
     private let center: NotificationCenter
     private let store: FeedbackReportStore
     private let now: () -> ContinuousClock.Instant
     private let takeSnapshot: (FeedbackCapture) -> FeedbackSnapshot?
+    private let sheet: FeedbackSheetPresenting
+    private let pause: FeedbackGamePause
+    private let logTails: @Sendable () -> FeedbackLogTails
     private let hinge = FeedbackHinge()
     private weak var library: LibraryService?
 
@@ -40,6 +46,8 @@ final class FeedbackCapture {
     private var lastHandled: ContinuousClock.Instant?
     /// The capture on offer. Nil once it is added, dismissed or timed out.
     private var pending: FeedbackSnapshot?
+    /// What the open sheet is editing. Nil while no sheet is up.
+    private(set) var draft: FeedbackDraft?
     /// Counts captures, so a save that finishes after a newer screenshot
     /// does not write "Saved report" over that one's offer.
     private var captures = 0
@@ -47,13 +55,20 @@ final class FeedbackCapture {
     init(defaults: UserDefaults = .standard, center: NotificationCenter = .default,
          store: FeedbackReportStore, banner: FeedbackBanner = FeedbackBanner(),
          now: @escaping () -> ContinuousClock.Instant = { .now },
-         takeSnapshot: @escaping (FeedbackCapture) -> FeedbackSnapshot? = { $0.snapshotOfTheScreen() }) {
+         takeSnapshot: @escaping (FeedbackCapture) -> FeedbackSnapshot? = { $0.snapshotOfTheScreen() },
+         sheet: FeedbackSheetPresenting = FeedbackNoteSheet(),
+         pause: FeedbackGamePause = FeedbackGamePause(),
+         logTails: @escaping @Sendable () -> FeedbackLogTails = FeedbackLogTails.current) {
         self.defaults = defaults
         self.center = center
         self.store = store
         self.banner = banner
         self.now = now
         self.takeSnapshot = takeSnapshot
+        self.sheet = sheet
+        self.pause = pause
+        self.logTails = logTails
+        reports = FeedbackReportList(store: store)
     }
 
     /// Called once the launcher is up; a second window's call changes nothing.
@@ -70,6 +85,7 @@ final class FeedbackCapture {
             observer = nil
             pending = nil
             banner.hide()
+            cancelDraft()
             return
         }
         hinge.attach()
@@ -83,10 +99,11 @@ final class FeedbackCapture {
     private func screenshotTaken() {
         if let lastHandled, now() - lastHandled < Self.duplicateInterval { return }
         defer { lastHandled = now() }
-        guard let snapshot = takeSnapshot(self) else { return }
+        // One report at a time: a screenshot of the sheet is not offered.
+        guard draft == nil, let snapshot = takeSnapshot(self) else { return }
         captures += 1
         pending = snapshot
-        banner.offer(add: { [weak self] in self?.addToFeedback() },
+        banner.offer(add: { [weak self] in self?.addNote() },
                      dropped: { [weak self] in self?.pending = nil })
     }
 
@@ -95,21 +112,58 @@ final class FeedbackCapture {
         return FeedbackSnapshot.take(library: library, pose: hinge.pose)
     }
 
-    private func addToFeedback() {
-        guard let snapshot = pending else { return }
+    /// Opens the sheet on the capture on offer, pausing a level under it.
+    private func addNote() {
+        guard draft == nil, let snapshot = pending else { return }
         pending = nil
+        let draft = FeedbackDraft(snapshot: snapshot)
+        self.draft = draft
+        pause.sheetOpened()
+        sheet.present(draft, save: { [weak self] in self?.saveDraft() },
+                      cancel: { [weak self] in self?.cancelDraft() })
+    }
+
+    /// Closes the sheet and writes nothing.
+    func cancelDraft() {
+        guard draft != nil else { return }
+        closeSheet()
+    }
+
+    /// Closes the sheet and writes the report, then says so for two seconds.
+    func saveDraft() {
+        guard let draft else { return }
+        closeSheet()
+        let report = {
+            var report = draft.snapshot.report
+            report.note = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            return report
+        }()
+        let image = draft.snapshot.image
+        let includesLogTail = draft.includesLogTail
         let capture = captures
         let store = store
+        let logTails = logTails
         Task {
-            // Encoding the PNG takes 0.1 to 0.3 s on a phone: off the main
-            // thread, or the game stands still for it.
+            // Encoding the PNG takes 0.1 to 0.3 s on a phone, and the logs
+            // are read from disk: off the main thread, or the game stands
+            // still for it.
             let saved = await Task.detached(priority: .userInitiated) {
-                guard let png = snapshot.image.pngData() else { return false }
-                return (try? store.save(snapshot.report, screenshotPNG: png)) != nil
+                guard let png = image.pngData() else { return false }
+                let logs = includesLogTail ? logTails() : FeedbackLogTails()
+                return (try? store.save(report, screenshotPNG: png, breadcrumbs: logs.breadcrumbs,
+                                        sessionTail: logs.sessionTail)) != nil
             }.value
+            reports.reload()
+            // A newer screenshot's offer is not written over.
             guard capture == captures else { return }
             banner.say(saved ? "Saved report" : "Couldn't save the report")
         }
+    }
+
+    private func closeSheet() {
+        draft = nil
+        sheet.dismiss()
+        pause.sheetClosed()
     }
 
     // MARK: Test seams
@@ -149,6 +203,18 @@ final class FeedbackCapture {
     private static func bannerForThisLaunch() -> FeedbackBanner {
         let seconds = ProcessInfo.processInfo.environment["WADDLE_TEST_FEEDBACK_BANNER_SECONDS"]
         return FeedbackBanner(offerDuration: seconds.flatMap(TimeInterval.init) ?? FeedbackBanner.offerDuration)
+    }
+}
+
+/// The two logs a report carries when its Log tail is left on.
+struct FeedbackLogTails: Sendable {
+    var breadcrumbs: String?
+    var sessionTail: String?
+
+    /// The last lines of the app's own logs, as they are now.
+    @Sendable static func current() -> FeedbackLogTails {
+        FeedbackLogTails(breadcrumbs: FeedbackReportStore.breadcrumbTail(),
+                         sessionTail: FeedbackReportStore.newestSessionLogTail())
     }
 }
 #endif
