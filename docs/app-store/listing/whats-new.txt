@@ -1,13 +1,10 @@
-Add games from a link, and a library that keeps your games on the right base.
+Your own music, buttons sized to your hands, and Freedoom as a quick download.
 
-- Add › From a Link… downloads a WAD, zip or DeHackEd patch from an https link, with progress and Cancel. You can also drop game files or a web link straight onto your library.
-- Import your own Doom or Doom II and the map sets that were playing on Freedoom move to it. A library that already has both is sorted out once after this update. Waddle tells you which games moved, and a game with saves stays where it is.
-- Changing a game's base or files now says plainly what that can do to its saves.
-- In SIGIL and other add-on episodes, New Game lists the add-on's own episode first, so the first choice starts the game you opened.
-- New to the touch controls? After a few seconds without a touch, hints show where to open the weapon selector, and Move and Aim in the Modern scheme. Turn them off in Settings › Show Control Hints. New installs now start on the Modern scheme; yours stays as it is.
-- Touching a save slot or an Options setting that sits under an on-screen button now works that row. A stray touch can no longer rebind your on-screen buttons on the Key Bindings screen, or reset a whole Options screen.
-- iPhone Duo standing half open: your library on the upper half and the game's page or Settings on the lower.
-- On iPad and iPhone Duo, a game's page and Settings stay open, or stay closed, as you left them through folds, turns and window resizes.
-- Words stay whole at the largest text sizes, across the library, game pages, Files and Settings.
-- Report a bug or send feedback from About.
-- Fixes: a crash loading a save after changing a game's base, a crash with WADs that carry a large disk icon, and a white screen at launch on an open iPhone Duo at the largest text size.
+- Music: import a SoundFont (.sf2 or .sf3) and choose it in Settings › Sound › Music, or pick SONiVOX or one of the two OPL3 sounds. Nothing changes until you do. SoundFonts are listed, and can be deleted, in Settings › Files.
+- Resize any on-screen button: in Settings › Control Feel › Edit Layout…, tap FIRE, USE, MAP, MENU or a weapon button and set its size. Unsaved changes in the editor now survive turning your phone.
+- Freedoom is no longer built into the app, which makes it smaller. If you already have it, nothing changes, and it now shows as an imported file you can delete in Settings › Files. A new install gets both Freedoom games from the Get Freedoom tile, a free 24 MB download.
+- Updating from a version before 1.6? Your Freedoom games and saves are kept; tap Get once to download Freedoom again.
+- A game's page shows the Freedoom download it started, with progress and Cancel.
+- Waddle notices files removed in the Files app as soon as you come back to it.
+- A game's title art no longer changes size as its page scrolls.
+- Fixes: clearing one key binding in the engine's menu could clear a different one, and an import could say a map set had no base game when it had just been paired with one.
