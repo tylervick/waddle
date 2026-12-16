@@ -75,6 +75,12 @@ final class TouchLayoutEditorBackdrop: UIView {
         return (stick, scheme.usesDragTurn ? look : nil)
     }
 
+    /// In play a touch above this line is a stick or a turn too, except
+    /// around MAP and MENU (`TouchTrackRouter.route`). The outlines begin
+    /// below it all the same, so that they do not run through MAP, MENU,
+    /// the pill and the hint, which are all that is there in the editor:
+    /// what they show is which side moves and which turns, not where a
+    /// touch stops counting.
     /// Where the pill and the one line of hint under it end, from the top
     /// of the safe area, at the default text size: the areas begin below
     /// it, so that their outline does not run through the hint's words.
