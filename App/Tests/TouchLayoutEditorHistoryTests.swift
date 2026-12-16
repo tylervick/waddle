@@ -72,6 +72,10 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
     /// size the thumb passes, and the slider says when the touch is over.
     private func slide(_ control: TouchOverlayControl, through diameters: [CGFloat],
                        draft: TouchLayoutEditorDraft) {
+        // A touch is a second after whatever came before it, as a finger's
+        // is: edits closer than `slideRejoin` are one touch to the draft.
+        let later = draft.now().addingTimeInterval(1)
+        draft.now = { later }
         draft.slide(began: true)
         for diameter in diameters { draft.overrides.setDiameter(diameter, for: control) }
         draft.slide(began: false)

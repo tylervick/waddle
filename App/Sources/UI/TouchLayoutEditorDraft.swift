@@ -31,7 +31,7 @@ final class TouchLayoutEditorDraft {
         // a size changed by VoiceOver's increments reports no end of its own.
         didSet {
             guard selection != oldValue else { return }
-            history.endStep()
+            endStep()
             slidingFrom = nil
         }
     }
@@ -42,7 +42,7 @@ final class TouchLayoutEditorDraft {
     var shape: TouchLayoutShape = .upright {
         didSet {
             guard shape != oldValue else { return }
-            history.endStep()
+            endStep()
             // A touch of a slider belongs to the layout it began in, as a
             // drag on the canvas does: what it would still write after the
             // turn is dropped, so it neither reaches the new layout nor
@@ -91,6 +91,8 @@ final class TouchLayoutEditorDraft {
         selection = nil
         isHolding = false
         slidingFrom = nil
+        lastSlideEnd = nil
+        stepsBeforeSlide = 0
     }
 
     /// Done: saves the three as they stand, which after an Undo is where
@@ -98,7 +100,10 @@ final class TouchLayoutEditorDraft {
     func save(to defaults: UserDefaults = .standard) { layouts.save(to: defaults) }
 
     /// A gesture ended: what it changed is one step.
-    func endStep() { history.endStep() }
+    func endStep() {
+        lastSlideEnd = nil
+        history.endStep()
+    }
 
     /// The layout on screen as it was when the touch of the card's slider
     /// that is going on began, and nil when there is none. The card is
@@ -107,11 +112,43 @@ final class TouchLayoutEditorDraft {
 
     /// A touch of the card's slider began, or ended: one touch is one step,
     /// however many sizes it passed through.
+    ///
+    /// SwiftUI's `Slider` does not always say so once per touch. On a quick
+    /// drag it reports the end before the last movements, then reports
+    /// those as one or two edits of their own, each begun, written and
+    /// ended within a tenth of a second or so after the first ended
+    /// (measured on the iOS 27 simulator, where a late one with a new value
+    /// made a second step of one drag). An edit of a slider that begins
+    /// within `slideRejoin` of the end of one that changed something, with
+    /// nothing done in between, goes on with that step.
     func slide(began: Bool) {
-        endStep()
+        if began, let end = lastSlideEnd, now().timeIntervalSince(end) < Self.slideRejoin {
+            history.reopenStep()
+        } else {
+            history.endStep()
+        }
+        lastSlideEnd = nil
+        if !began, history.stepCount > stepsBeforeSlide {
+            lastSlideEnd = now()
+        }
+        stepsBeforeSlide = history.stepCount
         slideIsOver = false
         slidingFrom = began ? overrides : nil
     }
+
+    /// How soon after a slider's edit ends a new one is still the same
+    /// touch. Late edits came 40 to 110 ms after the end on a simulator;
+    /// two deliberate touches of one slider this close are rare, and would
+    /// only be one step to undo.
+    static let slideRejoin: TimeInterval = 0.5
+
+    /// When the last edit of a slider that changed something ended, while
+    /// nothing else has been done since.
+    private var lastSlideEnd: Date?
+    /// The steps there were when the slider's current edit began.
+    private var stepsBeforeSlide = 0
+    /// The clock, which tests set.
+    var now: () -> Date = Date.init
 
     /// The window changed shape during the touch of a slider that is still
     /// going on, which has written its last.
@@ -124,13 +161,20 @@ final class TouchLayoutEditorDraft {
         change(&overrides)
     }
 
-    func undo() { history.undo() }
-    func redo() { history.redo() }
+    func undo() {
+        lastSlideEnd = nil
+        history.undo()
+    }
+    func redo() {
+        lastSlideEnd = nil
+        history.redo()
+    }
 
     /// The three after `change`, as one step.
     private func apply(_ change: (inout TouchOverlayLayoutSet) -> Void) {
         var changed = layouts
         change(&changed)
+        lastSlideEnd = nil
         history.apply(changed)
     }
 
@@ -210,6 +254,15 @@ struct TouchLayoutEditHistory<Value: Equatable>: Equatable {
     var canUndo: Bool { hasOpenStep || !undoable.isEmpty }
     /// A change made after an Undo empties Redo, and an open step is one.
     var canRedo: Bool { !hasOpenStep && !redoable.isEmpty }
+    /// The steps there are to undo, not counting one still open.
+    var stepCount: Int { undoable.count }
+
+    /// Opens the last step again, so that what is written next joins it.
+    /// Only when nothing is open: there is nothing to join otherwise.
+    mutating func reopenStep() {
+        guard !hasOpenStep, let last = undoable.popLast() else { return }
+        settled = last
+    }
     /// Closes the open step, if anything was written. A gesture that ended
     /// where it began is no step.
     mutating func endStep() {

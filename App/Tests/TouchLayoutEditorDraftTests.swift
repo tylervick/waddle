@@ -463,4 +463,69 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
         draft.undo()
         XCTAssertEqual(draft.layouts, changed, "one step")
     }
+
+    /// One quick drag of the size slider, as SwiftUI reported it on the
+    /// iOS 27 simulator: the end comes before the last movements, which
+    /// follow as an edit of their own a tenth of a second later. That is
+    /// one touch and one step (UI Tests on pull request 703 counted two).
+    /// A second touch a second later is a step of its own.
+    func testTheLateEditsOfOneQuickDragOfTheSliderAreItsStep() {
+        let draft = TouchLayoutEditorDraft()
+        var clock = Date(timeIntervalSince1970: 1_000)
+        draft.now = { clock }
+        draft.selection = .fire
+
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(100, for: .fire) }
+        draft.slid { $0.setDiameter(130, for: .fire) }
+        draft.slide(began: false)
+        clock += 0.1
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(145, for: .fire) }
+        draft.slide(began: false)
+        clock += 0.07
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(145, for: .fire) }
+        draft.slide(began: false)
+        XCTAssertEqual(draft.overrides.diameter(for: .fire), 145)
+
+        clock += 1
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(160, for: .fire) }
+        draft.slide(began: false)
+
+        draft.undo()
+        XCTAssertEqual(draft.overrides.diameter(for: .fire), 145, "the second touch is a step of its own")
+        draft.undo()
+        XCTAssertNil(draft.overrides.diameter(for: .fire), "the first touch and its late edits are one step")
+        XCTAssertFalse(draft.canUndo)
+    }
+
+    /// A late edit joins its touch only if nothing else came between: a
+    /// drag on the canvas, or an Undo, ends that touch for good.
+    func testASliderTouchAfterAnythingElseIsAStepOfItsOwn() {
+        let draft = TouchLayoutEditorDraft()
+        var clock = Date(timeIntervalSince1970: 1_000)
+        draft.now = { clock }
+        draft.selection = .fire
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(100, for: .fire) }
+        draft.slide(began: false)
+        draft.endStep()  // the canvas starting a drag
+        draft.overrides[.fire] = CGPoint(x: -10, y: 0)
+        draft.endStep()
+        clock += 0.1
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(120, for: .fire) }
+        draft.slide(began: false)
+
+        draft.undo()
+        XCTAssertEqual(draft.overrides.diameter(for: .fire), 100)
+        XCTAssertEqual(draft.overrides[.fire], CGPoint(x: -10, y: 0), "the drag between was not taken with it")
+        draft.undo()
+        XCTAssertNil(draft.overrides[.fire])
+        XCTAssertEqual(draft.overrides.diameter(for: .fire), 100)
+        draft.undo()
+        XCTAssertNil(draft.overrides.diameter(for: .fire))
+    }
 }
