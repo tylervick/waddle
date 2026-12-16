@@ -55,11 +55,85 @@ final class WallBackdropTests: XCTestCase {
         Composer.Layout(points: CGSize(width: 402, height: 874), ground: ground, darkening: darkening)
     }
 
-    /// 2 pt per texel, rounded up to cover the window.
-    func testLayoutIsTwoPointsPerTexel() {
+    /// 2 pt per texel, rounded up to whole brick courses (16 texels) so the
+    /// image covers the window: 402 x 875 pt is 201 x 438 texels, composed at
+    /// 208 x 448.
+    func testLayoutIsTwoPointsPerTexelInWholeCourses() {
         let l = Composer.Layout(points: CGSize(width: 402, height: 875), ground: .wall, darkening: 0)
-        XCTAssertEqual(l.width, 201)
-        XCTAssertEqual(l.height, 438)
+        XCTAssertEqual(l.width, 208)
+        XCTAssertEqual(l.height, 448)
+        let exact = Composer.Layout(points: CGSize(width: 384, height: 64), ground: .wall, darkening: 0)
+        XCTAssertEqual(exact.width, 192, "a size already on a course is not rounded further")
+        XCTAssertEqual(exact.height, 32)
+    }
+
+    // MARK: Resizing
+
+    /// A continuous resize, an iPad window dragged across its whole range or a
+    /// sheet's detent dragged from top to bottom, point by point, asks for one
+    /// new layout per 32 pt it crosses, not one per point, and every layout
+    /// still covers its size.
+    func testAContinuousResizeComposesOncePerBrickCourse() {
+        var widths = Swift.Set<Composer.Layout>()
+        for w in stride(from: 320.0, through: 1376.0, by: 1.0) {
+            let size = CGSize(width: w, height: 1032)
+            let l = Composer.Layout(points: size, ground: .wallAndPool, darkening: 0)
+            XCTAssertGreaterThanOrEqual(CGFloat(l.width) * 2, size.width)
+            XCTAssertLessThan(CGFloat(l.width) * 2 - size.width, 32, "composed no more than a course too wide")
+            widths.insert(l)
+        }
+        XCTAssertEqual(widths.count, 34, "1,057 widths, 320 to 1376 pt, are 34 layouts")
+        var heights = Swift.Set<Composer.Layout>()
+        for h in stride(from: 200.0, through: 874.0, by: 0.5) {
+            heights.insert(Composer.Layout(points: CGSize(width: 402, height: h), ground: .wall, darkening: 0))
+        }
+        XCTAssertEqual(heights.count, 22, "1,349 detent heights, 200 to 874 pt, are 22 layouts")
+    }
+
+    /// A new size is never composed on the main thread: the view's
+    /// synchronous read only looks, the composition runs on a detached task,
+    /// and a size is composed once however often it is asked for.
+    func testANewSizeIsComposedOnceAndOffTheMainThread() async throws {
+        let calls = ComposeCalls()
+        let blank = WallBackdropTexture(width: 1, height: 1, firstLevel: 0, levelCount: 1, texels: [0xFF00_0000])
+        let cache = WallBackdropCache(
+            compose: { layout, textures in
+                calls.record(onMain: Thread.isMainThread)
+                return Composer.compose(layout, textures: textures)
+            },
+            textures: { WallBackdropTexture.Textures(wall: blank, liquid: [blank, blank, blank]) })
+        let l = layout(.wallAndPool)
+        XCTAssertNil(cache.cached(l), "reading a size not yet composed must not compose it")
+        XCTAssertEqual(calls.onMain, [])
+        async let first = cache.frames(for: l)
+        async let second = cache.frames(for: l)
+        let (a, b) = await (first, second)
+        XCTAssertEqual(a?.images.count, 3)
+        XCTAssertEqual(b?.images.count, 3)
+        XCTAssertEqual(calls.onMain, [false], "composed once, off the main thread")
+        XCTAssertNotNil(cache.cached(l))
+        _ = await cache.frames(for: l)
+        XCTAssertEqual(calls.onMain, [false], "a composed size is not composed again")
+    }
+
+    /// The composer's per-row, per-column fast path lights every texel as the
+    /// rules (`wallLevel`) say.
+    func testComposedWallTexelsFollowTheLightRules() throws {
+        let textures = try XCTUnwrap(WallBackdropTexture.loadSet())
+        for (ground, darkening) in [(WallBackdrop.Ground.wallAndPool, 0), (.wall, 3)] {
+            let l = Composer.Layout(points: CGSize(width: 951, height: 669), ground: ground, darkening: darkening)
+            let image = try XCTUnwrap(Composer.compose(l, textures: textures).first)
+            let texels = try XCTUnwrap(WallBackdropTexture.rgba(of: image))
+            for y in 0..<l.horizon {
+                for x in 0..<l.width {
+                    let want = textures.wall.texel(x: x + Composer.wallOffsetX, y: y,
+                                                   level: Composer.wallLevel(x: x, y: y, layout: l))
+                    if texels[y * l.width + x] != want {
+                        return XCTFail("texel (\(x), \(y)) of \(ground), \(darkening) steps darker, is not lit as the rules say")
+                    }
+                }
+            }
+        }
     }
 
     /// Level 9 at the lamp, darkening in whole courses (16 texels share one
@@ -151,12 +225,21 @@ final class WallBackdropTests: XCTestCase {
         XCTAssertEqual(wall.count, 1)
         let pool = Composer.compose(layout(.wallAndPool), textures: textures)
         XCTAssertEqual(pool.count, 3)
-        XCTAssertEqual(pool.first?.width, 201)
-        XCTAssertEqual(pool.first?.height, 437)
+        XCTAssertEqual(pool.first?.width, 208)
+        XCTAssertEqual(pool.first?.height, 448)
         let frames = try pool.map { try XCTUnwrap(WallBackdropTexture.rgba(of: $0)) }
-        let horizon = layout(.wallAndPool).horizon * 201
+        let horizon = layout(.wallAndPool).horizon * 208
         XCTAssertEqual(frames[0][..<horizon], frames[1][..<horizon], "the wall is the same in every frame")
         XCTAssertNotEqual(frames[0][horizon...], frames[1][horizon...], "the liquid moves between frames")
         XCTAssertTrue(frames[0].allSatisfy { $0 >> 24 == 0xFF }, "every texel is opaque")   // RGBA in memory: alpha is the high byte
     }
+}
+
+/// Which threads the cache composed on, from whichever thread it ran on.
+private final class ComposeCalls: @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls: [Bool] = []
+
+    func record(onMain: Bool) { lock.withLock { calls.append(onMain) } }
+    var onMain: [Bool] { lock.withLock { calls } }
 }

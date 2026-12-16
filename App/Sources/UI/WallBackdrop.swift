@@ -14,8 +14,10 @@ import UIKit
 ///   from level 9 at the lamp to 21, and in three steps either side of it.
 /// - Below the horizon, the liquid is laid in perspective as `R_DrawPlanes`
 ///   lays a floor: one distance and one light level per row, 0 near to 7 far.
-/// - It is composed once per window size into images (`WallBackdropCache`);
-///   the liquid moves by showing NUKAGE1, 2 and 3 in turn at the engine's flat
+/// - It is composed once per window size into images (`WallBackdropCache`),
+///   off the main thread and at a size rounded up to whole brick courses, so
+///   a resize recomposes once per 32 pt and never stalls a frame; the liquid
+///   moves by showing NUKAGE1, 2 and 3 in turn at the engine's flat
 ///   rate, and with Reduce Motion on it shows NUKAGE1 and does not change.
 ///
 /// Decoration only: hidden from VoiceOver, under the safe area, and the same
@@ -35,25 +37,56 @@ struct WallBackdrop: View {
     var darkening: Int = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The frames last composed for this view, shown while a new size is
+    /// composed off the main thread.
+    @State private var latest: WallBackdropFrames?
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let frames = WallBackdropCache.shared.frames(
-                for: WallBackdropComposer.Layout(points: size, ground: ground, darkening: darkening))
+            let layout = WallBackdropComposer.Layout(points: size, ground: ground, darkening: darkening)
+            let frames = WallBackdropCache.shared.cached(layout) ?? latest
             let animates = Self.liquidAnimates(ground: ground, reduceMotion: reduceMotion)
             TimelineView(LiquidSchedule(animates: animates)) { context in
                 let frame = Self.liquidFrame(at: context.date, reduceMotion: reduceMotion)
-                if let image = frames.indices.contains(frame) ? frames[frame] : frames.first {
-                    Image(decorative: image, scale: 1 / WallBackdropComposer.pointsPerTexel)
-                        .interpolation(.none)
-                        .frame(width: size.width, height: size.height, alignment: .topLeading)
-                        .clipped()
+                if let frames, let image = frames.images.indices.contains(frame)
+                    ? frames.images[frame] : frames.images.first {
+                    Self.draw(image, in: size)
+                } else {
+                    Color.appBackground
                 }
+            }
+            .task(id: layout) {
+                latest = await WallBackdropCache.shared.frames(for: layout)
             }
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
+    }
+
+    /// An image composed for this size covers it at 2 pt per texel: drawn at
+    /// that scale, centred across (so the lamp stays in the middle) on a whole
+    /// point, and cut at the bottom. One composed for an earlier, smaller size
+    /// is stretched to cover until this size's is ready.
+    @ViewBuilder
+    private static func draw(_ image: CGImage, in size: CGSize) -> some View {
+        let natural = CGSize(width: CGFloat(image.width) * WallBackdropComposer.pointsPerTexel,
+                             height: CGFloat(image.height) * WallBackdropComposer.pointsPerTexel)
+        if natural.width >= size.width && natural.height >= size.height {
+            Image(decorative: image, scale: 1 / WallBackdropComposer.pointsPerTexel)
+                .interpolation(.none)
+                .frame(width: natural.width, height: natural.height)
+                .offset(x: -((natural.width - size.width) / 2).rounded(.down))
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .clipped()
+        } else {
+            Image(decorative: image, scale: 1 / WallBackdropComposer.pointsPerTexel)
+                .resizable()
+                .interpolation(.none)
+                .scaledToFill()
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .clipped()
+        }
     }
 
     // MARK: The liquid's clock
@@ -175,6 +208,8 @@ struct WallBackdropTexture {
 /// Pure, so tests can hold the lighting to the rules in `WallBackdrop`.
 enum WallBackdropComposer {
     static let pointsPerTexel: CGFloat = 2
+    /// The size step a layout is composed at, in texels: one brick course.
+    static let quantum = 16
     /// BRICK9's courses are 16 texels; the wall steps in whole courses.
     static let course = 16
     static let lampLevel = 9
@@ -206,10 +241,16 @@ enum WallBackdropComposer {
             self.darkening = min(max(darkening, 0), WallBackdropComposer.maxDarkening)
         }
 
-        /// Texels enough to cover `points`, rounded up.
+        /// Texels enough to cover `points`, rounded up to whole brick
+        /// courses (16 texels, 32 pt) both ways. A window being resized, or a
+        /// sheet's detent being dragged, so composes once per 32 pt it
+        /// crosses, not once per point.
         init(points: CGSize, ground: WallBackdrop.Ground, darkening: Int) {
-            self.init(width: Int((points.width / pointsPerTexel).rounded(.up)),
-                      height: Int((points.height / pointsPerTexel).rounded(.up)),
+            func texels(_ length: CGFloat) -> Int {
+                let exact = Int((max(length, 1) / pointsPerTexel).rounded(.up))
+                return (exact + quantum - 1) / quantum * quantum
+            }
+            self.init(width: texels(points.width), height: texels(points.height),
                       ground: ground, darkening: darkening)
         }
 
@@ -244,17 +285,27 @@ enum WallBackdropComposer {
     /// lamp, three steps darker in each band away from it, and the caller's
     /// darkening on top.
     static func wallLevel(x: Int, y: Int, layout: Layout) -> Int {
-        let base: Int
+        rowLevels(y: y, layout: layout)[band(x: x, layout: layout)]
+    }
+
+    /// Which band of the lamp column `x` lies in: 0 at the lamp, up to
+    /// `lampBands.count` beyond the outermost.
+    static func band(x: Int, layout: Layout) -> Int {
+        let offset = abs(x - layout.lampColumn)
+        return lampBands.firstIndex { offset < $0 } ?? lampBands.count
+    }
+
+    /// Row `y`'s level in each band, darkening included: the composer looks
+    /// these up once a row, not once a texel.
+    static func rowLevels(y: Int, layout: Layout) -> [Int] {
         if y == layout.horizon - 1 && layout.ground == .wallAndPool {
-            base = horizonEdgeLevel
-        } else {
-            let lit = courseLevel(row: y, layout: layout)
-            let away = min(darkestWallLevel, lit + 6)
-            let offset = abs(x - layout.lampColumn)
-            let band = lampBands.firstIndex { offset < $0 } ?? lampBands.count
-            base = band == lampBands.count ? away : lit + band * (away - lit) / lampBands.count
+            return Array(repeating: horizonEdgeLevel + layout.darkening, count: lampBands.count + 1)
         }
-        return base + layout.darkening
+        let lit = courseLevel(row: y, layout: layout)
+        let away = min(darkestWallLevel, lit + 6)
+        return (0...lampBands.count).map { band in
+            (band == lampBands.count ? away : lit + band * (away - lit) / lampBands.count) + layout.darkening
+        }
     }
 
     /// One pool row's distance (as a texture scale) and light level: near the
@@ -269,11 +320,12 @@ enum WallBackdropComposer {
     /// The frames to show in turn: one with no pool, else one per liquid frame.
     static func compose(_ layout: Layout, textures: WallBackdropTexture.Textures) -> [CGImage] {
         let (w, h) = (layout.width, layout.height)
+        let bands = (0..<w).map { band(x: $0, layout: layout) }
         var wall = [UInt32](repeating: 0, count: w * layout.horizon)
         for y in 0..<layout.horizon {
+            let levels = rowLevels(y: y, layout: layout)
             for x in 0..<w {
-                wall[y * w + x] = textures.wall.texel(x: x + wallOffsetX, y: y,
-                                                      level: wallLevel(x: x, y: y, layout: layout))
+                wall[y * w + x] = textures.wall.texel(x: x + wallOffsetX, y: y, level: levels[bands[x]])
             }
         }
         guard layout.ground == .wallAndPool else {
@@ -308,25 +360,62 @@ enum WallBackdropComposer {
     }
 }
 
-/// Composed frames by window size, so a size is drawn once and a redraw only
-/// picks an image. A handful of sizes is all a session sees (rotation, the
-/// Duo's poses, iPad windows), so it keeps the last few.
+/// One size's composed frames: one image with no pool, else one per liquid
+/// frame. CGImages are immutable, so the frames cross from the composing task.
+struct WallBackdropFrames: @unchecked Sendable {
+    let images: [CGImage]
+}
+
+/// Composed frames by layout. A size is composed once, off the main thread;
+/// the view reads only what is already here and shows its last frames until a
+/// new size's are ready, so a resize never stalls a frame. A handful of
+/// layouts is all a session sees (rotation, the Duo's poses, iPad windows),
+/// so it keeps the last few.
 @MainActor
 final class WallBackdropCache {
+    typealias Compose = @Sendable (WallBackdropComposer.Layout, WallBackdropTexture.Textures) -> [CGImage]
+
     static let shared = WallBackdropCache()
 
-    private lazy var textures = WallBackdropTexture.loadSet()
-    private var frames: [WallBackdropComposer.Layout: [CGImage]] = [:]
+    private let compose: Compose
+    private let loadTextures: () -> WallBackdropTexture.Textures?
+    private lazy var textures = loadTextures()
+    private var frames: [WallBackdropComposer.Layout: WallBackdropFrames] = [:]
+    private var inFlight: [WallBackdropComposer.Layout: Task<WallBackdropFrames, Never>] = [:]
     private var order: [WallBackdropComposer.Layout] = []
-    private static let capacity = 8
+    static let capacity = 8
 
-    func frames(for layout: WallBackdropComposer.Layout) -> [CGImage] {
+    init(compose: @escaping Compose = WallBackdropComposer.compose,
+         textures: @escaping () -> WallBackdropTexture.Textures? = { WallBackdropTexture.loadSet() }) {
+        self.compose = compose
+        self.loadTextures = textures
+    }
+
+    /// The frames for `layout` if they are composed already. Never composes.
+    func cached(_ layout: WallBackdropComposer.Layout) -> WallBackdropFrames? {
+        frames[layout]
+    }
+
+    /// The frames for `layout`, composed off the main actor the first time
+    /// (once, however many views ask at once).
+    func frames(for layout: WallBackdropComposer.Layout) async -> WallBackdropFrames? {
         if let hit = frames[layout] { return hit }
-        guard let textures else { return [] }
-        let composed = WallBackdropComposer.compose(layout, textures: textures)
-        frames[layout] = composed
-        order.append(layout)
-        if order.count > Self.capacity { frames[order.removeFirst()] = nil }
+        guard let textures else { return nil }
+        let task = inFlight[layout] ?? {
+            let compose = self.compose
+            let task = Task.detached(priority: .userInitiated) {
+                WallBackdropFrames(images: compose(layout, textures))
+            }
+            inFlight[layout] = task
+            return task
+        }()
+        let composed = await task.value
+        inFlight[layout] = nil
+        if frames[layout] == nil {
+            frames[layout] = composed
+            order.append(layout)
+            if order.count > Self.capacity { frames[order.removeFirst()] = nil }
+        }
         return composed
     }
 }
