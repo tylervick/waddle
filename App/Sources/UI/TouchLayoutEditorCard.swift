@@ -274,7 +274,7 @@ private struct TouchLayoutEditorCardRows: View {
                 set: { value in draft.slid { $0.setDiameter(CGFloat(value.rounded()), for: control) } }),
                    in: range,
                    label: { Text("\(name) size") },
-                   onEditingChanged: { draft.slide(began: $0) })
+                   onEditingChanged: { draft.slide(began: $0, .size) })
                 .accessibilityValue("\(percent) percent")
                 .accessibilityAdjustableAction { direction in
                     // A twentieth of the default size at a time.
@@ -297,7 +297,7 @@ private struct TouchLayoutEditorCardRows: View {
             set: { value in draft.slid { $0.setOpacity(CGFloat((value * 100).rounded() / 100), for: control) } }),
                       in: Double(range.lowerBound)...Double(range.upperBound),
                       label: { Text("\(name) opacity") },
-                      onEditingChanged: { draft.slide(began: $0) })
+                      onEditingChanged: { draft.slide(began: $0, .opacity) })
             .accessibilityValue("\(opacityPercent) percent")
             .accessibilityAdjustableAction { direction in
                 let by: CGFloat = direction == .increment ? 0.05 : -0.05

@@ -471,7 +471,7 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
     /// A second touch a second later is a step of its own.
     func testTheLateEditsOfOneQuickDragOfTheSliderAreItsStep() {
         let draft = TouchLayoutEditorDraft()
-        var clock = Date(timeIntervalSince1970: 1_000)
+        var clock: TimeInterval = 1_000
         draft.now = { clock }
         draft.selection = .fire
 
@@ -505,7 +505,7 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
     /// drag on the canvas, or an Undo, ends that touch for good.
     func testASliderTouchAfterAnythingElseIsAStepOfItsOwn() {
         let draft = TouchLayoutEditorDraft()
-        var clock = Date(timeIntervalSince1970: 1_000)
+        var clock: TimeInterval = 1_000
         draft.now = { clock }
         draft.selection = .fire
         draft.slide(began: true)
@@ -527,5 +527,83 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
         XCTAssertEqual(draft.overrides.diameter(for: .fire), 100)
         draft.undo()
         XCTAssertNil(draft.overrides.diameter(for: .fire))
+    }
+
+    /// The size and then, within the window, the opacity: two sliders, two
+    /// steps (review of pull request 703). Only the same slider's late edits
+    /// join its touch.
+    func testASizeThenAnOpacityAreTwoStepsHoweverClose() {
+        let draft = TouchLayoutEditorDraft()
+        var clock: TimeInterval = 1_000
+        draft.now = { clock }
+        draft.selection = .fire
+        draft.slide(began: true, .size)
+        draft.slid { $0.setDiameter(130, for: .fire) }
+        draft.slide(began: false, .size)
+        clock += 0.1
+        draft.slide(began: true, .opacity)
+        draft.slid { $0.setOpacity(0.6, for: .fire) }
+        draft.slide(began: false, .opacity)
+
+        draft.undo()
+        XCTAssertNil(draft.overrides.opacity(for: .fire))
+        XCTAssertEqual(draft.overrides.diameter(for: .fire), 130, "one Undo took back the size too")
+        draft.undo()
+        XCTAssertNil(draft.overrides.diameter(for: .fire))
+        XCTAssertFalse(draft.canUndo)
+    }
+
+    /// An Undo ends a slider's touch for good: a touch of the same slider
+    /// right after it is a step of its own, and does not reopen the step
+    /// before the one undone (review of pull request 703).
+    func testASliderTouchAfterAnUndoIsAStepOfItsOwn() {
+        let draft = TouchLayoutEditorDraft()
+        var clock: TimeInterval = 1_000
+        draft.now = { clock }
+        draft.selection = .fire
+        draft.overrides[.fire] = CGPoint(x: -10, y: 0)
+        draft.endStep()
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(100, for: .fire) }
+        draft.slide(began: false)
+        draft.undo()
+        clock += 0.1
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(120, for: .fire) }
+        draft.slide(began: false)
+
+        draft.undo()
+        XCTAssertNil(draft.overrides.diameter(for: .fire))
+        XCTAssertEqual(draft.overrides[.fire], CGPoint(x: -10, y: 0), "the move before was taken back with it")
+        draft.undo()
+        XCTAssertNil(draft.overrides[.fire])
+        XCTAssertFalse(draft.canUndo)
+    }
+
+    /// The same for a step the draft applies itself (Reset, Reset All,
+    /// Copy, Same in Every Shape): a slider touch right after one is its
+    /// own step, and does not join it.
+    func testASliderTouchAfterAnAppliedStepIsAStepOfItsOwn() {
+        let draft = TouchLayoutEditorDraft()
+        var clock: TimeInterval = 1_000
+        draft.now = { clock }
+        draft.selection = .fire
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(100, for: .fire) }
+        draft.slide(began: false)
+        clock += 0.05
+        draft.resetAll()
+        clock += 0.05
+        draft.slide(began: true)
+        draft.slid { $0.setDiameter(120, for: .fire) }
+        draft.slide(began: false)
+
+        draft.undo()
+        XCTAssertNil(draft.overrides.diameter(for: .fire), "Reset All was taken back with the touch")
+        draft.undo()
+        XCTAssertEqual(draft.overrides.diameter(for: .fire), 100)
+        draft.undo()
+        XCTAssertNil(draft.overrides.diameter(for: .fire))
+        XCTAssertFalse(draft.canUndo)
     }
 }

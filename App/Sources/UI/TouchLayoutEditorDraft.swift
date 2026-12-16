@@ -120,16 +120,19 @@ final class TouchLayoutEditorDraft {
     /// (measured on the iOS 27 simulator, where a late one with a new value
     /// made a second step of one drag). An edit of a slider that begins
     /// within `slideRejoin` of the end of one that changed something, with
-    /// nothing done in between, goes on with that step.
-    func slide(began: Bool) {
-        if began, let end = lastSlideEnd, now().timeIntervalSince(end) < Self.slideRejoin {
+    /// nothing done in between, goes on with that step. Only the same
+    /// slider of the same control: a size and then an opacity are two
+    /// steps however close together (review of pull request 703).
+    func slide(began: Bool, _ slider: Slider = .size) {
+        let source = SlideSource(slider: slider, control: selection)
+        if began, let last = lastSlideEnd, last.source == source, now() - last.time < Self.slideRejoin {
             history.reopenStep()
         } else {
             history.endStep()
         }
         lastSlideEnd = nil
         if !began, history.stepCount > stepsBeforeSlide {
-            lastSlideEnd = now()
+            lastSlideEnd = (now(), source)
         }
         stepsBeforeSlide = history.stepCount
         slideIsOver = false
@@ -142,13 +145,22 @@ final class TouchLayoutEditorDraft {
     /// only be one step to undo.
     static let slideRejoin: TimeInterval = 0.5
 
-    /// When the last edit of a slider that changed something ended, while
-    /// nothing else has been done since.
-    private var lastSlideEnd: Date?
+    /// The card's two sliders.
+    enum Slider: Equatable { case size, opacity }
+    /// Which slider of which control an edit was of.
+    struct SlideSource: Equatable {
+        var slider: Slider
+        var control: TouchOverlayControl?
+    }
+
+    /// When and of what the last edit of a slider that changed something
+    /// ended, while nothing else has been done since.
+    private var lastSlideEnd: (time: TimeInterval, source: SlideSource)?
     /// The steps there were when the slider's current edit began.
     private var stepsBeforeSlide = 0
-    /// The clock, which tests set.
-    var now: () -> Date = Date.init
+    /// The clock, in seconds, which tests set: the time since the device
+    /// started, which the wall clock being set back cannot move.
+    var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     /// The window changed shape during the touch of a slider that is still
     /// going on, which has written its last.
