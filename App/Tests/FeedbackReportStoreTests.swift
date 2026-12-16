@@ -569,6 +569,38 @@ final class FeedbackReportStoreTests: XCTestCase {
             weaponSelector: "grid", controlHints: false))
     }
 
+    /// A control drawn fainter is in the report, so that it shows what the
+    /// tester saw (review of pull request 703); a report from before
+    /// opacities still reads, as one with every control at full.
+    func testTheTouchSetupRecordsEachControlsOpacity() throws {
+        var overrides = TouchOverlayLayoutOverrides.none
+        overrides.setOpacity(0.5, for: .menu)
+        overrides.setOpacity(0.4, for: .fire)
+        let setup = FeedbackReport.TouchSetup(
+            scheme: .modern, overrides: overrides,
+            tuning: TouchTuning(turnSpeed: 1, stickDeadZone: 0.1, moveSensitivity: 1),
+            weaponSelector: .grid, controlHints: true)
+        XCTAssertEqual(setup.layoutOpacities, ["menuButton": 0.5, "fireButton": 0.4])
+
+        let data = try JSONEncoder().encode(setup)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual((object["layoutOpacities"] as? [String: Any])?["menuButton"] as? Double, 0.5)
+        XCTAssertEqual(try JSONDecoder().decode(FeedbackReport.TouchSetup.self, from: data), setup)
+
+        var older = object
+        older.removeValue(forKey: "layoutOpacities")
+        let read = try JSONDecoder().decode(FeedbackReport.TouchSetup.self,
+                                            from: JSONSerialization.data(withJSONObject: older))
+        XCTAssertNil(read.layoutOpacities)
+        XCTAssertEqual(read.layoutDiameters, setup.layoutDiameters)
+
+        let full = FeedbackReport.TouchSetup(
+            scheme: .modern, overrides: .none,
+            tuning: TouchTuning(turnSpeed: 1, stickDeadZone: 0.1, moveSensitivity: 1),
+            weaponSelector: .grid, controlHints: true)
+        XCTAssertNil(full.layoutOpacities, "every control at full")
+    }
+
     func testCurrentTouchSetupReadsTheGivenDefaults() throws {
         let suite = "feedback-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
