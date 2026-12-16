@@ -116,6 +116,70 @@ final class WallBackdropTests: XCTestCase {
         XCTAssertEqual(calls.onMain, [false], "a composed size is not composed again")
     }
 
+    private func blankCache() -> WallBackdropCache {
+        let blank = WallBackdropTexture(width: 1, height: 1, firstLevel: 0, levelCount: 1, texels: [0xFF00_0000])
+        return WallBackdropCache(textures: { WallBackdropTexture.Textures(wall: blank, liquid: [blank, blank, blank]) })
+    }
+
+    /// A fast shrinking drag: the size it stops at is composed first, then
+    /// the sizes it passed on the way, whose views have already moved on
+    /// (their tasks are cancelled), finish after it. More of them than the
+    /// cache holds must neither reach the cache nor evict the size on
+    /// screen, and each cancelled caller gets nothing to show.
+    func testSizesADragHasPassedNeitherReachTheCacheNorEvictTheOneOnScreen() async {
+        let cache = blankCache()
+        let final = Composer.Layout(points: CGSize(width: 402, height: 400), ground: .wallAndPool, darkening: 0)
+        let shown = await cache.frames(for: final)
+        XCTAssertNotNil(shown)
+        let passed = (1...(WallBackdropCache.capacity + 1)).map {
+            Composer.Layout(points: CGSize(width: 402 + 32 * Double($0), height: 400), ground: .wallAndPool,
+                            darkening: 0)
+        }
+        let late = passed.map { layout in
+            let task = Task { await cache.frames(for: layout) }
+            task.cancel()
+            return task
+        }
+        for task in late {
+            let frames = await task.value
+            XCTAssertNil(frames, "a cancelled caller must not be handed frames to show")
+        }
+        XCTAssertNotNil(cache.cached(final), "the size on screen was evicted by sizes the drag had passed")
+        for layout in passed {
+            XCTAssertNil(cache.cached(layout), "a size whose every caller was cancelled reached the cache")
+        }
+    }
+
+    /// The composer itself stops when its task is cancelled, rather than
+    /// composing a size nobody waits for in full.
+    func testACancelledCompositionStopsEarly() async throws {
+        let textures = try XCTUnwrap(WallBackdropTexture.loadSet())
+        let l = layout(.wallAndPool)
+        let count = await Task.detached { () -> Int in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return Composer.compose(l, textures: textures).count
+        }.value
+        XCTAssertEqual(count, 0)
+    }
+
+    /// A size not composed yet borrows the nearest cached size with the same
+    /// ground and darkening, so a backdrop does not flash the flat page colour.
+    func testANewSizeBorrowsTheNearestCachedSize() async {
+        let cache = blankCache()
+        func layout(_ w: Double, _ ground: WallBackdrop.Ground = .wallAndPool, _ d: Int = 0) -> Composer.Layout {
+            Composer.Layout(points: CGSize(width: w, height: 400), ground: ground, darkening: d)
+        }
+        XCTAssertNil(cache.nearest(to: layout(402)), "an empty cache has nothing to lend")
+        _ = await cache.frames(for: layout(300))
+        _ = await cache.frames(for: layout(800))
+        _ = await cache.frames(for: layout(420, .wall))
+        _ = await cache.frames(for: layout(420, .wallAndPool, 2))
+        let near = await cache.frames(for: layout(300))
+        XCTAssertNotNil(near)
+        XCTAssertEqual(cache.nearest(to: layout(402))?.images.first?.width, near?.images.first?.width,
+                       "the nearest size with the same ground and darkening stands in")
+    }
+
     /// The composer's per-row, per-column fast path lights every texel as the
     /// rules (`wallLevel`) say.
     func testComposedWallTexelsFollowTheLightRules() throws {

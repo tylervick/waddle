@@ -38,7 +38,9 @@ struct WallBackdrop: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The frames last composed for this view, shown while a new size is
-    /// composed off the main thread.
+    /// composed off the main thread. With none yet, the nearest size already
+    /// cached stands in (stretched); only the very first backdrop of a session
+    /// shows the flat page colour for its first composition.
     @State private var latest: WallBackdropFrames?
 
     var body: some View {
@@ -46,6 +48,7 @@ struct WallBackdrop: View {
             let size = proxy.size
             let layout = WallBackdropComposer.Layout(points: size, ground: ground, darkening: darkening)
             let frames = WallBackdropCache.shared.cached(layout) ?? latest
+                ?? WallBackdropCache.shared.nearest(to: layout)
             let animates = Self.liquidAnimates(ground: ground, reduceMotion: reduceMotion)
             TimelineView(LiquidSchedule(animates: animates)) { context in
                 let frame = Self.liquidFrame(at: context.date, reduceMotion: reduceMotion)
@@ -57,7 +60,12 @@ struct WallBackdrop: View {
                 }
             }
             .task(id: layout) {
-                latest = await WallBackdropCache.shared.frames(for: layout)
+                // A size the window has already passed is cancelled: its
+                // frames, if they arrive at all, must not replace the ones
+                // for the size on screen.
+                guard let composed = await WallBackdropCache.shared.frames(for: layout),
+                      !Task.isCancelled else { return }
+                latest = composed
             }
         }
         .ignoresSafeArea()
@@ -323,6 +331,8 @@ enum WallBackdropComposer {
         let bands = (0..<w).map { band(x: $0, layout: layout) }
         var wall = [UInt32](repeating: 0, count: w * layout.horizon)
         for y in 0..<layout.horizon {
+            // A size the window has already passed stops here, not at the end.
+            if Task.isCancelled { return [] }
             let levels = rowLevels(y: y, layout: layout)
             for x in 0..<w {
                 wall[y * w + x] = textures.wall.texel(x: x + wallOffsetX, y: y, level: levels[bands[x]])
@@ -370,7 +380,12 @@ struct WallBackdropFrames: @unchecked Sendable {
 /// the view reads only what is already here and shows its last frames until a
 /// new size's are ready, so a resize never stalls a frame. A handful of
 /// layouts is all a session sees (rotation, the Duo's poses, iPad windows),
-/// so it keeps the last few.
+/// so it keeps the most recently used few.
+///
+/// A resize passes through sizes it never settles on. When every view that
+/// asked for a size has moved on (its task is cancelled), that size's
+/// composition is cancelled and nothing it made reaches the cache: a fast
+/// drag cannot evict the size on screen with sizes it has already left.
 @MainActor
 final class WallBackdropCache {
     typealias Compose = @Sendable (WallBackdropComposer.Layout, WallBackdropTexture.Textures) -> [CGImage]
@@ -381,7 +396,8 @@ final class WallBackdropCache {
     private let loadTextures: () -> WallBackdropTexture.Textures?
     private lazy var textures = loadTextures()
     private var frames: [WallBackdropComposer.Layout: WallBackdropFrames] = [:]
-    private var inFlight: [WallBackdropComposer.Layout: Task<WallBackdropFrames, Never>] = [:]
+    private var inFlight: [WallBackdropComposer.Layout: Job] = [:]
+    /// Least recently used first.
     private var order: [WallBackdropComposer.Layout] = []
     static let capacity = 8
 
@@ -393,29 +409,79 @@ final class WallBackdropCache {
 
     /// The frames for `layout` if they are composed already. Never composes.
     func cached(_ layout: WallBackdropComposer.Layout) -> WallBackdropFrames? {
-        frames[layout]
+        guard let hit = frames[layout] else { return nil }
+        touch(layout)
+        return hit
+    }
+
+    /// The cached frames nearest in size to `layout` with its ground and
+    /// darkening, to stand in until `layout`'s own are composed. Never composes.
+    func nearest(to layout: WallBackdropComposer.Layout) -> WallBackdropFrames? {
+        frames.keys
+            .filter { $0.ground == layout.ground && $0.darkening == layout.darkening }
+            .min { abs($0.width - layout.width) + abs($0.height - layout.height)
+                < abs($1.width - layout.width) + abs($1.height - layout.height) }
+            .flatMap { frames[$0] }
     }
 
     /// The frames for `layout`, composed off the main actor the first time
-    /// (once, however many views ask at once).
+    /// (once, however many views ask at once). Nil, and nothing cached, if the
+    /// caller's task is cancelled before they are ready.
     func frames(for layout: WallBackdropComposer.Layout) async -> WallBackdropFrames? {
-        if let hit = frames[layout] { return hit }
+        if let hit = cached(layout) { return hit }
         guard let textures else { return nil }
-        let task = inFlight[layout] ?? {
+        let job: Job
+        if let running = inFlight[layout], !running.isCancelled {
+            job = running
+        } else {
             let compose = self.compose
-            let task = Task.detached(priority: .userInitiated) {
-                WallBackdropFrames(images: compose(layout, textures))
-            }
-            inFlight[layout] = task
-            return task
-        }()
-        let composed = await task.value
-        inFlight[layout] = nil
+            job = Job(Task.detached(priority: .userInitiated) {
+                let images = compose(layout, textures)
+                return Task.isCancelled ? nil : WallBackdropFrames(images: images)
+            })
+            inFlight[layout] = job
+        }
+        job.join()
+        let composed = await withTaskCancellationHandler {
+            await job.task.value
+        } onCancel: {
+            job.leave()
+        }
+        // The composition has ended, finished or cancelled, once its value is in.
+        if inFlight[layout] === job { inFlight[layout] = nil }
+        guard !Task.isCancelled, let composed else { return nil }
         if frames[layout] == nil {
             frames[layout] = composed
             order.append(layout)
             if order.count > Self.capacity { frames[order.removeFirst()] = nil }
         }
         return composed
+    }
+
+    private func touch(_ layout: WallBackdropComposer.Layout) {
+        if let i = order.firstIndex(of: layout), i != order.count - 1 {
+            order.remove(at: i)
+            order.append(layout)
+        }
+    }
+
+    /// One size's composition and how many callers still wait for it; the
+    /// last to leave cancels it. `leave` runs from a cancellation handler on
+    /// any thread, hence the lock.
+    private final class Job: @unchecked Sendable {
+        let task: Task<WallBackdropFrames?, Never>
+        private let lock = NSLock()
+        private var waiters = 0
+
+        init(_ task: Task<WallBackdropFrames?, Never>) { self.task = task }
+
+        var isCancelled: Bool { task.isCancelled }
+
+        func join() { lock.withLock { waiters += 1 } }
+
+        func leave() {
+            let last = lock.withLock { waiters -= 1; return waiters == 0 }
+            if last { task.cancel() }
+        }
     }
 }

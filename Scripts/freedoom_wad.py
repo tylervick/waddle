@@ -17,6 +17,11 @@ Lookups follow the engine, which is what decides what a player sees:
 In the pinned WAD no lump these scripts read has a duplicate name, so the
 rules decide nothing today; they exist so a different reading cannot slip in.
 
+Not engine-exact where the pinned WAD never goes: patch posts are cut at the
+patch's height rather than the texture's, tall patches (DeePsea topdelta) are
+not decoded, and a texture name resolves to its first TEXTURE1/TEXTURE2 entry
+rather than its last. The committed outputs are byte-identical either way.
+
 The pin is FreedoomRelease's (App/Sources/Library/GetFreedoom.swift): the
 SHA-1 it lists for freedoom1.wad and the version in its download link. Any
 other WAD is refused before a byte of it is parsed.
