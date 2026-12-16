@@ -346,6 +346,7 @@ enum WallBackdropComposer {
             var texels = wall
             texels.reserveCapacity(w * h)
             for (distance, level) in rows {
+                if Task.isCancelled { return nil }
                 let ty = Int(-distance + Double(poolOffset.y))
                 for x in 0..<w {
                     let tx = Int(Double(x - layout.lampColumn) * distance / focal) + poolOffset.x
@@ -416,11 +417,15 @@ final class WallBackdropCache {
 
     /// The cached frames nearest in size to `layout` with its ground and
     /// darkening, to stand in until `layout`'s own are composed. Never composes.
+    /// Of two equally near, the larger wins, so the stand-in is cropped
+    /// rather than stretched; the order never depends on the dictionary's.
     func nearest(to layout: WallBackdropComposer.Layout) -> WallBackdropFrames? {
-        frames.keys
+        func rank(_ l: WallBackdropComposer.Layout) -> (distance: Int, smallness: Int, width: Int) {
+            (abs(l.width - layout.width) + abs(l.height - layout.height), -(l.width * l.height), -l.width)
+        }
+        return frames.keys
             .filter { $0.ground == layout.ground && $0.darkening == layout.darkening }
-            .min { abs($0.width - layout.width) + abs($0.height - layout.height)
-                < abs($1.width - layout.width) + abs($1.height - layout.height) }
+            .min { rank($0) < rank($1) }
             .flatMap { frames[$0] }
     }
 

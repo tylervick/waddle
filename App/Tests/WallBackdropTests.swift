@@ -180,6 +180,64 @@ final class WallBackdropTests: XCTestCase {
                        "the nearest size with the same ground and darkening stands in")
     }
 
+    private func size(_ width: Double, _ ground: WallBackdrop.Ground = .wallAndPool) -> Composer.Layout {
+        Composer.Layout(points: CGSize(width: width, height: 400), ground: ground, darkening: 0)
+    }
+
+    /// A read keeps a size: reading size 1 makes it the most recently used,
+    /// so a ninth size evicts size 2, the least recently used, and keeps 1.
+    func testACacheReadMakesASizeTheMostRecentlyUsed() async {
+        let cache = blankCache()
+        let sizes = (0..<WallBackdropCache.capacity).map { size(320 + 32 * Double($0)) }
+        for l in sizes { _ = await cache.frames(for: l) }
+        XCTAssertNotNil(cache.cached(sizes[0]), "read size 1")
+        _ = await cache.frames(for: size(320 + 32 * Double(WallBackdropCache.capacity)))
+        XCTAssertNil(cache.cached(sizes[1]), "size 2, the least recently used, is evicted")
+        XCTAssertNotNil(cache.cached(sizes[0]), "size 1, read last, is kept")
+    }
+
+    /// Two views ask for one size and one of them moves on: the other still
+    /// gets its frames, they are cached, and the size is composed once.
+    func testOneCancelledCallerDoesNotCancelAnotherCallersSize() async {
+        let calls = ComposeCalls()
+        let gate = DispatchSemaphore(value: 0)
+        let blank = WallBackdropTexture(width: 1, height: 1, firstLevel: 0, levelCount: 1, texels: [0xFF00_0000])
+        let cache = WallBackdropCache(
+            compose: { layout, textures in
+                calls.record(onMain: false)
+                gate.wait()   // held until both callers wait on this one composition
+                return Composer.compose(layout, textures: textures)
+            },
+            textures: { WallBackdropTexture.Textures(wall: blank, liquid: [blank, blank, blank]) })
+        let l = size(402)
+        let leaving = Task { await cache.frames(for: l) }
+        let staying = Task { await cache.frames(for: l) }
+        // Both callers run on the main actor up to their await before the
+        // composition, held at the gate, can finish.
+        for _ in 0..<100 where calls.onMain.isEmpty { await Task.yield() }
+        for _ in 0..<10 { await Task.yield() }
+        leaving.cancel()
+        gate.signal()
+        let left = await leaving.value
+        let stayed = await staying.value
+        XCTAssertNil(left, "the cancelled caller gets nothing to show")
+        XCTAssertEqual(stayed?.images.count, 3, "the caller still waiting gets its frames")
+        XCTAssertNotNil(cache.cached(l), "and they are cached")
+        XCTAssertEqual(calls.onMain.count, 1, "the size is composed once")
+    }
+
+    /// Two cached sizes equally near a new one: the larger stands in, so it
+    /// is cropped rather than stretched, whatever order they were cached in.
+    func testNearestBreaksATieTowardTheLargerSize() async {
+        for order in [[320.0, 512.0], [512.0, 320.0]] {
+            let cache = blankCache()
+            for w in order { _ = await cache.frames(for: size(w)) }
+            // 402 pt is 208 texels; 320 and 512 pt are 160 and 256, 48 either side.
+            XCTAssertEqual(cache.nearest(to: size(402))?.images.first?.width, 256,
+                           "cached in the order \(order), the smaller stood in")
+        }
+    }
+
     /// The composer's per-row, per-column fast path lights every texel as the
     /// rules (`wallLevel`) say.
     func testComposedWallTexelsFollowTheLightRules() throws {
