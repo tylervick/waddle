@@ -106,7 +106,9 @@ mkdir -p "$TMP/copy/Scripts" "$TMP/copy/Design"
 cp Design/waddle-wordmark.png "$TMP/copy/Design/"
 sed 's|size, gap = 30, 90|size, gap = 40, 90|' "$LOCKED_SCRIPT" > "$TMP/copy/$LOCKED_SCRIPT"
 cmp -s "$LOCKED_SCRIPT" "$TMP/copy/$LOCKED_SCRIPT" && fail "the test could not enlarge the caption; update its sed"
-if "$PY_LOCKED" "$TMP/copy/$LOCKED_SCRIPT" --wad "$WAD" --out-dir "$TMP/large" > /dev/null 2> "$TMP/large.err"; then
+# The copy imports the shared WAD reader from the real Scripts/, which also
+# finds FreedoomRelease's pin in the real tree.
+if PYTHONPATH="$ROOT/Scripts" "$PY_LOCKED" "$TMP/copy/$LOCKED_SCRIPT" --wad "$WAD" --out-dir "$TMP/large" > /dev/null 2> "$TMP/large.err"; then
     fail "a caption outside the safe area was accepted"
 fi
 grep -q "the caption .* leaves the safe area" "$TMP/large.err" || fail "refused for another reason: $(cat "$TMP/large.err")"

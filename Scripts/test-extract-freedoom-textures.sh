@@ -129,6 +129,11 @@ if "$PY_LOCKED" "$TMP/compare.py" "$TMP/drawn" "$TMP/tampered" 2> "$TMP/tampered
 fi
 pass "a committed Contents.json that differs is refused"
 
+# The pin as the app's Swift source writes it, for the refusals below and
+# case 7.
+want="$(grep -Eo '"[0-9a-f]{40}",[[:space:]]*//[[:space:]]*freedoom1\.wad' App/Sources/Library/GetFreedoom.swift | grep -Eo '[0-9a-f]{40}')"
+[ -n "$want" ] || fail "GetFreedoom.swift pins no freedoom1.wad SHA-1"
+
 # 5. Another WAD is refused: the pinned one with one byte changed (same size,
 # same lumps, so only the hash tells them apart), and nothing is written.
 cp "$WAD" "$TMP/other.wad"
@@ -142,7 +147,7 @@ PY
 if "$PY_LOCKED" "$LOCKED_SCRIPT" --wad "$TMP/other.wad" --out "$TMP/other" > /dev/null 2> "$TMP/other.err"; then
     fail "a WAD whose SHA-1 is not the pinned freedoom1.wad's was accepted"
 fi
-grep -q "not the freedoom1.wad FreedoomRelease pins" "$TMP/other.err" \
+grep -q "freedoom1.wad ($want) that FreedoomRelease pins" "$TMP/other.err" \
     || fail "the other WAD was refused for another reason: $(cat "$TMP/other.err")"
 [ ! -e "$TMP/other" ] || fail "the refused WAD still wrote image sets"
 pass "a WAD that is not the pinned freedoom1.wad is refused, and writes nothing"
@@ -152,16 +157,44 @@ printf 'PWAD\0\0\0\0\x0c\0\0\0' > "$TMP/empty.wad"
 if "$PY_LOCKED" "$LOCKED_SCRIPT" --wad "$TMP/empty.wad" --out "$TMP/empty" > /dev/null 2> "$TMP/empty.err"; then
     fail "an empty PWAD was accepted"
 fi
-grep -q "not the freedoom1.wad FreedoomRelease pins" "$TMP/empty.err" \
+grep -q "freedoom1.wad ($want) that FreedoomRelease pins" "$TMP/empty.err" \
     || fail "the empty PWAD was refused for another reason: $(cat "$TMP/empty.err")"
 pass "an empty PWAD is refused by its hash"
 
 # 7. The pin is read from FreedoomRelease, so the two cannot drift apart: the
 # script finds the same SHA-1 the app's Swift source pins.
-want="$(grep -Eo '"[0-9a-f]{40}",[[:space:]]*//[[:space:]]*freedoom1\.wad' App/Sources/Library/GetFreedoom.swift | grep -Eo '[0-9a-f]{40}')"
-[ -n "$want" ] || fail "GetFreedoom.swift pins no freedoom1.wad SHA-1"
 got="$(shasum -a 1 "$WAD" | awk '{print $1}')"
 [ "$want" = "$got" ] || fail "the staged $WAD ($got) is not the one FreedoomRelease pins ($want)"
 pass "the staged WAD is the one FreedoomRelease pins"
+
+# 8. The shared reader (Scripts/freedoom_wad.py, which build-creative-assets.py
+# uses too) looks lumps up as the engine does: the LAST lump of a name, and a
+# flat only between F_START and F_END. The pinned WAD has no duplicate that
+# would show the difference, so a built PWAD does: a first-lump reader, or a
+# flat taken from outside the namespace, fails here.
+"$PY_LOCKED" - "$ROOT/Scripts" <<'PY' || fail "the shared WAD reader does not look lumps up as the engine does"
+import struct, sys
+sys.path.insert(0, sys.argv[1])
+from freedoom_wad import Wad
+lumps = [("PLAYPAL", b"first"), ("PLAYPAL", b"last"),
+         ("NUKAGE1", b"\x01" * 4096),
+         ("F_START", b""), ("NUKAGE1", b"\x02" * 4096), ("F_END", b""),
+         ("NUKAGE2", b"\x03" * 4096)]
+body, directory, at = b"", b"", 12
+for name, data in lumps:
+    directory += struct.pack("<ii8s", at, len(data), name.encode())
+    body += data
+    at += len(data)
+wad = Wad(b"PWAD" + struct.pack("<ii", len(lumps), at) + body + directory)
+assert wad.lump("PLAYPAL") == b"last", "a lump name must resolve to its last lump"
+assert wad.flat("NUKAGE1")[2] == [2] * 4096, "a flat must come from between F_START and F_END"
+try:
+    wad.flat("NUKAGE2")
+except SystemExit:
+    pass
+else:
+    raise AssertionError("a lump outside F_START/F_END must not be a flat")
+PY
+pass "the shared reader takes the last lump of a name, and flats only from F_START..F_END"
 
 echo "All extract-freedoom-textures tests passed."

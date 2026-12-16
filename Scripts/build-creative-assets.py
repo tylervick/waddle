@@ -12,7 +12,8 @@ search-results image.
 
 Offline: it reads Design/waddle-wordmark.png and Freedoom 0.13.0's
 freedoom1.wad, which `mise run fetch-freedoom` stages (checksum checked) and
-this file refuses at any other SHA-1. The header's wall and pool are that
+Scripts/freedoom_wad.py (shared with extract-freedoom-textures.py) refuses
+at any SHA-1 but FreedoomRelease's. The header's wall and pool are that
 WAD's BRICK9 texture and NUKAGE1 flat, through its own PLAYPAL and COLORMAP;
 the automap's lines are in this file. The dependencies are locked in Scripts/build-creative-assets.py.lock; after changing a pin, run
 `uv lock --script Scripts/build-creative-assets.py`.
@@ -29,12 +30,12 @@ docs/learnings/app-store-creative-assets-are-held-to-4-plus.md):
   3. No alpha channel, and exact sizes: App Store Connect refuses the rest.
 """
 import argparse
-import hashlib
-import struct
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+
+import freedoom_wad
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs/app-store/creative-assets"
@@ -42,9 +43,8 @@ WORDMARK = ROOT / "Design/waddle-wordmark.png"  # 89x15, one source pixel per ce
 GREEN = (119, 255, 111)  # the mark's tint
 # The header's wall and pool are read from the Freedoom 0.13.0 the repo pins
 # (Scripts/fetch-freedoom.sh stages it, checksum checked), and refused at any
-# other SHA-1: the same one LibraryService and FreedoomRelease pin.
-FREEDOOM1 = ROOT / "App/Resources/GameData/freedoom1.wad"
-FREEDOOM1_SHA1 = "97bb88094a51457a8dcad98c58be22a2d0fa9a37"
+# other SHA-1: freedoom_wad.py reads the pin from FreedoomRelease.
+FREEDOOM1 = freedoom_wad.DEFAULT_WAD
 
 # Canvas, and Apple's art safe area as (x, y, width, height).
 HEADER = ((3840, 1646), (1097, 493, 1646, 661))
@@ -108,63 +108,22 @@ def keep(what, box, safe):
 
 
 class Wad:
-    """The few lumps of a Doom WAD the header needs: PLAYPAL, COLORMAP, wall
-    textures (TEXTURE1, PNAMES and their patches) and flats."""
+    """The lumps the header needs, as numpy arrays, read through
+    Scripts/freedoom_wad.py: the reader extract-freedoom-textures.py shares,
+    which refuses any WAD but the freedoom1.wad FreedoomRelease pins."""
 
     def __init__(self, path):
-        if not path.is_file():
-            raise SystemExit(f"error: {path} is missing; run `mise run fetch-freedoom` first")
-        self.data = path.read_bytes()
-        digest = hashlib.sha1(self.data).hexdigest()
-        if digest != FREEDOOM1_SHA1:
-            raise SystemExit(f"error: {path} has SHA-1 {digest}, not Freedoom 0.13.0's {FREEDOOM1_SHA1}; "
-                             "run `mise run fetch-freedoom`")
-        count, offset = struct.unpack("<II", self.data[4:12])
-        self.lumps = {}
-        for i in range(count):
-            at, size, name = struct.unpack("<II8s", self.data[offset + 16 * i:offset + 16 * i + 16])
-            self.lumps.setdefault(name.split(b"\0")[0].decode().upper(), (at, size))
-        self.palette = np.frombuffer(self.lump("PLAYPAL")[:768], np.uint8).reshape(256, 3)
-        self.colormap = np.frombuffer(self.lump("COLORMAP"), np.uint8)[:34 * 256].reshape(34, 256)
-
-    def lump(self, name):
-        at, size = self.lumps[name]
-        return self.data[at:at + size]
-
-    def patch(self, name):
-        """A patch as palette indices, -1 where it is transparent."""
-        b = self.lump(name)
-        w, h = struct.unpack("<HH", b[:4])
-        out = np.full((h, w), -1, int)
-        for x, at in enumerate(struct.unpack(f"<{w}I", b[8:8 + 4 * w])):
-            while b[at] != 255:
-                top, length = b[at], b[at + 1]
-                out[top:top + length, x] = list(b[at + 3:at + 3 + length])
-                at += length + 4
-        return out
+        self.wad = freedoom_wad.Wad.open_pinned(path)
+        self.palette = np.frombuffer(self.wad.palette(), np.uint8).reshape(256, 3)
+        self.colormap = np.frombuffer(self.wad.colormap(), np.uint8).reshape(34, 256)
 
     def texture(self, name):
-        names = self.lump("PNAMES")
-        pnames = [names[4 + 8 * i:12 + 8 * i].split(b"\0")[0].decode().upper()
-                  for i in range(struct.unpack("<I", names[:4])[0])]
-        table = self.lump("TEXTURE1")
-        count = struct.unpack("<I", table[:4])[0]
-        for at in struct.unpack(f"<{count}I", table[4:4 + 4 * count]):
-            tname, _, w, h, _, n = struct.unpack("<8sIHHIH", table[at:at + 22])
-            if tname.split(b"\0")[0].decode().upper() != name:
-                continue
-            out = np.zeros((h, w), int)
-            for j in range(n):
-                px, py, p, _, _ = struct.unpack("<hhHHH", table[at + 22 + 10 * j:at + 32 + 10 * j])
-                patch = self.patch(pnames[p])
-                ys, xs = np.nonzero(patch >= 0)
-                inside = (py + ys >= 0) & (py + ys < h) & (px + xs >= 0) & (px + xs < w)
-                out[py + ys[inside], px + xs[inside]] = patch[ys[inside], xs[inside]]
-            return out
-        raise SystemExit(f"error: texture {name} is not in TEXTURE1")
+        w, h, texels = self.wad.texture(name)
+        return np.array(texels, int).reshape(h, w)
 
     def flat(self, name):
-        return np.frombuffer(self.lump(name)[:4096], np.uint8).reshape(64, 64).astype(int)
+        w, h, texels = self.wad.flat(name)
+        return np.array(texels, int).reshape(h, w)
 
 
 def outlined_wordmark():
