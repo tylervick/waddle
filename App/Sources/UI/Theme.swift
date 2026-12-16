@@ -21,9 +21,7 @@ import UIKit
 /// view that will drift from the next one.
 enum Theme {
     /// The one shared corner radius (spec §5). Tiles, the hero, cards and
-    /// banners all use this — not a per-view literal. The two button styles
-    /// do not: they are pixel blocks whose corners step by whole
-    /// `pixelSize` cells (#708).
+    /// buttons all use this — not a per-view literal.
     static let cornerRadius: CGFloat = 16
 
     /// The hairline that gives art tiles an edge (spec §5, amended
@@ -63,51 +61,6 @@ enum Theme {
     /// shelf's welcome card and the game page both budget their height from
     /// this same number.
     static let buttonVerticalPadding: CGFloat = Spacing.md
-
-    /// One pixel of the pixel-art layer, in points: the cell the bevelled
-    /// buttons are drawn on, and the same 2 pt as the wall's (#708). Every
-    /// edge of a button falls on a whole multiple of this from its origin.
-    static let pixelSize: CGFloat = 2
-
-    /// The bevelled buttons' colours (#708), one light from above and a
-    /// little to the left. The greens are Doom's own nukage ramp (PLAYPAL
-    /// 112–127); `green[0]` *is* `AccentColor`, which `ThemeContrastTests`
-    /// checks. The greys are PLAYPAL's grey ramp. They are values, not
-    /// colorsets: the bevel needs a dozen shades that only the button
-    /// painter uses, and naming each in the catalog would invite them into
-    /// screens that should use the five semantic colours instead.
-    enum ButtonPalette {
-        /// PLAYPAL 112–127, brightest first.
-        static let green: [PixelRGB] = [
-            0x77ff6f, 0x6fef67, 0x67df5f, 0x5fcf57, 0x5bbf4f, 0x53af47, 0x4b9f3f, 0x439337,
-            0x3f832f, 0x37732b, 0x2f6323, 0x27531b, 0x1f4317, 0x17330f, 0x13230b, 0x0b1707,
-        ].map(PixelRGB.init(hex:))
-        /// One tint above the brightest green, for the lit edge, and the glint.
-        static let greenLight = PixelRGB(hex: 0xa7ff97)
-        static let greenGlint = PixelRGB(hex: 0xe3ffdb)
-
-        static let outline = PixelRGB(hex: 0x070707)
-        static let grey0b = PixelRGB(hex: 0x0b0b0b)
-        static let grey13 = PixelRGB(hex: 0x131313)
-        static let grey1b = PixelRGB(hex: 0x1b1b1b)
-        static let grey23 = PixelRGB(hex: 0x232323)
-        static let grey27 = PixelRGB(hex: 0x272727)
-        static let grey2f = PixelRGB(hex: 0x2f2f2f)
-        static let grey37 = PixelRGB(hex: 0x373737)
-        static let grey43 = PixelRGB(hex: 0x434343)
-        static let grey4f = PixelRGB(hex: 0x4f4f4f)
-        static let grey6b = PixelRGB(hex: 0x6b6b6b)
-        static let grey7f = PixelRGB(hex: 0x7f7f7f)
-        static let grey97 = PixelRGB(hex: 0x979797)
-
-        /// Labels. Primary's is `onAccent`; secondary's is white, and turns
-        /// the accent green while pressed; a disabled button's is this grey,
-        /// about 5:1 on the disabled face.
-        static let primaryLabel = PixelRGB(hex: 0x000000)
-        static let secondaryLabel = PixelRGB(hex: 0xffffff)
-        static let secondaryPressedLabel = green[0]
-        static let disabledLabel = grey97
-    }
 
     /// The label colour for anything filled with `appAccent` or `appWarning`.
     /// Both are light: the accent measures 1.29:1 behind a white label and

@@ -102,56 +102,6 @@ final class ThemeContrastTests: XCTestCase {
         XCTAssertLessThan(Self.contrast(.white, c.accent), 4.5)
     }
 
-    // MARK: The bevelled buttons (#708)
-
-    private static func rgb(_ p: PixelRGB) -> RGB {
-        RGB(r: Double(p.red) / 255, g: Double(p.green) / 255, b: Double(p.blue) / 255)
-    }
-
-    /// Each label against every face tone it can sit on, in every state: the
-    /// face is lighter above its midline than below, and a press changes both.
-    private func assertLabel(_ label: PixelRGB, clearsAAOn kind: PixelBlock.Kind,
-                             _ state: PixelBlock.State, _ name: String,
-                             file: StaticString = #filePath, line: UInt = #line) {
-        let block = PixelBlock(columns: 60, rows: 22, kind: kind, state: state)
-        XCTAssertFalse(block.faceColors.isEmpty, file: file, line: line)
-        for face in block.faceColors {
-            let ratio = Self.contrast(Self.rgb(label), Self.rgb(face))
-            XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(name) on \(face): \(ratio)", file: file, line: line)
-        }
-    }
-
-    func testBlackLabelClearsAAOnTheGreenFace() {
-        assertLabel(Theme.ButtonPalette.primaryLabel, clearsAAOn: .primary, .idle, "black, idle")
-        assertLabel(Theme.ButtonPalette.primaryLabel, clearsAAOn: .primary, .pressed, "black, pressed")
-    }
-
-    func testWhiteLabelClearsAAOnTheGreyFace() {
-        assertLabel(Theme.ButtonPalette.secondaryLabel, clearsAAOn: .secondary, .idle, "white, idle")
-        assertLabel(Theme.ButtonPalette.secondaryPressedLabel, clearsAAOn: .secondary, .pressed,
-                    "green, pressed")
-    }
-
-    /// The mockup's disabled label is about 5:1. The old look, a 40% fade of
-    /// the whole button, measured about 3.6:1 here and is what this catches.
-    func testDisabledLabelClearsAAOnTheDisabledFace() {
-        assertLabel(Theme.ButtonPalette.disabledLabel, clearsAAOn: .primary, .disabled, "disabled")
-        assertLabel(Theme.ButtonPalette.disabledLabel, clearsAAOn: .secondary, .disabled, "disabled")
-    }
-
-    /// The primary label is `Theme.onAccent`, and the brightest green of the
-    /// bevel is the catalog's accent: the button is the acid green, not a
-    /// second green that drifts from it.
-    func testTheButtonPaletteAgreesWithTheCatalog() throws {
-        let c = try catalog()
-        let green = Self.rgb(Theme.ButtonPalette.green[0])
-        XCTAssertEqual(green.r, c.accent.r, accuracy: 0.5 / 255)
-        XCTAssertEqual(green.g, c.accent.g, accuracy: 0.5 / 255)
-        XCTAssertEqual(green.b, c.accent.b, accuracy: 0.5 / 255)
-        XCTAssertEqual(Theme.ButtonPalette.primaryLabel, PixelRGB(hex: 0x000000))
-        XCTAssertEqual(Theme.onAccent, .black)
-    }
-
     // MARK: Text on the two surfaces
 
     /// Everything the shell writes in colour on the two page tones must clear

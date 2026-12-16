@@ -31,6 +31,44 @@ enum PlayableDetailLayout {
     /// is what bleeds.
     static let rowHorizontalInset: CGFloat = 16
 
+    /// The hero's leading and trailing row insets.
+    struct RowInsets: Equatable {
+        var leading: CGFloat
+        var trailing: CGFloat
+    }
+
+    /// The insets that put the hero exactly where a grouped cell of the form
+    /// would sit, measured off the content area of an ordinary cell: a
+    /// section header's, filled to its width. The hero's section
+    /// has no margin of its own, so that a pressed glass button can grow
+    /// past the cell (#708), and these put the form's margins back.
+    ///
+    /// The form's margins are not always `rowHorizontalInset` on each side.
+    /// `form` is the form's frame inside its safe area, as a geometry proxy
+    /// gives it. A cell's content is inset from the cell by the same amount
+    /// the cell is inset from that frame on its leading side; measured
+    /// 2026-12-16 the content starts 32 pt in on an iPhone 18 Pro (margin 16),
+    /// in portrait and in landscape, 32 pt into an iPad's panel, and 40 pt in
+    /// on a closed iPhone Duo (margin 20). The trailing inset is what lies
+    /// between the cell's trailing edge and the frame's: 16 on an iPhone, but
+    /// 0 on a closed Duo, whose cell ends at the safe area beside its status
+    /// column.
+    ///
+    /// Falls back to `rowHorizontalInset` on both sides until a header has been
+    /// laid out, or for a reading that makes no sense. Not a row's own
+    /// content: at an accessibility size `LabeledContent` stacks and ends
+    /// short of its cell.
+    static func formRowInsets(cellContent: ClosedRange<CGFloat>?,
+                              form: ClosedRange<CGFloat>) -> RowInsets {
+        let fallback = RowInsets(leading: rowHorizontalInset, trailing: rowHorizontalInset)
+        guard let cellContent else { return fallback }
+        let margin = (cellContent.lowerBound - form.lowerBound) / 2
+        guard margin > 0 else { return fallback }
+        let cellTrailing = cellContent.upperBound + margin
+        let trailing = form.upperBound - cellTrailing
+        return RowInsets(leading: margin, trailing: max(0, trailing))
+    }
+
     /// Above the art, inside the hero row.
     static let captionTopPadding: CGFloat = 8
 
