@@ -548,19 +548,27 @@ describe the download as what it is and do not argue a guideline. About
 Captured by `Scripts/capture-screenshots.sh` into
 `docs/app-store/screenshots/<device>/` (see the script header for how).
 
-**Owed for the release that stops bundling Freedoom (#505): slot 2
-(`02-library.png`), in three of the four sets** (`iphone-6.9`, `ipad-13`,
-`iphone-duo-inner`). It photographs Files, where the two
-Freedoom rows read "28.8 MB · Bundled". From that release they read
-"Imported", so the committed shot shows a label the shipping app no longer
-has. The closed Duo's (`iphone-duo/02-library.png`) was replaced on
-2026-11-28 from #505's own capture run (workflow run 46218801091), which is
-the one set a CI runner can take; it must not be uploaded before that
-release, like the rest of this section's #505 text. `ScreenshotCaptureTests` now installs Freedoom through
-`provideFreedoom()`, as a player who tapped Get has it, so a re-capture
-produces the right label. The other slots show nothing that changes: a
-downloaded Freedoom's tiles, title art and game pages are the same as the
-bundled one's.
+**Slot 3 (`02-library.png`) re-captured 2026-12-16 for version 1.7, in the
+three sets that still showed "Bundled".** 1.7 stops bundling Freedoom (#505,
+#565), so Settings › Files reads "28.8 MB · Imported" for both Freedoom files,
+and the old shot showed a label the app no longer has. All three were captured
+from `5210576` (the 1.7 freeze) with `Scripts/capture-screenshots.sh`, on
+simulators made for the capture and deleted after it, and only
+`02-library.png` was replaced in each:
+
+- `iphone-6.9` and `ipad-13` (iOS 27.0). The new shots show Files as a column
+  beside the shelf, which is how the app has drawn it on wide windows since 1.5.
+- `iphone-duo-inner` (iOS 27.1, `capture duo-inner` with
+  `WADDLE_DUO_POSE_HOOK=Scripts/duo-pose-device-hub.sh`), at the same
+  2853x2007 and the same layout as the shot it replaces. The test took all
+  seven host shots and then hung in `xcodebuild` without finishing; the
+  run was stopped and the shots exported with `capture-screenshots.sh export
+  duo-inner`.
+
+The other slots were re-shot in the same runs and not committed: none shows a
+Freedoom label, and slots 1 and 5 of the two required sets stay the 1.1 shots
+on purpose (below). The closed Duo's (`iphone-duo/02-library.png`) was already
+replaced on 2026-11-28 from #505's own capture run (workflow run 46218801091).
 
 **Re-captured 2026-09-23 for version 1.2 — four slots of six.** The Games and
 Files rework shipped after the 1.1 set was taken, and three of its shots
@@ -1203,6 +1211,27 @@ weighing it.
 
 Required on every update. The current version's text is `listing/whats-new.txt`;
 replace it for each release. Older versions are recorded below.
+
+### 1.6
+
+Shipped 2026-12-07 (build 355, the store's date as recorded by the 1.7 version cut, #640).
+The text as submitted, moved here when 1.7 replaced it in `listing/whats-new.txt`:
+
+```
+Add games from a link, and a library that keeps your games on the right base.
+
+- Add › From a Link… downloads a WAD, zip or DeHackEd patch from an https link, with progress and Cancel. You can also drop game files or a web link straight onto your library.
+- Import your own Doom or Doom II and the map sets that were playing on Freedoom move to it. A library that already has both is sorted out once after this update. Waddle tells you which games moved, and a game with saves stays where it is.
+- Changing a game's base or files now says plainly what that can do to its saves.
+- In SIGIL and other add-on episodes, New Game lists the add-on's own episode first, so the first choice starts the game you opened.
+- New to the touch controls? After a few seconds without a touch, hints show where to open the weapon selector, and Move and Aim in the Modern scheme. Turn them off in Settings › Show Control Hints. New installs now start on the Modern scheme; yours stays as it is.
+- Touching a save slot or an Options setting that sits under an on-screen button now works that row. A stray touch can no longer rebind your on-screen buttons on the Key Bindings screen, or reset a whole Options screen.
+- iPhone Duo standing half open: your library on the upper half and the game's page or Settings on the lower.
+- On iPad and iPhone Duo, a game's page and Settings stay open, or stay closed, as you left them through folds, turns and window resizes.
+- Words stay whole at the largest text sizes, across the library, game pages, Files and Settings.
+- Report a bug or send feedback from About.
+- Fixes: a crash loading a save after changing a game's base, a crash with WADs that carry a large disk icon, and a white screen at launch on an open iPhone Duo at the largest text size.
+```
 
 ### 1.5
 
