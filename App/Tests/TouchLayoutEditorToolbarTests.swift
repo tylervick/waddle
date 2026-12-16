@@ -34,6 +34,17 @@ final class TouchLayoutEditorToolbarTests: XCTestCase {
         }
     }
 
+    /// However small the window, the band offered is at least
+    /// `minimumWidth`, as it was on `main` before the pill (review of pull
+    /// request 703): the feedback banner measures itself against it.
+    func testTheBandIsNeverNarrowerThanItsMinimum() {
+        for size in [CGSize(width: 100, height: 200), CGSize(width: 200, height: 100), .zero] {
+            XCTAssertEqual(TouchLayoutEditorToolbar.availableWidth(in: size), TouchLayoutEditorToolbar.minimumWidth,
+                           "\(size)")
+        }
+        XCTAssertGreaterThan(narrowestBand, TouchLayoutEditorToolbar.minimumWidth, "a real phone is not at the floor")
+    }
+
     /// The text grows to `largestText` and stops there, as a system bar's
     /// does, and is large on a long press after that.
     func testThePillGrowsWithTheTextUpToItsLargest() {

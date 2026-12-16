@@ -18,13 +18,20 @@ struct TouchLayoutEditorToolbar: View {
     static let height: CGFloat = 44
     static let largestText = DynamicTypeSize.xLarge
 
+    /// Never offered less than this, however small the window: narrower than
+    /// one word at a large text size helps nobody, and the feedback banner
+    /// measures itself against it too.
+    static let minimumWidth: CGFloat = 120
+
     /// The widest the pill may be in a window whose safe area is
     /// `safeAreaSize`: the band between MAP and MENU where the overlay puts
-    /// them by default, less `clearance` on each side.
+    /// them by default, less `clearance` on each side, and never less than
+    /// `minimumWidth`.
     static func availableWidth(in safeAreaSize: CGSize) -> CGFloat {
         let layout = TouchOverlayLayout(bounds: CGRect(origin: .zero, size: safeAreaSize),
                                         safeAreaInsets: .zero, hudReserve: 0)
-        return layout.defaultFrame(for: .menu).minX - layout.defaultFrame(for: .automap).maxX - clearance * 2
+        let band = layout.defaultFrame(for: .menu).minX - layout.defaultFrame(for: .automap).maxX
+        return max(minimumWidth, band - clearance * 2)
     }
 
     /// Whether there is a step to take back and one to put back.
