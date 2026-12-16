@@ -2,7 +2,7 @@
 
 Written 2026-12-16 from `main` at `5210576` (the merge of #638, SDL 3.4.22), the commit the owner froze 1.7 at. Nothing else that changes the app goes into 1.7.
 
-The test plan is `test-plan.md` beside this file. The What's New draft is in `docs/app-store/listing/whats-new.txt` and waits for the owner's approval; 1.6's text moved to `docs/app-store/metadata.md` §15.
+The test plan is `test-plan.md` beside this file. The What's New is in `docs/app-store/listing/whats-new.txt`, approved by the owner as written on 2026-12-16; 1.6's text moved to `docs/app-store/metadata.md` §15.
 
 ## What this release is
 

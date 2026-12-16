@@ -281,8 +281,8 @@ These need no device; run on an agent's own simulator with `DEVELOPER_DIR=/Appli
 | Item | To do |
 |---|---|
 | Version | Create 1.7 in App Store Connect with the listing workflow (`create`, then `apply`). |
-| What's New | Approve the draft in `listing/whats-new.txt` (it is a draft in the pull request that added it). |
-| Screenshots | Slot 3 (`02-library.png`, Settings › Files) showed "Bundled". Re-captured for the iPhone and iPad sets on 2026-12-16 (`metadata.md` §12). Then the screenshots workflow, dry run, then `apply`. The open-Duo set's slot 3 still shows "Bundled": re-capture it with Device Hub, or leave it out, before any Duo upload. |
+| What's New | `listing/whats-new.txt`, approved by the owner on 2026-12-16. The listing workflow writes it. |
+| Screenshots | Slot 3 (`02-library.png`, Settings › Files) showed "Bundled". Re-captured for the iPhone, iPad and open-Duo sets on 2026-12-16 (`metadata.md` §12). Then the screenshots workflow, dry run, then `apply`. |
 | Description, review notes | Already say no game data is bundled (#565); no change needed. Optional: mention SoundFonts. |
 | App Privacy | "Data Not Collected" stands: the feedback capture is Debug-only (#698), SoundFonts stay on the device. |
 | Content rights | `USES_THIRD_PARTY_CONTENT` stands. |

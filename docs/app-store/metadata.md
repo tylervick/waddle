@@ -548,23 +548,27 @@ describe the download as what it is and do not argue a guideline. About
 Captured by `Scripts/capture-screenshots.sh` into
 `docs/app-store/screenshots/<device>/` (see the script header for how).
 
-**Slot 3 (`02-library.png`) re-captured 2026-12-16 for version 1.7, in two of
-the three sets that still showed "Bundled".** 1.7 stops bundling Freedoom
-(#505, #565), so Settings › Files reads "28.8 MB · Imported" for both Freedoom
-files, and the old shot showed a label the app no longer has. `iphone-6.9` and
-`ipad-13` were re-captured from `5210576` (the 1.7 freeze) with
-`Scripts/capture-screenshots.sh` on simulators of the capture's own (iOS 27.0),
-and only `02-library.png` was replaced. The new shots show Files as a column
-beside the shelf, which is how the app has drawn it on wide windows since 1.5.
-The other four slots were re-shot in the same run and not committed: they show
-nothing that changed, and slots 1 and 5 stay the 1.1 shots on purpose (below).
-The closed Duo's (`iphone-duo/02-library.png`) was already replaced on
-2026-11-28 from #505's own capture run (workflow run 46218801091).
+**Slot 3 (`02-library.png`) re-captured 2026-12-16 for version 1.7, in the
+three sets that still showed "Bundled".** 1.7 stops bundling Freedoom (#505,
+#565), so Settings › Files reads "28.8 MB · Imported" for both Freedoom files,
+and the old shot showed a label the app no longer has. All three were captured
+from `5210576` (the 1.7 freeze) with `Scripts/capture-screenshots.sh`, on
+simulators made for the capture and deleted after it, and only
+`02-library.png` was replaced in each:
 
-**Still owed: `iphone-duo-inner/02-library.png` reads "Bundled".** It needs
-Device Hub's hinge (`capture duo-inner`), so a person at an unlocked Mac, not
-CI. It is in the Duo upload set (`DUO_SET` in `Scripts/upload-screenshots.sh`),
-so re-capture it, or drop it from `DUO_SET`, before the Duo set is uploaded.
+- `iphone-6.9` and `ipad-13` (iOS 27.0). The new shots show Files as a column
+  beside the shelf, which is how the app has drawn it on wide windows since 1.5.
+- `iphone-duo-inner` (iOS 27.1, `capture duo-inner` with
+  `WADDLE_DUO_POSE_HOOK=Scripts/duo-pose-device-hub.sh`), at the same
+  2853x2007 and the same layout as the shot it replaces. The test took all
+  seven host shots and then hung in `xcodebuild` without finishing; the
+  run was stopped and the shots exported with `capture-screenshots.sh export
+  duo-inner`.
+
+The other slots were re-shot in the same runs and not committed: none shows a
+Freedoom label, and slots 1 and 5 of the two required sets stay the 1.1 shots
+on purpose (below). The closed Duo's (`iphone-duo/02-library.png`) was already
+replaced on 2026-11-28 from #505's own capture run (workflow run 46218801091).
 
 **Re-captured 2026-09-23 for version 1.2 — four slots of six.** The Games and
 Files rework shipped after the 1.1 set was taken, and three of its shots
