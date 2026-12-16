@@ -660,6 +660,18 @@ the chunk (lossless — IHDR and IDAT are untouched). When uploading, verify
 by rendering the asset back from its `imageAsset.templateUrl`: `COMPLETE`
 is not evidence the image is the right way up.
 
+**Creative assets** (product page header and search-results image, iOS 27 and
+later) are separate from the screenshots and live in
+`docs/app-store/creative-assets/`: `product-page-header.png` (3840×1646) and
+`search-results.png` (3840×2560), drawn by `Scripts/build-creative-assets.py`.
+The header is the wordmark on Freedoom's BRICK9 wall over its NUKAGE1
+liquid, read from the pinned `freedoom1.wad`; the search image is the automap
+in `screenshots/ipad-13/06-automap.png`, traced into the script.
+Re-capturing that screenshot does not change them. Not
+uploaded as of 2026-12-14. The rules they are held to, and what is still
+unchecked, are in
+`docs/learnings/app-store-creative-assets-are-held-to-4-plus.md`.
+
 Device classes:
 
 - **iPhone 6.9" (required):** iPhone 17 Pro Max simulator — 2868×1320

@@ -268,6 +268,10 @@ jobs:
           # guard the app icon's mark: the compositor's transparent layer, and
           # the committed Freedoom glyph PNGs it is built from.
           Scripts/test-build-mark.sh
+          # The same arrangement for the App Store header and search image:
+          # the committed PNGs are what the generator draws, at the store's
+          # sizes, with no alpha channel.
+          Scripts/test-build-creative-assets.sh
           Scripts/test-glyph-source.sh
           # Hermetic fixtures plus live cases: refuses a Scripts/test-*.sh that
           # is not run on a line of its own in an unconditional step of a job
