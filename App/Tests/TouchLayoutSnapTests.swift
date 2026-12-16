@@ -81,6 +81,15 @@ final class TouchLayoutSnapTests: XCTestCase {
         let pulled = snap(846, 100, diameter: 80, others: [.menu: edge])
         XCTAssertEqual(pulled.center.x, 834, "inside the window: 874 less the radius")
         XCTAssertEqual(pulled.guides, [], "a line the button is not on")
+        // The case that tells the order apart (review of pull request 703):
+        // the neighbour's centre is within reach both of where the finger
+        // is and of where the clamp puts the button. Snapping first and
+        // clamping after gives 834 and no guide; clamping first and
+        // snapping after would give 838, 4 pt off screen.
+        let neighbour = CGRect(x: 818, y: 0, width: 40, height: 40) // centre x 838
+        let held = snap(838, 100, diameter: 80, others: [.menu: neighbour])
+        XCTAssertEqual(held.center.x, 834, "the clamp has the last word")
+        XCTAssertEqual(held.guides, [], "and the line it moved the button off is not shown")
     }
 
     /// Rule 11's data: every button on the line is named.
