@@ -2,9 +2,9 @@
 
 The feedback sheet (issue 691) lays out side by side when it is wider than
 tall, and stacked otherwise, and it decided that from a `GeometryReader`
-that avoids the keyboard. On a 13" iPad in portrait the page sheet is
-936 × 1312 pt; the keyboard takes 403 pt off its height, which leaves it
-wider than tall. So the first tap on the note brought the keyboard up, the
+that avoids the keyboard. On a 13" iPad in portrait the content under the
+sheet's bar is 936 × 1248 pt; the keyboard comes in as a 371 pt bottom
+inset and leaves 936 × 877, which is wider than tall. So the first tap on the note brought the keyboard up, the
 sheet switched to its side-by-side layout, SwiftUI built the note's field
 again, and the new field did not have the keyboard. On an iPhone, portrait
 stays taller than wide with the keyboard up, so nothing changed there.
