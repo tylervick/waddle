@@ -58,8 +58,7 @@ final class FeedbackNoteSheet: FeedbackSheetPresenting {
         window.makeKeyAndVisible()
         self.window = window
 
-        let sheet = FeedbackSheetHostingController(
-            rootView: FeedbackSheetView(draft: draft, save: save, cancel: cancel))
+        let sheet = FeedbackSheetHostingController(draft: draft, save: save, cancel: cancel)
         sheet.modalPresentationStyle = .pageSheet
         // Cancel and Save are the ways out; a swipe could lose a note.
         sheet.isModalInPresentation = true
@@ -83,8 +82,50 @@ final class FeedbackNoteSheet: FeedbackSheetPresenting {
     }
 }
 
+/// What the sheet needs from UIKit to tell its shape without the keyboard
+/// (docs/learnings/the-keyboard-can-turn-a-tall-ipad-sheet-wide.md).
+///
+/// Inside the sheet's NavigationStack the keyboard is one more inset at the
+/// bottom of the content, so SwiftUI's size leaves it out: on a 13" iPad
+/// in portrait the content under the bar is 936 × 1248 pt, and 936 × 877
+/// with the keyboard up, which is wider than tall. The hosting view's own
+/// safe area never holds the keyboard, so whatever the content's bottom
+/// inset has beyond it is the keyboard's.
+@MainActor
+@Observable
+final class FeedbackSheetShape {
+    /// The hosting view's bottom safe-area inset: the home indicator, never
+    /// the keyboard.
+    var bottomInset: CGFloat = 0
+
+    /// Wider than tall as the content would be with the keyboard down,
+    /// which is the test the sheet made before the keyboard was allowed for.
+    func isWide(_ geometry: GeometryProxy) -> Bool {
+        let keyboard = max(0, geometry.safeAreaInsets.bottom - bottomInset)
+        return geometry.size.width > geometry.size.height + keyboard
+    }
+}
+
 /// Turns only as the screen under it would, as its window's root does.
 final class FeedbackSheetHostingController: UIHostingController<FeedbackSheetView> {
+    private let shape: FeedbackSheetShape
+
+    init(draft: FeedbackDraft, save: @escaping @MainActor () -> Void,
+         cancel: @escaping @MainActor () -> Void) {
+        let shape = FeedbackSheetShape()
+        self.shape = shape
+        super.init(rootView: FeedbackSheetView(draft: draft, shape: shape, save: save, cancel: cancel))
+    }
+
+    @available(*, unavailable)
+    @MainActor required dynamic init?(coder aDecoder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        let bottom = view.safeAreaInsets.bottom
+        if shape.bottomInset != bottom { shape.bottomInset = bottom }
+    }
+
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
         presentingViewController?.supportedInterfaceOrientations ?? super.supportedInterfaceOrientations
     }
@@ -94,6 +135,7 @@ final class FeedbackSheetHostingController: UIHostingController<FeedbackSheetVie
 /// will hold, with nothing in the report that is not on the list.
 struct FeedbackSheetView: View {
     @Bindable var draft: FeedbackDraft
+    let shape: FeedbackSheetShape
     let save: @MainActor () -> Void
     let cancel: @MainActor () -> Void
     @FocusState private var noteFocused: Bool
@@ -122,7 +164,7 @@ struct FeedbackSheetView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                if geometry.size.width > geometry.size.height {
+                if shape.isWide(geometry) {
                     // Landscape: the picture beside the note and the list.
                     // With the keyboard up there is no room for the list.
                     HStack(alignment: .top, spacing: 0) {
