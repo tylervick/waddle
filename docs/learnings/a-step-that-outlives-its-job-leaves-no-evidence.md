@@ -18,6 +18,13 @@ A step that can hang must time out before its job does, with room for the
 steps that record why. `ui-tests.yml` gives the smoke-only job's test step
 70 minutes; a selecting job's budget already came from its selection.
 
+And a step that records a hang has to run when the step times out, which
+is not a cancel. The runner marks a timed-out step failed and goes on with
+the job (actions/runner, `StepsRunner.cs`), so `cancelled()` stays false and
+a step under `if: cancelled()` is skipped. "Describe the runner after a
+cancel" now runs on `cancelled() || (failure() && steps.run.outcome ==
+'failure')`; the `failure()` is needed, or the implied `success()` skips it.
+
 ## The check
 
 None yet: a guard that reads the workflow's timeouts would be the next

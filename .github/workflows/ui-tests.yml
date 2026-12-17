@@ -737,11 +737,24 @@ jobs:
       # the cancel, which nobody has seen yet. Steps under `cancelled()` run
       # after such a cancel (they did in all six). A person's cancel or a
       # superseded pull-request run lands here too; its annotation says so.
+      #
+      # It also runs when "Run UI tests" failed, which includes the step
+      # hitting its own timeout-minutes: the runner marks a timed-out step
+      # failed and does not cancel the job (actions/runner,
+      # StepsRunner.cs), so cancelled() alone never saw a hung test step
+      # stopped by its budget. `failure()` is needed beside the outcome,
+      # or the default success() check would skip the step.
       - name: Describe the runner after a cancel
-        if: cancelled()
+        if: cancelled() || (failure() && steps.run.outcome == 'failure')
         continue-on-error: true
+        env:
+          RUN_OUTCOME: ${{ steps.run.outcome }}
         run: |
-          echo "This job was cancelled. If its only annotation is \"The operation was canceled.\" (no timeout, no \"canceled by\", no supersede), it is issue 415's runner-side cancel: infrastructure, not the change under test. Re-run the job."
+          if [ "$RUN_OUTCOME" = failure ]; then
+            echo "\"Run UI tests\" failed. If it ran to its timeout-minutes, this is the runner's state at the hang; the result bundle and the simulator log are uploaded below."
+          else
+            echo "This job was cancelled. If its only annotation is \"The operation was canceled.\" (no timeout, no \"canceled by\", no supersede), it is issue 415's runner-side cancel: infrastructure, not the change under test. Re-run the job."
+          fi
           echo "== uptime and load"; uptime; sysctl -n vm.loadavg kern.boottime hw.ncpu hw.memsize
           echo "== memory"; memory_pressure -Q || true; vm_stat
           echo "== disk"; df -h / "$RUNNER_TEMP"
@@ -749,7 +762,7 @@ jobs:
           echo "== top CPU"; ps -Aco pid,ppid,%cpu,%mem,rss,etime,comm -r | head -25
           echo "== top memory"; ps -Aco pid,%mem,rss,comm -m | head -15
           {
-            echo "### Job cancelled"
+            if [ "$RUN_OUTCOME" = failure ]; then echo "### Run UI tests failed"; else echo "### Job cancelled"; fi
             echo
             echo "Load \`$(sysctl -n vm.loadavg)\`, host up since \`$(sysctl -n kern.boottime)\`. If the only annotation is \"The operation was canceled.\", this is issue 415's runner-side cancel; re-run the job. The step log has memory, disk and the busiest processes."
           } >> "$GITHUB_STEP_SUMMARY"
