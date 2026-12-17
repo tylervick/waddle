@@ -359,4 +359,26 @@ final class PlayableDetailLayoutTests: XCTestCase {
         let accessible = artHeight(sheet, captionHeight: PlayableDetailLayout.defaultCaptionHeight * 2)
         XCTAssertLessThanOrEqual(accessible, ordinary)
     }
+
+    /// The hero puts the form's own row margins back as its insets (#708).
+    /// The figures are the ones measured on the simulators.
+    func testTheFormRowInsetsAreReadFromACellsContentArea() {
+        typealias Insets = PlayableDetailLayout.RowInsets
+        func insets(_ row: ClosedRange<CGFloat>?, form: ClosedRange<CGFloat>) -> Insets {
+            PlayableDetailLayout.formRowInsets(cellContent: row, form: form)
+        }
+        XCTAssertEqual(insets(32...370, form: 0...402), Insets(leading: 16, trailing: 16),
+                       "iPhone 18 Pro, portrait")
+        XCTAssertEqual(insets(94...780, form: 62...812), Insets(leading: 16, trailing: 16),
+                       "iPhone 18 Pro, landscape, inside its 62 pt safe areas")
+        XCTAssertEqual(insets(688...1000, form: 656...1032), Insets(leading: 16, trailing: 16),
+                       "iPad panel")
+        XCTAssertEqual(insets(40...362, form: 0...382), Insets(leading: 20, trailing: 0),
+                       "closed iPhone Duo, beside its 84 pt status column")
+        let fallback = Insets(leading: PlayableDetailLayout.rowHorizontalInset,
+                              trailing: PlayableDetailLayout.rowHorizontalInset)
+        XCTAssertEqual(insets(nil, form: 0...402), fallback, "before layout")
+        XCTAssertEqual(insets(0...100, form: 10...402), fallback, "a nonsense reading")
+    }
 }
+

@@ -10,13 +10,19 @@ private struct ComponentSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 group("Buttons") {
-                    Button("Continue") {}.buttonStyle(.waddlePrimary)
-                    Button("New Game") {}.buttonStyle(.waddleSecondary)
+                    Button {} label: { AddYourGamesLabel() }.buttonStyle(.waddlePrimary)
                     HStack(spacing: Theme.Spacing.md) {
-                        Button("Continue") {}.buttonStyle(.waddlePrimary)
-                        Button("New Game") {}.buttonStyle(.waddleSecondary)
+                        Button {} label: {
+                            Label("Continue", systemImage: "clock.arrow.circlepath").lineLimit(1)
+                        }
+                        .buttonStyle(.waddlePrimary)
+                        Button {} label: {
+                            Label("New Game", systemImage: "play.fill").lineLimit(1)
+                        }
+                        .buttonStyle(.waddleSecondary)
                     }
                     Button("Play") {}.buttonStyle(.waddlePrimary).disabled(true)
+                    Button("New Game") {}.buttonStyle(.waddleSecondary).disabled(true)
                 }
                 group("Badges") {
                     HStack(spacing: Theme.Spacing.sm) {
@@ -35,7 +41,7 @@ private struct ComponentSheet: View {
                         Text("Bring your own WADs, or start with the Freedoom games below.")
                             .font(Theme.Typography.secondary)
                             .foregroundStyle(Color.appSecondaryText)
-                        Button("Add Your Games") {}.buttonStyle(.waddlePrimary)
+                        Button {} label: { AddYourGamesLabel() }.buttonStyle(.waddlePrimary)
                     }
                     .waddleCard()
                 }

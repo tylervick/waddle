@@ -127,6 +127,12 @@ struct GamePageView: View {
     @State private var captionWordWidth: CGFloat?
     /// The hero row's measured width; zero until measured.
     @State private var heroRowWidth: CGFloat = 0
+    /// Where the "Base game" header's content and the form (inside its
+    /// safe area) span, in the window: from them
+    /// `PlayableDetailLayout.formRowInsets` reads the form's row margins,
+    /// which the hero puts back as its row insets (see `headerSection`).
+    @State private var baseHeaderSpan: ClosedRange<CGFloat>?
+    @State private var formSpan: ClosedRange<CGFloat> = 0...0
     @Environment(\.launcherIsInTwoHalves) private var inTwoHalves
     /// The wider action label, from `actionLabelGauge`; zero until measured.
     @State private var actionLabelWidth: CGFloat = 0
@@ -142,6 +148,10 @@ struct GamePageView: View {
                              actionLabelWidth: continuableSlot != nil ? actionLabelWidth : 0)
     }
 
+    private var formRowInsets: PlayableDetailLayout.RowInsets {
+        PlayableDetailLayout.formRowInsets(cellContent: baseHeaderSpan, form: formSpan)
+    }
+
     private var continuableSlot: Int? { EngineSaveSlot.newestLoadGameArgument(in: saves) }
 
     var body: some View {
@@ -152,6 +162,9 @@ struct GamePageView: View {
             settingsSection
             savesSection
             footerSection
+        }
+        .onGeometryChange(for: ClosedRange<CGFloat>.self) { $0.horizontalSpan } action: {
+            formSpan = $0
         }
         // `proxy.size` is the container's size *inside* its safe area -- for
         // a pushed Form that is the region between the navigation bar and the
@@ -358,10 +371,10 @@ struct GamePageView: View {
         }
     }
 
-    /// The hero row: art, title, actions. Zero row insets and a clear row
-    /// background so it is drawn on the backdrop rather than in a grouped
-    /// cell. The Form's own section margin (`rowHorizontalInset`) is the only
-    /// horizontal inset, and it is what the art's width is measured against.
+    /// The hero row: art, title, actions. A clear row background so it is
+    /// drawn on the backdrop rather than in a grouped cell. Its only
+    /// horizontal insets are the form's own row margins (`formRowInsets`),
+    /// given as the row's insets on a section with no margin (see below).
     /// `PlayableDetailLayout.arrangement` decides whether the art sits above
     /// the caption or beside it.
     private var headerSection: some View {
@@ -423,10 +436,19 @@ struct GamePageView: View {
             .background(alignment: .topLeading) { actionLabelGauge }
             .padding(.top, PlayableDetailLayout.captionTopPadding)
             .padding(.bottom, PlayableDetailLayout.captionBottomPadding)
-            .listRowInsets(EdgeInsets())
+            .listRowInsets(EdgeInsets(top: 0, leading: formRowInsets.leading,
+                                      bottom: 0, trailing: formRowInsets.trailing))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         }
+        // The section spans the page and the row puts the form's margin
+        // back as its own inset, so the hero sits exactly where it did. The
+        // difference is the cell: a grouped cell masks what it draws to its
+        // bounds, and the glass buttons grow past their frame under the
+        // finger (#708). Inset by the form, the cell's edge was the
+        // buttons' edge and a pressed Continue was cut off flat; spanning
+        // the page, the cell has the margin to spare.
+        .listSectionMargins(.horizontal, 0)
     }
 
     private func heroArt(height: CGFloat) -> some View {
@@ -600,7 +622,14 @@ struct GamePageView: View {
                 }
             }
         } header: {
+            // Filling the header's width moves nothing (the title stays at
+            // its leading edge) and spans the content area of the form's
+            // cells, which is what `formRowInsets` reads.
             WaddleSectionHeader("Base game")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: ClosedRange<CGFloat>.self) { $0.horizontalSpan } action: {
+                    baseHeaderSpan = $0
+                }
         }
     }
 
@@ -993,3 +1022,12 @@ private struct TestBarMinimizes: ViewModifier {
     }
 }
 #endif
+
+private extension GeometryProxy {
+    /// Where this view spans across the window, from its leading to its
+    /// trailing edge.
+    var horizontalSpan: ClosedRange<CGFloat> {
+        let frame = frame(in: .global)
+        return frame.minX...frame.maxX
+    }
+}

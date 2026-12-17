@@ -739,8 +739,10 @@ struct ShelfView: View {
     /// same time). The primary style owns the dark label the light accent
     /// needs.
     private var welcomeButton: some View {
-        Button("Add Your Games") {
+        Button {
             showImporter = true
+        } label: {
+            AddYourGamesLabel()
         }
         .buttonStyle(.waddlePrimary)
         .accessibilityIdentifier("addYourGamesButton")
