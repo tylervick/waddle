@@ -81,4 +81,35 @@ private struct ComponentSheet: View {
     ComponentSheet()
         .dynamicTypeSize(.accessibility3)
 }
+
+// The menus' backdrop alone (#707), at the sizes it will stand behind, in
+// points: an iPhone 18 Pro, an open iPhone Duo held wide and a 13-inch iPad,
+// CI's three devices. No screen uses it yet; these are where its review looks.
+#Preview("Backdrop, iPhone", traits: .fixedLayout(width: 402, height: 874)) {
+    WallBackdrop(ground: .wallAndPool)
+}
+
+#Preview("Backdrop, iPhone, wall only", traits: .fixedLayout(width: 402, height: 874)) {
+    WallBackdrop(ground: .wall)
+}
+
+#Preview("Backdrop, iPhone, 3 steps darker", traits: .fixedLayout(width: 402, height: 874)) {
+    WallBackdrop(ground: .wallAndPool, darkening: 3)
+}
+
+#Preview("Backdrop, iPhone Duo open", traits: .fixedLayout(width: 951, height: 669)) {
+    WallBackdrop(ground: .wallAndPool)
+}
+
+#Preview("Backdrop, iPhone Duo open, wall only", traits: .fixedLayout(width: 951, height: 669)) {
+    WallBackdrop(ground: .wall)
+}
+
+#Preview("Backdrop, iPad", traits: .fixedLayout(width: 1032, height: 1376)) {
+    WallBackdrop(ground: .wallAndPool)
+}
+
+#Preview("Backdrop, iPad, wall only", traits: .fixedLayout(width: 1032, height: 1376)) {
+    WallBackdrop(ground: .wall)
+}
 #endif

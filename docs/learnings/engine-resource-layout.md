@@ -12,7 +12,10 @@ Three placements the engine and Xcode both depend on:
   `App/Resources/GameData/` is still where `Scripts/fetch-freedoom.sh` stages
   Freedoom, for the UI-test runner, the real-bytes unit tests and scripts
   only, and the app target must not reference it:
-  `BundleInfoTests.testTheAppBundleCarriesNoGameData` is the check.
+  `BundleInfoTests.testTheAppBundleCarriesNoGameData` is the check. The one
+  exception (#707) is Freedoom's BRICK9 and NUKAGE textures, committed as
+  images in `App/Assets.xcassets` by `Scripts/extract-freedoom-textures.py`,
+  never read from a WAD at build time or at runtime.
 - **The save flag is `-save <dir>`, not `-savedir`.** Saves are per-preset, at
   `Documents/Saves/<preset-id>/`.
 
