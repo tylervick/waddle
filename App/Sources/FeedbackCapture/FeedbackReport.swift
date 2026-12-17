@@ -139,6 +139,10 @@ struct FeedbackReport: Codable, Equatable, Sendable {
         /// raw value. Empty when the layout is the default one.
         var layoutOffsets: [String: Offset]
         var layoutDiameters: [String: Double]
+        /// Each control drawn fainter than full, 0.4 to 1 (issue #702).
+        /// Nil when every control is at full opacity, and in a report
+        /// written before controls had one.
+        var layoutOpacities: [String: Double]?
         var tuning: Tuning
         /// `WeaponSelectorStyle`'s raw value.
         var weaponSelector: String
@@ -394,7 +398,11 @@ extension FeedbackReport.TouchSetup {
          tuning: TouchTuning, weaponSelector: WeaponSelectorStyle, controlHints: Bool) {
         var offsets: [String: FeedbackReport.Offset] = [:]
         var diameters: [String: Double] = [:]
+        var opacities: [String: Double] = [:]
         for control in TouchOverlayControl.allCases {
+            if let opacity = overrides.opacity(for: control) {
+                opacities[control.rawValue] = Double(opacity)
+            }
             if let offset = overrides[control] {
                 offsets[control.rawValue] = FeedbackReport.Offset(x: Double(offset.x),
                                                                   y: Double(offset.y))
@@ -404,17 +412,20 @@ extension FeedbackReport.TouchSetup {
             }
         }
         self.init(scheme: scheme.rawValue, layoutOffsets: offsets, layoutDiameters: diameters,
+                  layoutOpacities: opacities.isEmpty ? nil : opacities,
                   tuning: FeedbackReport.Tuning(turnSpeed: tuning.turnSpeed,
                                                 stickDeadZone: tuning.stickDeadZone,
                                                 moveSensitivity: tuning.moveSensitivity),
                   weaponSelector: weaponSelector.rawValue, controlHints: controlHints)
     }
 
-    /// The touch setup as the settings have it now.
-    static func current(defaults: UserDefaults = .standard) -> FeedbackReport.TouchSetup {
+    /// The touch setup as the settings have it now, with the layout of the
+    /// three (`TouchOverlayLayoutSet`) that a window of `shape` draws.
+    static func current(shape: TouchLayoutShape,
+                        defaults: UserDefaults = .standard) -> FeedbackReport.TouchSetup {
         FeedbackReport.TouchSetup(
             scheme: TouchControlScheme.current(defaults: defaults),
-            overrides: TouchOverlayLayoutOverrides.current(defaults: defaults),
+            overrides: TouchOverlayLayoutSet.current(defaults: defaults)[shape],
             tuning: TouchTuning.current(defaults: defaults),
             weaponSelector: WeaponSelectorStyle.current(defaults: defaults),
             controlHints: ControlHintsSetting.current(defaults: defaults))

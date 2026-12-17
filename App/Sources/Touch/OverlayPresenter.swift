@@ -85,13 +85,15 @@ final class OverlayPresenter {
         gamepad.tuning = tuning
         let debugHUDEnabled = UserDefaults.standard.bool(forKey: debugHUDUserDefaultsKey)
         // The player's button positions from the layout editor (issue #115),
-        // under the same read-once rule.
-        let layoutOverrides = TouchOverlayLayoutOverrides.current()
+        // under the same read-once rule: all three layouts, since which one
+        // is drawn follows the window's shape and that changes on a turn
+        // (issue #677).
+        let layouts = TouchOverlayLayoutSet.current()
         // Ring or grid, under the same read-once rule.
         let weaponSelectorStyle = WeaponSelectorStyle.current()
         let view = TouchOverlayView(gamepad: gamepad, scheme: scheme,
                                     tuning: tuning, debugHUDEnabled: debugHUDEnabled,
-                                    layoutOverrides: layoutOverrides,
+                                    layouts: layouts,
                                     weaponSelectorStyle: weaponSelectorStyle,
                                     controlHintsEnabled: ControlHintsSetting.current())
         view.frame = window.bounds

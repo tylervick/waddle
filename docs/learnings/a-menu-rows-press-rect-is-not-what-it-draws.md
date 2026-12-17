@@ -46,9 +46,11 @@ Measured 2026-11-21, every row of every tab of the seven screens (22 tabs,
   shipped layout there passes with or without the fix. `SetupScreenOverlapTests`
   moves USE onto a row with the layout editor's stored offsets, given for one
   launch as a launch argument. The value is `Data`, and the argument domain
-  parses an old-style property list, so `-touchOverlayLayoutOffsets
+  parses an old-style property list, so `-touchOverlayLayouts
   '<7b22...>'` (the JSON's bytes in hex, in angle brackets) arrives as `Data`
-  and nothing is written to the app's defaults.
+  and nothing is written to the app's defaults. The key was
+  `-touchOverlayLayoutOffsets` until issue #677; given now, that one is
+  migrated into the three layouts and written, for every later launch.
 - **A drawn rect depends on the setting's current value.** A choice whose
   longest string is not the current one draws shorter today than it can. The
   measurement is of the defaults.

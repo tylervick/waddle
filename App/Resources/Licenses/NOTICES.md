@@ -6,12 +6,13 @@ Complete corresponding source: https://github.com/tylervick/waddle
 - Woof! (Doom engine) — GPL-2.0, © Fabian Greffrath and contributors.
   Vendored with iOS patches; see Engine/WOOF_UPSTREAM.md in the source repo.
 - Freedoom (the title art on the Get Freedoom tile, the font artwork the app
-  mark is drawn from, and the BRICK9 wall and NUKAGE liquid textures behind
-  the menus) — BSD-style license (FREEDOOM-BSD.txt), © 2001-2024 Contributors
-  to the Freedoom project. The app bundles no Freedoom game data; it offers the
+  mark is drawn from, the BRICK9 wall and NUKAGE liquid textures behind the
+  menus, and the still of a Freedoom Phase 1 map behind the touch layout
+  editor) — BSD-style license (FREEDOOM-BSD.txt), © 2001-2024 Contributors to
+  the Freedoom project. The app bundles no Freedoom game data; it offers the
   games as a download from the Freedoom project's own release. The two
-  textures are the exception: they ship as images in the app's asset
-  catalogue, not as a WAD.
+  textures and the still are the exception: they ship as images in the app's
+  asset catalogue, not as a WAD.
 - SDL 3 — zlib license (SDL3-ZLIB.txt).
 - OpenAL Soft — LGPL-2.0 (OPENALSOFT-LGPL.txt). Statically linked and
   conveyed as part of this GPL-3.0 application per LGPL §3, which permits

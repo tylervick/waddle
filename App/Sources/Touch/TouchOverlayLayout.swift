@@ -108,6 +108,10 @@ struct TouchOverlayLayout {
     let overrides: TouchOverlayLayoutOverrides
 
     private let usable: CGRect
+    /// Where controls may be placed: the window less its safe area, or the
+    /// part of that below the fold when the device stands half open. The
+    /// layout editor pulls a dragged button to its middle (issue #679).
+    var usableRect: CGRect { usable }
     private let topRowY: CGFloat
     private let bottomLimit: CGFloat
 
@@ -285,6 +289,13 @@ struct TouchOverlayLayout {
         let center = clampedCenter(wanted, diameter: diameter)
         return CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2,
                       width: diameter, height: diameter)
+    }
+
+    /// How strongly `control` is drawn: the player's opacity, or 1, which
+    /// is how every button was drawn before there was a choice (issue
+    /// #702). It changes nothing about where a touch lands.
+    func opacity(for control: TouchOverlayControl) -> CGFloat {
+        overrides.opacity(for: control) ?? 1
     }
 
     /// The diameter `control` is drawn and hit at. Its default, `baseDiameter`
