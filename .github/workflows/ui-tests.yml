@@ -585,8 +585,15 @@ jobs:
       # break out of the command.
       #
       # A selecting job's budget comes from its selection (see "Pick the UI
-      # tests this pull request changes"); every other job has none and is
-      # bounded by the job's timeout-minutes, as before.
+      # tests this pull request changes"). A pull request's smoke-only job
+      # gets 70: its build (6 to 10 minutes) and tests (27.6 to 38 minutes)
+      # are about 45, and a step that ends at 70 leaves the job, which a
+      # smoke job's 120-minute limit would otherwise stop first, time to
+      # describe the runner and upload the simulator log and the result
+      # bundle. Without that, a hung smoke run left no log at all (pull
+      # request 719's runs 50015227646, both attempts;
+      # docs/learnings/a-step-that-outlives-its-job-leaves-no-evidence.md).
+      # Full and filtered jobs keep 180 and are bounded by the job's limit.
       #
       # ONE RETRY, FOR THE SIMULATOR'S FAILURES ONLY. When xcodebuild fails,
       # `Scripts/ui-test-infra-retry.sh select` reads the result bundle, and
@@ -609,7 +616,7 @@ jobs:
       # survey behind the list and how to count the retries.
       - name: Run UI tests
         id: run
-        timeout-minutes: ${{ fromJSON(steps.pick.outputs.budget || '180') }}
+        timeout-minutes: ${{ fromJSON(steps.pick.outputs.budget || (matrix.kind == 'smoke' && '70' || '180')) }}
         env:
           KIND: ${{ matrix.kind }}
           SHARD: ${{ matrix.shard }}
