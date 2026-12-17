@@ -222,7 +222,7 @@ final class FeedbackReportListTests: XCTestCase {
             window: FeedbackReport.Window(
                 size: FeedbackReport.Size(width: 874, height: 402), orientation: .landscapeLeft,
                 safeArea: FeedbackReport.Insets(top: 0, left: 62, bottom: 21, right: 62)),
-            touch: .current(), build: .current)
+            touch: .current(shape: .sideways), build: .current)
     }
 
     func testItListsDeletesAndDeletesAll() throws {
@@ -296,7 +296,7 @@ final class FeedbackNoteSheetTests: XCTestCase {
                 window: FeedbackReport.Window(
                     size: FeedbackReport.Size(width: 402, height: 874), orientation: .portrait,
                     safeArea: FeedbackReport.Insets(top: 62, left: 0, bottom: 34, right: 0)),
-                touch: .current(), build: .current),
+                touch: .current(shape: .upright), build: .current),
             image: image))
     }
 
