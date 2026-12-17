@@ -20,11 +20,23 @@ element nor any descendant has keyboard focus` on the `typeText` after a
 
 A SwiftUI layout that picks its shape from its own size sees the size
 less the keyboard, and anything focused inside it is built again, without
-focus, the moment the keyboard comes up. Take the shape from somewhere the
-keyboard does not reach: `FeedbackSheetHostingController` reads its view's
-bounds in `viewDidLayoutSubviews` into `FeedbackSheetShape`. A background
-`Color.clear.ignoresSafeArea(.keyboard)` read with `onGeometryChange` was
-tried first and did not work: it measured 936 × 877 too.
+focus, the moment the keyboard comes up. Inside a `NavigationStack` the
+keyboard reaches the content as an ordinary bottom inset, not as the
+`.keyboard` region: a background `Color.clear.ignoresSafeArea(.keyboard)`
+read with `onGeometryChange` was tried first and measured 936 × 877 too.
+
+What was measured on the 13" iPad, portrait, iOS 27.0:
+
+| | `GeometryReader` size | its `safeAreaInsets` | hosting view bounds | hosting view `safeAreaInsets` |
+|---|---|---|---|---|
+| keyboard down | 936 × 1248 | top 64 | 936 × 1312 | 0 |
+| keyboard up | 936 × 877 | top 64, bottom 371 | 936 × 1312 | 0 |
+
+So the hosting view's safe area never holds the keyboard, and the
+content's bottom inset beyond it is the keyboard's. `FeedbackSheetShape`
+adds that back to the content's height and keeps the old test otherwise.
+Do not use the hosting view's bounds instead: they include the 64 pt bar,
+so a sheet within a bar's height of square changes layout.
 
 ## The check
 
