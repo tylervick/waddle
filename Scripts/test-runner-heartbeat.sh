@@ -136,6 +136,13 @@ child="$(pgrep -P "$pid" -x sleep || true)"
 kill "$pid"
 status=0; wait "$pid" || status=$?
 [ "$status" -eq 0 ] || fail "5: killed, it exited $status"
+# The sleep is signalled, not waited for, so it is given ten seconds to go:
+# on a busy runner it was still there the instant after (the first run of
+# this suite in CI). Left alone it would last 300.
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    if ! kill -0 "$child" 2>/dev/null; then break; fi
+    /bin/sleep 0.5
+done
 ! kill -0 "$child" 2>/dev/null || fail "5: its sleep outlived it"
 pass "killed in its sleep, it exits 0 and leaves no sleep behind"
 
