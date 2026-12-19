@@ -8,7 +8,8 @@ import UIKit
 enum TouchLayoutEditorStyle {
     // MARK: On the canvas
 
-    /// An untouched control's ring: the session's own (`OverlayButton`).
+    /// An untouched control's ring. The editor's alone: in play a control
+    /// has no ring until it is held.
     static let ring = UIColor.white.withAlphaComponent(0.35)
     static let selectedRing = UIColor.systemYellow
     /// A control the selected one lies over.

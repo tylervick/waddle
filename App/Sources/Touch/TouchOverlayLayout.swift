@@ -84,6 +84,12 @@ struct TouchOverlayLayout {
     /// small iPadOS window.
     let scale: CGFloat
 
+    /// How many points one pixel of the controls' art covers (issue #712):
+    /// 2 on a phone, 3 on an iPad. One size for all the art on a device, and
+    /// a whole number of points, so it is a whole number of the screen's own
+    /// pixels too. See `PixelControlArt`.
+    var pixelSize: CGFloat { max(2, (2 * scale).rounded()) }
+
     /// Movement/turn stick radius, scaled. 60 pt on the reference device.
     let stickRadius: CGFloat
 

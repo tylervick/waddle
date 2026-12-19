@@ -868,7 +868,7 @@ final class TouchControlsTests: XCTestCase {
     }
 
     /// `OverlayButton` is a square `UIView` drawn as a circle
-    /// (`layer.cornerRadius = size / 2`), so UIKit's default rectangular
+    /// (`PixelControlArt`'s disc), so UIKit's default rectangular
     /// hit-testing used to fire it from any of the four frame corners --
     /// points that are visually off the control. This performs exactly two
     /// taps on FIRE, one in a corner and one dead centre, and reads the

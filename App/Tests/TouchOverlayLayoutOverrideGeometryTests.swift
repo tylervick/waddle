@@ -314,7 +314,7 @@ final class TouchOverlayLayoutOverrideGeometryTests: XCTestCase {
         XCTAssertTrue(button.point(inside: CGPoint(x: small.x + 20, y: small.y), with: nil))
         XCTAssertFalse(button.point(inside: CGPoint(x: small.x + 30, y: small.y), with: nil),
                        "30 pt out was inside the 84 pt default and is outside a 44 pt button")
-        XCTAssertEqual(button.layer.cornerRadius, 22, accuracy: 0.001, "drawn as the circle it is hit as")
+        XCTAssertEqual(button.art.shadow.bounds.width, 44, accuracy: 0.001, "drawn as the circle it is hit as")
     }
 
     // MARK: The floor, and a control whose default is under it (review of #648)
