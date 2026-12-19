@@ -181,6 +181,13 @@ jobs:
           # failing to launch or terminate the app, never on an assertion
           # (the red iPad shard on main at aedfbc7, run 47576578430).
           Scripts/test-ui-test-infra-retry.sh
+          # Hermetic, plus a live case: refuses a ui-tests.yml whose test step
+          # could outlive its job, or whose later steps have no limit, either
+          # of which loses the evidence (the nightly run 50492237245).
+          Scripts/test-ui-test-step-budget.sh
+          # Stand-ins for xcodebuild: refuses a watchdog that leaves it
+          # running, or that does not let it close its bundle (job 154506585700).
+          Scripts/test-ui-test-watchdog.sh
           # Hermetic fixtures plus one live case: refuses testflight.yml
           # pushing with the job token, which cannot create a tag once main's
           # workflow files have moved past the tagged commit (build 277).
