@@ -185,6 +185,9 @@ jobs:
           # could outlive its job, or whose later steps have no limit, either
           # of which loses the evidence (the nightly run 50492237245).
           Scripts/test-ui-test-step-budget.sh
+          # Stand-ins for xcodebuild: refuses a watchdog that leaves it
+          # running, or that does not let it close its bundle (job 154506585700).
+          Scripts/test-ui-test-watchdog.sh
           # Hermetic fixtures plus one live case: refuses testflight.yml
           # pushing with the job token, which cannot create a tag once main's
           # workflow files have moved past the tagged commit (build 277).

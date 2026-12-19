@@ -264,7 +264,7 @@ jobs:
           # It is planned here because the "Work out the UI tests' limit" step
           # needs the same number, and a job cannot read its own.
           case "$kind $select" in
-            full\ *) limit=110 ;;
+            full\ *) limit=125 ;;
             *\ true) limit=180 ;;
             *) limit=120 ;;
           esac
@@ -377,9 +377,12 @@ jobs:
     # of job. Measured on #599's verification dispatches (runs 47451046129
     # and 47451049280, 2026-12-05): the shards took 60.0 and 52.1 minutes on
     # the phone, 61.7 and 59.4 on the iPad, whose first shard settled in 4.5
-    # where its second took 17.7. 110 leaves room for a slow settle, a slow
-    # runner and some growth; past that, move the cut rather than the limit. It used to be 180 for a whole leg
-    # (#590), which let a hung test hold a runner for three hours.
+    # where its second took 17.7. 125 leaves room for a slow settle, a slow
+    # runner and some growth; past that, move the cut rather than the limit.
+    # It was 110 until the evidence steps got a reserve of their own (pull
+    # request 720): a shard that started its tests 18.4 minutes in has
+    # needed 84.3 for them (job 147283142845). It used to be 180 for a whole
+    # leg (#590), which let a hung test hold a runner for three hours.
     #
     # A pull request's smoke job (34.6 to 65.3 minutes over 44 runs) and a
     # filtered dispatch keep 120: they build in the job. A dispatch filtered
@@ -605,20 +608,27 @@ jobs:
       # tests this pull request changes"), and a smoke-only job at 70: its
       # build (6 to 10 minutes) and tests (27.6 to 38) are about 45. A shard
       # and a filtered dispatch have no cap but the job.
+      #
+      # It fails, and no test is started, when too little time is left.
       - name: Work out the UI tests' limit
         id: budget
         env:
           JOB_LIMIT: ${{ matrix.limit }}
           CAP: ${{ steps.pick.outputs.budget || (matrix.kind == 'smoke' && '70' || '') }}
         run: |
-          minutes="$(Scripts/ui-test-step-budget.sh "$JOB_STARTED_AT" "$JOB_LIMIT" "$CAP")"
-          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
+          budget="$(Scripts/ui-test-step-budget.sh "$JOB_STARTED_AT" "$JOB_LIMIT" "$CAP")"
+          echo "$budget" | tee -a "$GITHUB_OUTPUT"
 
       # Inputs go through env rather than direct ${{ }} interpolation into
       # the script body, so a value containing shell metacharacters cannot
       # break out of the command.
       #
-      # Its limit comes from "Work out the UI tests' limit", just above.
+      # Its limit comes from "Work out the UI tests' limit", just above, and
+      # is a backstop: the runner would signal only this shell and leave
+      # xcodebuild running into the next steps. Scripts/ui-test-watchdog.sh
+      # stops xcodebuild 2 minutes earlier, and exits 124, which is never
+      # retried. The `finished` output is true only when xcodebuild ended by
+      # itself; the steps that need the simulator to themselves ask for it.
       #
       # ONE RETRY, FOR THE SIMULATOR'S FAILURES ONLY. When xcodebuild fails,
       # `Scripts/ui-test-infra-retry.sh select` reads the result bundle, and
@@ -641,14 +651,24 @@ jobs:
       # survey behind the list and how to count the retries.
       - name: Run UI tests
         id: run
-        timeout-minutes: ${{ fromJSON(steps.budget.outputs.minutes) }}
+        timeout-minutes: ${{ fromJSON(steps.budget.outputs.step) }}
         env:
+          DEADLINE: ${{ steps.budget.outputs.deadline }}
           KIND: ${{ matrix.kind }}
           SHARD: ${{ matrix.shard }}
           SELECT: ${{ matrix.select }}
           ONLY_TESTING: ${{ inputs.only_testing }}
           SELECTED_ARGS: ${{ steps.pick.outputs.selected-args }}
         run: |
+          # Runs one xcodebuild until the deadline. The last `finished` line
+          # wins, so a retry that is stopped takes the first one's back.
+          watched() {
+            local status=0
+            echo "finished=false" >> "$GITHUB_OUTPUT"
+            Scripts/ui-test-watchdog.sh "$DEADLINE" -- "$@" || status=$?
+            [ "$status" -eq 124 ] || echo "finished=true" >> "$GITHUB_OUTPUT"
+            return "$status"
+          }
           # Runs the tests (the words after --), and if they fail only with
           # the simulator's own failures, runs those tests once more with
           # the retry command (the words before --). See the comment above.
@@ -657,8 +677,11 @@ jobs:
             while [ "$1" != -- ]; do retry+=("$1"); shift; done
             shift
             local status=0 selected="$RUNNER_TEMP/ui-test-infra-retry.txt" retry_args test
-            "$@" || status=$?
+            watched "$@" || status=$?
             [ "$status" -eq 0 ] && return 0
+            # Stopped at the deadline: no time for a retry, and the test
+            # that was running is not an infrastructure failure.
+            [ "$status" -ne 124 ] || return "$status"
             # Exit 1 or 2 from the classifier (not every failure is the
             # simulator's, or the bundle is unreadable) leaves the verdict red.
             if ! Scripts/ui-test-infra-retry.sh select UITestResults.xcresult > "$selected"; then
@@ -672,7 +695,7 @@ jobs:
             Scripts/ui-test-infra-retry.sh announce "$selected"
             echo "::group::Retrying $(grep -c . "$selected") test(s) once after an infrastructure failure"
             local retry_status=0
-            "${retry[@]}" "${retry_args[@]}" || retry_status=$?
+            watched "${retry[@]}" "${retry_args[@]}" || retry_status=$?
             echo "::endgroup::"
             # Each test's own outcome from the retry bundle. Green only when
             # the retry exited 0 and every test passed or skipped there; a
@@ -763,21 +786,27 @@ jobs:
       # after such a cancel (they did in all six). A person's cancel or a
       # superseded pull-request run lands here too; its annotation says so.
       #
-      # It also runs when "Run UI tests" failed, which includes the step
-      # hitting its own timeout-minutes: the runner marks a timed-out step
+      # It also runs when "Run UI tests" failed or was not started for want of
+      # time. A failure includes the step hitting its own timeout-minutes: the runner marks a timed-out step
       # failed and does not cancel the job (actions/runner,
       # StepsRunner.cs), so cancelled() alone never saw a hung test step
       # stopped by its budget. `failure()` is needed beside the outcome,
       # or the default success() check would skip the step.
       - name: Describe the runner after a cancel
         timeout-minutes: 2
-        if: cancelled() || (failure() && steps.run.outcome == 'failure')
+        if: cancelled() || (failure() && (steps.run.outcome == 'failure' || steps.budget.outcome == 'failure'))
         continue-on-error: true
         env:
           RUN_OUTCOME: ${{ steps.run.outcome }}
+          BUDGET_OUTCOME: ${{ steps.budget.outcome }}
+          FINISHED: ${{ steps.run.outputs.finished }}
         run: |
-          if [ "$RUN_OUTCOME" = failure ]; then
-            echo "\"Run UI tests\" failed. If it ran to its timeout-minutes, this is the runner's state at the hang; the result bundle and the simulator log are uploaded below."
+          if [ "$BUDGET_OUTCOME" = failure ]; then
+            echo "The UI tests were not started: see \"Work out the UI tests' limit\"."
+          elif [ "$RUN_OUTCOME" = failure ] && [ "$FINISHED" = false ]; then
+            echo "The UI tests were stopped when their time was up. This is the runner's state just after; the result bundle and the simulator log are uploaded below."
+          elif [ "$RUN_OUTCOME" = failure ]; then
+            echo "\"Run UI tests\" failed, and xcodebuild was not stopped for time."
           else
             echo "This job was cancelled. If its only annotation is \"The operation was canceled.\" (no timeout, no \"canceled by\", no supersede), it is issue 415's runner-side cancel: infrastructure, not the change under test. Re-run the job."
           fi
@@ -788,19 +817,21 @@ jobs:
           echo "== top CPU"; ps -Aco pid,ppid,%cpu,%mem,rss,etime,comm -r | head -25
           echo "== top memory"; ps -Aco pid,%mem,rss,comm -m | head -15
           {
-            if [ "$RUN_OUTCOME" = failure ]; then echo "### Run UI tests failed"; else echo "### Job cancelled"; fi
+            if [ "$BUDGET_OUTCOME" = failure ]; then echo "### UI tests not started"; elif [ "$RUN_OUTCOME" = failure ]; then echo "### Run UI tests failed"; else echo "### Job cancelled"; fi
             echo
             echo "Load \`$(sysctl -n vm.loadavg)\`, host up since \`$(sysctl -n kern.boottime)\`. If the only annotation is \"The operation was canceled.\", this is issue 415's runner-side cancel; re-run the job. The step log has memory, disk and the busiest processes."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Every step from here on has its own limit: on a starved runner the
       # step above started and never ended, and took the rest with it. The
-      # results go up first, before the slower log collection.
+      # results go up first, before the slower log collection. The limits of
+      # the steps that keep evidence add up to the reserve in
+      # Scripts/ui-test-step-budget.sh; its suite checks the sum.
       #
       # Always, not just on failure: a passing UI run is also the artifact
       # you want when checking whether a flake reproduced.
       - name: Upload test results
-        timeout-minutes: 4
+        timeout-minutes: 3
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -812,7 +843,7 @@ jobs:
       # infrastructure failure: the first attempt's failure stays in the
       # bundle above, so both are kept.
       - name: Upload retry results
-        timeout-minutes: 4
+        timeout-minutes: 2
         if: ${{ always() && hashFiles('UITestResults-retry.xcresult/**') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -826,7 +857,7 @@ jobs:
       # every app launch's lag to the job log; the archive is uploaded below.
       # A measurement, so it never decides the job's result.
       - name: Collect the simulator log
-        timeout-minutes: 3
+        timeout-minutes: 5
         if: always() && steps.simulator.outputs.udid != ''
         continue-on-error: true
         env:
@@ -837,7 +868,7 @@ jobs:
       # carry a suffix, and a shard's its number, so no two jobs of one run
       # collide.
       - name: Upload simulator log
-        timeout-minutes: 4
+        timeout-minutes: 3
         if: always() && steps.simulator.outputs.udid != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -860,7 +891,7 @@ jobs:
       - name: List the selected tests the phone skipped
         timeout-minutes: 5
         id: skipped
-        if: ${{ !cancelled() && steps.pick.outputs.selected-tests != '' && steps.run.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.pick.outputs.selected-tests != '' && steps.run.outputs.finished == 'true' }}
         env:
           SELECTED_TESTS: ${{ steps.pick.outputs.selected-tests }}
         run: |
@@ -924,7 +955,7 @@ jobs:
       # "Collect the simulator log" gives, so a launch flake on the iPad has
       # the same evidence. A measurement: it never decides the job's result.
       - name: Collect the iPad's simulator log
-        timeout-minutes: 3
+        timeout-minutes: 5
         if: ${{ always() && steps.ipad.outputs.udid != '' }}
         continue-on-error: true
         env:
@@ -940,7 +971,7 @@ jobs:
       # "signal term" is named in the job log. A measurement: it never
       # decides the job's result.
       - name: Report runtime unmounts while a simulator was up
-        timeout-minutes: 2
+        timeout-minutes: 1
         if: always() && env.SIMULATOR_WINDOW_START != ''
         continue-on-error: true
         run: Scripts/report-runtime-unmounts.sh "$SIMULATOR_WINDOW_START"
@@ -971,10 +1002,12 @@ jobs:
       # the tests and the log collection, so nothing about the test session
       # changes, and on a failed test run too (`!cancelled()`), so a red
       # shard still reports a missing class. About a minute: xcodebuild
-      # launches the runner on the settled simulator to list the tests.
+      # launches the runner on the settled simulator to list the tests. Not
+      # after tests stopped for time: that run is red already, and the time
+      # left is for the evidence.
       - name: Check every built test class is in one shard
         timeout-minutes: 4
-        if: ${{ !cancelled() && matrix.kind == 'full' && steps.simulator.outputs.udid != '' }}
+        if: ${{ !cancelled() && matrix.kind == 'full' && steps.run.outputs.finished == 'true' }}
         run: |
           out="$RUNNER_TEMP/ui-test-enumeration.json"
           # xcodebuild refuses to overwrite an existing output file.
