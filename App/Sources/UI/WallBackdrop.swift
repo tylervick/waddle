@@ -55,11 +55,9 @@ struct WallBackdrop: View {
             let frames = WallBackdropCache.shared.cached(layout) ?? latest
                 ?? WallBackdropCache.shared.nearest(to: layout)
             let animates = Self.liquidAnimates(ground: ground, reduceMotion: reduceMotion)
-            TimelineView(LiquidSchedule(animates: animates)) { context in
-                let frame = Self.liquidFrame(at: context.date, reduceMotion: reduceMotion)
-                if let frames, let image = frames.images.indices.contains(frame)
-                    ? frames.images[frame] : frames.images.first {
-                    Self.draw(image, in: size)
+            Group {
+                if let frames, !frames.images.isEmpty {
+                    WallBackdropPicture(frames: frames, animates: animates)
                 } else {
                     Color.appBackground
                 }
@@ -77,66 +75,103 @@ struct WallBackdrop: View {
         .accessibilityHidden(true)
     }
 
-    /// An image composed for this size covers it at 2 pt per texel: drawn at
-    /// that scale, centred across (so the lamp stays in the middle) on a whole
-    /// point, and cut at the bottom. One composed for an earlier, smaller size
-    /// is stretched to cover until this size's is ready.
-    @ViewBuilder
-    private static func draw(_ image: CGImage, in size: CGSize) -> some View {
-        let natural = CGSize(width: CGFloat(image.width) * WallBackdropComposer.pointsPerTexel,
-                             height: CGFloat(image.height) * WallBackdropComposer.pointsPerTexel)
-        if natural.width >= size.width && natural.height >= size.height {
-            Image(decorative: image, scale: 1 / WallBackdropComposer.pointsPerTexel)
-                .interpolation(.none)
-                .frame(width: natural.width, height: natural.height)
-                .offset(x: -((natural.width - size.width) / 2).rounded(.down))
-                .frame(width: size.width, height: size.height, alignment: .topLeading)
-                .clipped()
-        } else {
-            Image(decorative: image, scale: 1 / WallBackdropComposer.pointsPerTexel)
-                .resizable()
-                .interpolation(.none)
-                .scaledToFill()
-                .frame(width: size.width, height: size.height, alignment: .top)
-                .clipped()
-        }
-    }
-
     // MARK: The liquid's clock
 
     /// The engine animates a flat every 8 tics of 1/35 s (`P_UpdateSpecials`).
     static let liquidFrameInterval: TimeInterval = 8.0 / 35.0
 
-    /// Which of NUKAGE1, 2, 3 (0, 1, 2) shows at `date`. With Reduce Motion on
-    /// it is always NUKAGE1: the pool holds still.
-    static func liquidFrame(at date: Date, reduceMotion: Bool) -> Int {
-        if reduceMotion { return 0 }
-        let step = Int((date.timeIntervalSinceReferenceDate / liquidFrameInterval).rounded(.down))
-        return ((step % 3) + 3) % 3
-    }
-
-    /// Whether the view schedules any redraw at all: only a pool moves, and
-    /// not with Reduce Motion on.
+    /// Whether anything moves at all: only a pool does, and not with Reduce
+    /// Motion on.
     static func liquidAnimates(ground: Ground, reduceMotion: Bool) -> Bool {
         ground == .wallAndPool && !reduceMotion
     }
+}
 
-    /// The engine's flat rate while the pool moves; one entry, and so no
-    /// redraw after it, while it does not.
-    struct LiquidSchedule: TimelineSchedule {
-        let animates: Bool
+/// Draws the composed frames, and turns the liquid's in Core Animation rather
+/// than in SwiftUI. A `TimelineView` did it until #709 put the backdrop behind
+/// the shelf: each of its ticks updated the shelf's own view graph, and a tap
+/// on a tile's open context menu was swallowed about one time in three
+/// (`docs/learnings/a-ticking-view-swallows-menu-taps.md`).
+private struct WallBackdropPicture: UIViewRepresentable {
+    let frames: WallBackdropFrames
+    let animates: Bool
 
-        func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
-            guard animates else { return AnyIterator([startDate].makeIterator()) }
-            let interval = WallBackdrop.liquidFrameInterval
-            // On the global grid, so two backdrops on screen change together.
-            let first = (startDate.timeIntervalSinceReferenceDate / interval).rounded(.down) * interval
-            var next = Date(timeIntervalSinceReferenceDate: first)
-            return AnyIterator {
-                defer { next = next.addingTimeInterval(interval) }
-                return next
-            }
+    func makeUIView(context: Context) -> WallBackdropPictureView { WallBackdropPictureView() }
+
+    func updateUIView(_ view: WallBackdropPictureView, context: Context) {
+        view.show(frames.images, animates: animates)
+    }
+}
+
+final class WallBackdropPictureView: UIView {
+    static let animationKey = "liquid"
+    let picture = CALayer()
+    private var images: [CGImage] = []
+    private var animates = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        isUserInteractionEnabled = false
+        // Nearest-neighbour: a texel is a square of whole pixels.
+        picture.magnificationFilter = .nearest
+        picture.minificationFilter = .nearest
+        layer.addSublayer(picture)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// The first image, and with `animates` each of them in turn. Asked again
+    /// for what it already shows it changes nothing, so the liquid does not
+    /// start over.
+    func show(_ images: [CGImage], animates: Bool) {
+        let same = images.count == self.images.count && zip(images, self.images).allSatisfy { $0 === $1 }
+        guard !same || animates != self.animates else { return }
+        self.images = images
+        self.animates = animates
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        picture.contents = images.first
+        picture.removeAnimation(forKey: Self.animationKey)
+        if animates, images.count > 1 {
+            picture.add(Self.liquid(images), forKey: Self.animationKey)
         }
+        CATransaction.commit()
+        setNeedsLayout()
+    }
+
+    /// NUKAGE1, 2 and 3 in turn at the engine's flat rate, for ever.
+    static func liquid(_ images: [CGImage], now: CFTimeInterval = CACurrentMediaTime()) -> CAKeyframeAnimation {
+        let turn = CAKeyframeAnimation(keyPath: "contents")
+        turn.values = images
+        turn.calculationMode = .discrete
+        // Discrete: one more time than there are values.
+        turn.keyTimes = (0...images.count).map { NSNumber(value: Double($0) / Double(images.count)) }
+        turn.duration = WallBackdrop.liquidFrameInterval * Double(images.count)
+        turn.repeatCount = .infinity
+        // On one grid, so two backdrops on screen change together.
+        turn.beginTime = (now / turn.duration).rounded(.down) * turn.duration
+        // Kept through a trip to the background.
+        turn.isRemovedOnCompletion = false
+        return turn
+    }
+
+    /// An image composed for this size covers it at 2 pt per texel: drawn at
+    /// that scale, centred across (so the lamp stays in the middle) on a whole
+    /// point, and cut at the bottom. One composed for an earlier, smaller size
+    /// is stretched to cover until this size's is ready.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let image = images.first else { return }
+        var size = CGSize(width: CGFloat(image.width) * WallBackdropComposer.pointsPerTexel,
+                          height: CGFloat(image.height) * WallBackdropComposer.pointsPerTexel)
+        let stretch = max(1, bounds.width / size.width, bounds.height / size.height)
+        size = CGSize(width: size.width * stretch, height: size.height * stretch)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        picture.frame = CGRect(origin: CGPoint(x: -((size.width - bounds.width) / 2).rounded(.down), y: 0), size: size)
+        CATransaction.commit()
     }
 }
 
