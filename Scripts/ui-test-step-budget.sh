@@ -16,8 +16,8 @@
 # adds them up from the workflow. STOP is for Scripts/ui-test-watchdog.sh to
 # end xcodebuild between the tests' deadline and the step's limit.
 #
-# The slowest full shard measured (job 147283142845, 2026-12-08) started its
-# tests 18.4 minutes in and needed 84.3. Of a 125-minute job it gets 87.
+# The slowest full shard measured (job 152820017220, 2026-12-15) started its
+# tests 17.2 minutes in and needed 91.1. Of a 135-minute job it gets 98.
 #
 # With fewer than MINIMUM minutes for the tests it fails instead, and they
 # are not started: the time left is the evidence's.

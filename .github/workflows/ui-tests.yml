@@ -264,7 +264,7 @@ jobs:
           # It is planned here because the "Work out the UI tests' limit" step
           # needs the same number, and a job cannot read its own.
           case "$kind $select" in
-            full\ *) limit=125 ;;
+            full\ *) limit=135 ;;
             *\ true) limit=180 ;;
             *) limit=120 ;;
           esac
@@ -377,11 +377,11 @@ jobs:
     # of job. Measured on #599's verification dispatches (runs 47451046129
     # and 47451049280, 2026-12-05): the shards took 60.0 and 52.1 minutes on
     # the phone, 61.7 and 59.4 on the iPad, whose first shard settled in 4.5
-    # where its second took 17.7. 125 leaves room for a slow settle, a slow
+    # where its second took 17.7. 135 leaves room for a slow settle, a slow
     # runner and some growth; past that, move the cut rather than the limit.
     # It was 110 until the evidence steps got a reserve of their own (pull
-    # request 720): a shard that started its tests 18.4 minutes in has
-    # needed 84.3 for them (job 147283142845). It used to be 180 for a whole
+    # request 720): a shard that started its tests 17.2 minutes in has
+    # needed 91.1 for them (job 152820017220). It used to be 180 for a whole
     # leg (#590), which let a hung test hold a runner for three hours.
     #
     # A pull request's smoke job (34.6 to 65.3 minutes over 44 runs) and a

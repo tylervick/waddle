@@ -24,18 +24,24 @@ expect() {
     pass "$1"
 }
 
-# 1. The slowest full shard that finished (job 147283142845): its tests began
-# 18.4 minutes in and needed 84.3.
-expect "the slowest full shard still fits" 87 1104 125
+# 1. The slowest full shard whose tests finished (job 152820017220): they
+# began 17.2 minutes in and needed 91.1. The limit is the workflow's own, so
+# that lowering it there fails here.
+shard_limit="$(sed -nE 's/^ *full\\ \*\) limit=([0-9]+) ;;$/\1/p' "$WORKFLOW")"
+[ -n "$shard_limit" ] || fail "no full-shard limit in ui-tests.yml"
+expect "the slowest full shard's budget" 98 1032 "$shard_limit"
+minutes="$(UI_TEST_BUDGET_NOW=1001032 "$SCRIPT" 1000000 "$shard_limit" 2>/dev/null | sed -n 's/^minutes=//p')"
+[ $((minutes * 10)) -gt 911 ] || fail "the slowest full shard needs 91.1 minutes and gets $minutes"
+pass "the slowest full shard still fits"
 # 2. The nightly of 2026-12-19: shard 2 had 33.8 minutes gone.
-expect "a slow settle shortens the step" 72 2025 125
+expect "a slow settle shortens the step" 82 2025 135
 # 3. The cap: a smoke job's 70, and the time left when that is less.
 expect "the cap holds when there is time" 70 900 120 70
 expect "the time left wins over the cap" 33 4080 120 70
 # 4. Too little time left: 5 minutes of tests are the least it starts.
-expect "the last minute that still starts the tests" 5 6060 125
-for gone in 6061 7400 9000; do
-    rc=0; out="$(UI_TEST_BUDGET_NOW=$((1000000 + gone)) "$SCRIPT" 1000000 125 2> "$TMP/err")" || rc=$?
+expect "the last minute that still starts the tests" 5 6660 135
+for gone in 6661 8000 9000; do
+    rc=0; out="$(UI_TEST_BUDGET_NOW=$((1000000 + gone)) "$SCRIPT" 1000000 135 2> "$TMP/err")" || rc=$?
     [ "$rc" = 1 ] && [ -z "$out" ] || fail "$gone s gone: exit $rc, printed '$out'"
     grep -q '^::error title=UI tests not started::' "$TMP/err" || fail "$gone s gone: no message"
 done

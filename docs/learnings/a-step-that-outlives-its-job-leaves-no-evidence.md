@@ -54,6 +54,9 @@ bundle opened then too.
   varies (the settle took 5 to 67 minutes), work the limit out from the time
   left. `Scripts/ui-test-step-budget.sh` does, and when too little is left it
   fails without starting the tests.
+- Size the job's limit for the slowest run whose tests passed, plus that
+  room. A full shard has started its tests 17.2 minutes in and needed 91.1
+  (job 152820017220), so full shards get 135 minutes, not 110.
 - End xcodebuild yourself before the step's limit, and wait for it:
   `Scripts/ui-test-watchdog.sh`. The step's own limit is only the backstop.
 - Start no second xcodebuild on that simulator after tests that were stopped.
