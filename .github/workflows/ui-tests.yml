@@ -260,6 +260,14 @@ jobs:
               ;;
             *) echo "::error::no UI test plan for the event \"$EVENT\""; exit 1 ;;
           esac
+          # The job's timeout-minutes, which the job sizes in its own comment.
+          # It is planned here because the "Work out the UI tests' limit" step
+          # needs the same number, and a job cannot read its own.
+          case "$kind $select" in
+            full\ *) limit=110 ;;
+            *\ true) limit=180 ;;
+            *) limit=120 ;;
+          esac
           shards="$(Scripts/ui-test-shards.sh count)"
           entries=""
           for leg in $legs; do
@@ -270,12 +278,12 @@ jobs:
               i=1
               while [ "$i" -le "$shards" ]; do
                 name="UI tests (${label:+$label, }shard $i of $shards)"
-                entries="$entries${entries:+,}{\"leg\":\"$leg\",\"kind\":\"$kind\",\"shard\":\"$i\",\"shards\":\"$shards\",\"select\":\"false\",\"name\":\"$name\"}"
+                entries="$entries${entries:+,}{\"leg\":\"$leg\",\"kind\":\"$kind\",\"shard\":\"$i\",\"shards\":\"$shards\",\"select\":\"false\",\"limit\":$limit,\"name\":\"$name\"}"
                 i=$((i + 1))
               done
             else
               name="UI tests${label:+ ($label)}"
-              entries="$entries${entries:+,}{\"leg\":\"$leg\",\"kind\":\"$kind\",\"shard\":\"\",\"shards\":\"\",\"select\":\"$select\",\"name\":\"$name\"}"
+              entries="$entries${entries:+,}{\"leg\":\"$leg\",\"kind\":\"$kind\",\"shard\":\"\",\"shards\":\"\",\"select\":\"$select\",\"limit\":$limit,\"name\":\"$name\"}"
             fi
           done
           matrix="{\"include\":[$entries]}"
@@ -388,13 +396,19 @@ jobs:
     # budgets below ("Run UI tests", the iPad's steps), sized from what was
     # selected, so a hung test in a one-class selection is stopped at about
     # an hour, not held for three (#590, #600).
-    timeout-minutes: ${{ matrix.kind == 'full' && 110 || matrix.select == 'true' && 180 || 120 }}
+    #
+    # The numbers are in the plan job's "Plan the jobs" step.
+    timeout-minutes: ${{ matrix.limit }}
     strategy:
       # Each job's verdict is its own: a red shard or leg must not cancel the
       # others, or a device-specific failure would hide behind it.
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
+      # First, so that "Work out the UI tests' limit" counts everything.
+      - name: Note when the job started
+        run: echo "JOB_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # Issue 641, as in ci.yml's unit-test legs: delete the simulator
@@ -580,20 +594,31 @@ jobs:
             echo "budget=$budget"
           } >> "$GITHUB_OUTPUT"
 
+      # The test step has to end before the job does, or the job's limit stops
+      # everything and the run leaves no log, no simulator log and no result
+      # bundle (the 2026-12-19 nightly, run 50492237245; a smoke job twice,
+      # run 50015227646). How long the settle takes varies from 5 to 67
+      # minutes, so the limit is worked out here, from the time the job has
+      # left; the script's header has the reserve it keeps and why.
+      #
+      # A selecting job is also capped by its selection (see "Pick the UI
+      # tests this pull request changes"), and a smoke-only job at 70: its
+      # build (6 to 10 minutes) and tests (27.6 to 38) are about 45. A shard
+      # and a filtered dispatch have no cap but the job.
+      - name: Work out the UI tests' limit
+        id: budget
+        env:
+          JOB_LIMIT: ${{ matrix.limit }}
+          CAP: ${{ steps.pick.outputs.budget || (matrix.kind == 'smoke' && '70' || '') }}
+        run: |
+          minutes="$(Scripts/ui-test-step-budget.sh "$JOB_STARTED_AT" "$JOB_LIMIT" "$CAP")"
+          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
+
       # Inputs go through env rather than direct ${{ }} interpolation into
       # the script body, so a value containing shell metacharacters cannot
       # break out of the command.
       #
-      # A selecting job's budget comes from its selection (see "Pick the UI
-      # tests this pull request changes"). A pull request's smoke-only job
-      # gets 70: its build (6 to 10 minutes) and tests (27.6 to 38 minutes)
-      # are about 45, and a step that ends at 70 leaves the job, which a
-      # smoke job's 120-minute limit would otherwise stop first, time to
-      # describe the runner and upload the simulator log and the result
-      # bundle. Without that, a hung smoke run left no log at all (pull
-      # request 719's runs 50015227646, both attempts;
-      # docs/learnings/a-step-that-outlives-its-job-leaves-no-evidence.md).
-      # Full and filtered jobs keep 180 and are bounded by the job's limit.
+      # Its limit comes from "Work out the UI tests' limit", just above.
       #
       # ONE RETRY, FOR THE SIMULATOR'S FAILURES ONLY. When xcodebuild fails,
       # `Scripts/ui-test-infra-retry.sh select` reads the result bundle, and
@@ -616,7 +641,7 @@ jobs:
       # survey behind the list and how to count the retries.
       - name: Run UI tests
         id: run
-        timeout-minutes: ${{ fromJSON(steps.pick.outputs.budget || (matrix.kind == 'smoke' && '70' || '180')) }}
+        timeout-minutes: ${{ fromJSON(steps.budget.outputs.minutes) }}
         env:
           KIND: ${{ matrix.kind }}
           SHARD: ${{ matrix.shard }}
@@ -745,6 +770,7 @@ jobs:
       # stopped by its budget. `failure()` is needed beside the outcome,
       # or the default success() check would skip the step.
       - name: Describe the runner after a cancel
+        timeout-minutes: 2
         if: cancelled() || (failure() && steps.run.outcome == 'failure')
         continue-on-error: true
         env:
@@ -767,17 +793,57 @@ jobs:
             echo "Load \`$(sysctl -n vm.loadavg)\`, host up since \`$(sysctl -n kern.boottime)\`. If the only annotation is \"The operation was canceled.\", this is issue 415's runner-side cancel; re-run the job. The step log has memory, disk and the busiest processes."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Every step from here on has its own limit: on a starved runner the
+      # step above started and never ended, and took the rest with it. The
+      # results go up first, before the slower log collection.
+      #
+      # Always, not just on failure: a passing UI run is also the artifact
+      # you want when checking whether a flake reproduced.
+      - name: Upload test results
+        timeout-minutes: 4
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ui-test-results${{ env.ARTIFACT_SUFFIX }}
+          path: UITestResults.xcresult
+          retention-days: 7
+
+      # The retry's own bundle, when "Run UI tests" retried after an
+      # infrastructure failure: the first attempt's failure stays in the
+      # bundle above, so both are kept.
+      - name: Upload retry results
+        timeout-minutes: 4
+        if: ${{ always() && hashFiles('UITestResults-retry.xcresult/**') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ui-test-results-retry${{ env.ARTIFACT_SUFFIX }}
+          path: UITestResults-retry.xcresult
+          retention-days: 7
+
       # The simulator's own log, on every run. A result bundle carries it only
       # when a test failed, which is why nobody could say how a launch behaves
       # in a run that passes. The step prints the wallpaper-render timeline and
       # every app launch's lag to the job log; the archive is uploaded below.
       # A measurement, so it never decides the job's result.
       - name: Collect the simulator log
+        timeout-minutes: 3
         if: always() && steps.simulator.outputs.udid != ''
         continue-on-error: true
         env:
           SIM_UDID: ${{ steps.simulator.outputs.udid }}
         run: Scripts/ui-test-launch-report.sh "$SIM_UDID" UITestResults.xcresult simulator-log
+
+      # The phone's single-job artifacts keep their old names; the iPad's
+      # carry a suffix, and a shard's its number, so no two jobs of one run
+      # collide.
+      - name: Upload simulator log
+        timeout-minutes: 4
+        if: always() && steps.simulator.outputs.udid != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: simulator-log${{ env.ARTIFACT_SUFFIX }}
+          path: simulator-log
+          retention-days: 7
 
       # A selected test that skips on a phone has proved nothing until an
       # iPad runs it (issue #617): the panel tests in PlayTabTests'
@@ -792,6 +858,7 @@ jobs:
       # Each iPad test gets 3 minutes on top of 10 (the panel tests take 0.7
       # to 1.5 each there; the whole phone-skipped set, 29 tests, 9.3).
       - name: List the selected tests the phone skipped
+        timeout-minutes: 5
         id: skipped
         if: ${{ !cancelled() && steps.pick.outputs.selected-tests != '' && steps.run.outcome != 'skipped' }}
         env:
@@ -857,6 +924,7 @@ jobs:
       # "Collect the simulator log" gives, so a launch flake on the iPad has
       # the same evidence. A measurement: it never decides the job's result.
       - name: Collect the iPad's simulator log
+        timeout-minutes: 3
         if: ${{ always() && steps.ipad.outputs.udid != '' }}
         continue-on-error: true
         env:
@@ -872,11 +940,13 @@ jobs:
       # "signal term" is named in the job log. A measurement: it never
       # decides the job's result.
       - name: Report runtime unmounts while a simulator was up
+        timeout-minutes: 2
         if: always() && env.SIMULATOR_WINDOW_START != ''
         continue-on-error: true
         run: Scripts/report-runtime-unmounts.sh "$SIMULATOR_WINDOW_START"
 
       - name: Upload the iPad's simulator log
+        timeout-minutes: 4
         if: ${{ always() && steps.ipad.outputs.udid != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -885,6 +955,7 @@ jobs:
           retention-days: 7
 
       - name: Upload the iPad's test results
+        timeout-minutes: 4
         if: ${{ always() && steps.ipad.outputs.udid != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -902,6 +973,7 @@ jobs:
       # shard still reports a missing class. About a minute: xcodebuild
       # launches the runner on the settled simulator to list the tests.
       - name: Check every built test class is in one shard
+        timeout-minutes: 4
         if: ${{ !cancelled() && matrix.kind == 'full' && steps.simulator.outputs.udid != '' }}
         run: |
           out="$RUNNER_TEMP/ui-test-enumeration.json"
@@ -917,35 +989,3 @@ jobs:
             -test-enumeration-format json \
             -test-enumeration-output-path "$out"
           Scripts/check-ui-test-shards.sh --built "$out"
-
-      # The phone's single-job artifacts keep their old names; the iPad's
-      # carry a suffix, and a shard's its number, so no two jobs of one run
-      # collide.
-      - name: Upload simulator log
-        if: always() && steps.simulator.outputs.udid != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: simulator-log${{ env.ARTIFACT_SUFFIX }}
-          path: simulator-log
-          retention-days: 7
-
-      # Always, not just on failure: a passing UI run is also the artifact
-      # you want when checking whether a flake reproduced.
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ui-test-results${{ env.ARTIFACT_SUFFIX }}
-          path: UITestResults.xcresult
-          retention-days: 7
-
-      # The retry's own bundle, when "Run UI tests" retried after an
-      # infrastructure failure: the first attempt's failure stays in the
-      # bundle above, so both are kept.
-      - name: Upload retry results
-        if: ${{ always() && hashFiles('UITestResults-retry.xcresult/**') != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ui-test-results-retry${{ env.ARTIFACT_SUFFIX }}
-          path: UITestResults-retry.xcresult
-          retention-days: 7

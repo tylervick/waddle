@@ -1,36 +1,60 @@
 # A step whose timeout outlives its job's leaves no evidence when it hangs
 
-A pull request's smoke-only `UI tests` job (no UI tests changed, so no
-selection budget) ran "Run UI tests" under the step's fallback of 180
-minutes inside a job limited to 120. When the step hung, the job limit
-stopped it first. Every step after it was skipped, "Describe the runner
-after a cancel", "Collect the simulator log" and the uploads included, and
-the job's own log was gone too: `actions/jobs/<id>/logs` answered
-`BlobNotFound` for both attempts of pull request 719's run 50015227646
-(jobs 154174722639 and 154273772497). All that was left was the annotation
-"The job has exceeded the maximum execution time of 2h0m0s" and the step
-times (about 105 minutes in "Run UI tests", against about 39 when it
-passed).
+"Run UI tests" in `ui-tests.yml` had a 180-minute limit inside jobs limited
+to 110 (a shard) or 120 (a smoke job), so the job's limit always came first.
+After that limit GitHub gives the later steps about five minutes. Usually
+they got nothing done, and the job's own log was lost too
+(`actions/jobs/<id>/logs` answers `BlobNotFound`):
+
+- pull request 719's smoke job, twice (run 50015227646), about 105 minutes
+  into a step that takes about 39;
+- both iPad shards of the nightly of 2026-12-19 (run 50492237245), 91 and 77
+  minutes into it, after settling for 17 and 32.
+
+## What the later steps were doing
+
+In six of the seven jobs looked at, "Describe the runner after a cancel" had
+started and was still running when the five minutes ended, so nothing after
+it ran. It takes 22 s when it works. Stopping the tests earlier would only
+have moved that hang. So the steps that record a failure need limits too,
+and the upload that matters most goes first.
+
+## What one job that did leave its log shows
+
+Job 154506585700 (iPad shard 2, 2026-12-17) was stopped the same way and
+kept its log. Its first test started 63 minutes into the step, where 1 to 2
+is normal; 50 of them passed between the step printing its class list and
+xcodebuild printing its first line. The load average was 520 over the last
+minute at the settle, and 387, 475 and 596 (1, 5 and 15 minutes) at the end,
+on three cores. The 18 tests it finished
+took about 8% longer than in a fast run. That runner was starved; its tests
+were neither hung nor much slower. What starved it is not known, nor whether
+the jobs without a log were the same.
+
+Its result bundle was uploaded but cannot be opened (a `Staging` folder and
+no `Info.plist`): xcodebuild was killed before it finished writing. After a
+timeout, expect the job log and the simulator log to say which test was
+running, and not the bundle.
 
 ## The rule
 
-A step that can hang must time out before its job does, with room for the
-steps that record why. `ui-tests.yml` gives the smoke-only job's test step
-70 minutes; a selecting job's budget already came from its selection.
+- A step that can hang must end before its job does, with room for the steps
+  that record why. Where an earlier step's time varies (the settle took 5 to
+  67 minutes), work the limit out from the time left:
+  `Scripts/ui-test-step-budget.sh` does, and its header has the reserve.
+- Every step after it has its own `timeout-minutes`.
+- A step that records a hang has to run when the step times out, which is
+  not a cancel. The runner marks a timed-out step failed and goes on with the
+  job (actions/runner, `StepsRunner.cs`), so `cancelled()` stays false. Use
+  `cancelled() || (failure() && steps.run.outcome == 'failure')`; without
+  `failure()` the implied `success()` skips it.
 
-And a step that records a hang has to run when the step times out, which
-is not a cancel. The runner marks a timed-out step failed and goes on with
-the job (actions/runner, `StepsRunner.cs`), so `cancelled()` stays false and
-a step under `if: cancelled()` is skipped. "Describe the runner after a
-cancel" now runs on `cancelled() || (failure() && steps.run.outcome ==
-'failure')`; the `failure()` is needed, or the implied `success()` skips it.
+A runner starved badly enough can still lose the evidence: these limits are
+kept by the same machine.
 
 ## The check
 
-None yet: a guard that reads the workflow's timeouts would be the next
-step. Full and filtered jobs still run their test step under 180 inside a
-110 or 120 minute job.
+`Scripts/test-ui-test-step-budget.sh` refuses a `ui-tests.yml` whose test
+step does not take the worked-out limit, or with a later step that has none.
 
-**Provenance:** 2026-12-17, pull request 719 at 7e2126a0. The same five
-classes passed on `main`'s phone shard 1 at 69ed0d21 and locally (25
-minutes on an iPhone 18 Pro, iOS 27.0), so what hung is still unknown.
+**Provenance:** 2026-12-17 and 2026-12-19, pull request 720.
