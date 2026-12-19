@@ -83,6 +83,10 @@ struct ShelfView: View {
     /// at zero, which that type reads as "not measured yet".
     @State private var heroContentWidth: CGFloat = 0
     @State private var viewportHeight: CGFloat = 0
+    /// The grid's top within the shelf's content, where scrolling does not
+    /// move it. Only the backdrop's horizon is placed from it, which lays
+    /// nothing out, so it cannot feed back into what it measures.
+    @State private var gridTop: CGFloat?
 
     /// What the wider of the hero's two button labels needs on one line, as
     /// SwiftUI lays it out at the reader's text size (`heroButtonLabelGauge`).
@@ -133,6 +137,14 @@ struct ShelfView: View {
             contentPadding: contentPadding)
     }
 
+    /// The bottom of the first tile row with the shelf scrolled to its top,
+    /// from the safe area's top: what `ShelfBackdrop` keeps its pool below.
+    private var firstRowBottom: CGFloat? {
+        guard let gridTop, heroContentWidth > 0 else { return nil }
+        return gridTop + ShelfHeroLayout.gridColumnWidth(
+            contentWidth: heroContentWidth, minimum: tileMinimumWidth, spacing: gridSpacing) / tileAspectRatio
+    }
+
     init(library: LibraryService, importer: ImportService, lastExitCode: Binding<Int32?>,
          panelModel: ShelfPanelModel) {
         self.library = library
@@ -178,8 +190,12 @@ struct ShelfView: View {
                             addHintTile
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.frame(in: .named(Self.contentSpace)).minY
+                    } action: { gridTop = $0 }
                 }
                 .padding(contentPadding)
+                .coordinateSpace(.named(Self.contentSpace))
                 // A turn, a resized window or a change of pose can leave the
                 // game whose actions or Delete is up out of view: landscape's shorter
                 // window, or a tile low in a scrolled shelf whose columns
@@ -224,7 +240,7 @@ struct ShelfView: View {
         // scrolls under it, and by default the safe area followed it, 562 pt
         // at rest and growing with every frame of a scroll (issue #624).
         .barMinimizationKeepsTheSafeArea()
-        .background(Color.appBackground)
+        .background { ShelfBackdrop(firstRowBottom: firstRowBottom) }
         // The title stays set — it is the back button's label on the game
         // page and what `navigationBars["Waddle"]` matches — but what the bar
         // *shows* is the wordmark (design-system spec §5): the one retro
@@ -258,6 +274,9 @@ struct ShelfView: View {
                     .font(.caption2.monospaced())
                     .foregroundStyle(Color.appSecondaryText)
                     .padding(.vertical, 4)
+                    .padding(.horizontal, Theme.Spacing.sm)
+                    // Over the pool, where no translucent bed would do.
+                    .waddleBanner()
                     .accessibilityIdentifier("buildInfoLabel")
             }
         }
@@ -517,6 +536,7 @@ struct ShelfView: View {
     }
 
     static let actionAnchorSpace = "shelfActionAnchor"
+    private static let contentSpace = "shelfContent"
 
     /// A clear view over whatever draws the game whose actions or Delete
     /// confirmation is up, carrying both dialogs. It is not in the grid, so
@@ -767,7 +787,7 @@ struct ShelfView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: heroCaptionSpacing) {
                         heroArt(game, height: stackedHeroArtHeight)
-                        heroCaption(game)
+                        HeroStackedCaption(title: game.name, lastPlayed: game.lastPlayed)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -976,53 +996,11 @@ struct ShelfView: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
     }
 
-    /// The title over the Continue line. Continue is this screen's primary
-    /// action, so it -- and only it -- wears the one accent (spec §5); the
-    /// last-played half stays secondary.
-    private func heroCaption(_ game: Game) -> some View {
-        VStack(alignment: .leading, spacing: heroCaptionSpacing) {
-            Text(game.name).font(Theme.Typography.heroTitle)
-            // On one line where it fits, Continue over the date where it does
-            // not. Squeezed into one row at the largest accessibility size on
-            // a closed iPhone Duo, the two halves became columns and the
-            // hero's own action was broken as "Con-" / "tinue" (issue #424).
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.Spacing.xs) {
-                    heroCaptionAction
-                    if let played = game.lastPlayed {
-                        Text("·")
-                        Text(played, format: .relative(presentation: .named))
-                    }
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    heroCaptionAction
-                    if let played = game.lastPlayed {
-                        Text(played, format: .relative(presentation: .named))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .font(Theme.Typography.secondary)
-            .foregroundStyle(Color.appSecondaryText)
-        }
-    }
-
-    /// The word Continue and its glyph, in the accent. One line at its own
-    /// width wherever it is put: this is the hero's action, and it is never
-    /// the half that gives way.
-    private var heroCaptionAction: some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            Image(systemName: "play.fill")
-            Text("Continue")
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .foregroundStyle(Color.appAccent)
-    }
-
     /// The ghost tile closing a small library's grid (spec §5, amended
     /// 2026-08-21): the same slot, shape and radius as a real tile, drawn as
-    /// an outline so it reads as an invitation rather than a game. Same
+    /// a dashed outline so it reads as an invitation rather than a game: the
+    /// accent, in whole 2 pt pixels like the wall's. Its words stand on the
+    /// card surface, since secondary text may not sit on the wall (#709). Same
     /// action as **Add Your Games**; `Shelf.showsAddHint` decides when it
     /// appears at all.
     private var addHintTile: some View {
@@ -1030,8 +1008,8 @@ struct ShelfView: View {
             showImporter = true
         } label: {
             RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
-                .strokeBorder(Color.appSecondaryText.opacity(0.35),
-                              style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
+                .fill(Color.appSurface)
+                .strokeBorder(Color.appAccent, style: Self.addHintStroke)
                 .aspectRatio(tileAspectRatio, contentMode: .fit)
                 .overlay {
                     VStack(spacing: 8) {
@@ -1047,6 +1025,9 @@ struct ShelfView: View {
         .accessibilityIdentifier("addGamesHintTile")
         .accessibilityLabel("Add Games")
     }
+
+    static let addHintStroke = StrokeStyle(lineWidth: WallBackdropComposer.pointsPerTexel,
+                                           dash: [4, 2].map { $0 * WallBackdropComposer.pointsPerTexel })
 
     /// The Get Freedoom tile (#552), shown while the library has no
     /// Freedoom. Its download refreshes the shelf as any import does
@@ -1365,6 +1346,61 @@ struct ShelfView: View {
     }
 }
 
+/// The Continue hero's caption under its art: the title over the Continue
+/// line. Continue is this screen's primary action, so it -- and only it --
+/// wears the one accent (spec §5); the last-played half stays secondary.
+///
+/// Its own type so a test can draw it over the wall with its words clear and
+/// read the pixels behind them (#709).
+struct HeroStackedCaption: View {
+    let title: String
+    let lastPlayed: Date?
+    var actionColor: Color = .appAccent
+    var secondaryColor: Color = .appSecondaryText
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ShelfHeroLayout.captionSpacing) {
+            Text(title).font(Theme.Typography.heroTitle)
+            // On one line where it fits, Continue over the date where it does
+            // not. Squeezed into one row at the largest accessibility size on
+            // a closed iPhone Duo, the two halves became columns and the
+            // hero's own action was broken as "Con-" / "tinue" (issue #424).
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.xs) {
+                    action
+                    if let lastPlayed {
+                        Text("·")
+                        Text(lastPlayed, format: .relative(presentation: .named))
+                    }
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    action
+                    if let lastPlayed {
+                        Text(lastPlayed, format: .relative(presentation: .named))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .font(Theme.Typography.secondary)
+            .foregroundStyle(secondaryColor)
+        }
+        .wallTextScrim()
+    }
+
+    /// The word Continue and the automap's player arrow, in the accent: it
+    /// marks where you left off. One line at its own width wherever it is
+    /// put: this is the hero's action, and it is never the half that gives way.
+    private var action: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            PlayerArrow()
+            Text("Continue")
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .foregroundStyle(actionColor)
+    }
+}
+
 /// The Continue hero's caption beside its art: the title, when it was last
 /// played, and the Continue and New Game buttons (design-system spec §3).
 ///
@@ -1382,20 +1418,27 @@ struct HeroSideBySideCaption: View {
     let buttonArrangement: ShelfHeroLayout.ButtonArrangement
     var buttonsDisabled = false
     var continueAccessibilityLabel = "Continue"
+    /// Clear in a test that reads the pixels behind the line.
+    var secondaryColor: Color = .appSecondaryText
     var onContinue: () -> Void = {}
     var onNewGame: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: ShelfHeroLayout.captionSpacing) {
-            Text(title)
-                .font(Theme.Typography.heroTitle)
-                .lineLimit(titleLineLimit)
-                .truncationMode(.tail)
-            if let lastPlayed {
-                Text(lastPlayed)
-                    .font(Theme.Typography.secondary)
-                    .foregroundStyle(Color.appSecondaryText)
+            // Nested at the same spacing, so the two lines lie where they
+            // would without the scrim's stack.
+            VStack(alignment: .leading, spacing: ShelfHeroLayout.captionSpacing) {
+                Text(title)
+                    .font(Theme.Typography.heroTitle)
+                    .lineLimit(titleLineLimit)
+                    .truncationMode(.tail)
+                if let lastPlayed {
+                    Text(lastPlayed)
+                        .font(Theme.Typography.secondary)
+                        .foregroundStyle(secondaryColor)
+                }
             }
+            .wallTextScrim()
             Group {
                 switch buttonArrangement {
                 case .row:

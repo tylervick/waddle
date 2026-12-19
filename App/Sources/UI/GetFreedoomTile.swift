@@ -70,12 +70,7 @@ struct GetFreedoomTile: View {
         .padding(.horizontal, PlayableTileLayout.scrimHorizontalPadding)
         .padding(.top, PlayableTileLayout.scrimTopPadding)
         .padding(.bottom, PlayableTileLayout.scrimBottomPadding)
-        .background(
-            LinearGradient(stops: [.init(color: .black.opacity(0), location: 0),
-                                   .init(color: .black.opacity(0.75), location: 0.55),
-                                   .init(color: .black.opacity(0.92), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-        )
+        .background(TileScrimBackground())
     }
 
     private func scrimContent(showsTitle: Bool) -> some View {
