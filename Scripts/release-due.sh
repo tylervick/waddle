@@ -86,6 +86,8 @@ NON_BINARY_PATHS=(
     ':(exclude)Scripts/ui-test-launch-report.sh'
     ':(exclude)Scripts/ui-test-selection.sh'
     ':(exclude)Scripts/ui-test-shards.sh'
+    ':(exclude)Scripts/ui-test-step-budget.sh'
+    ':(exclude)Scripts/ui-test-watchdog.sh'
     # The mise config for tools that never reach the binary (uv). Only this
     # one file: mise.toml stays IN, and so does any other mise config, which
     # could pin a build tool.
