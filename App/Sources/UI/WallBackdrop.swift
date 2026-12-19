@@ -35,6 +35,10 @@ struct WallBackdrop: View {
     /// `WallBackdropComposer.maxDarkening`: a sheet or settings screen sits a
     /// few steps darker than the shelf.
     var darkening: Int = 0
+    /// Where the pool starts, in points below the backdrop's top, moved down
+    /// to the next whole brick course. Nil is the bottom third. Read only with
+    /// `.wallAndPool`: the shelf puts the pool below its first tile row.
+    var poolTop: CGFloat?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The frames last composed for this view, shown while a new size is
@@ -46,7 +50,8 @@ struct WallBackdrop: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let layout = WallBackdropComposer.Layout(points: size, ground: ground, darkening: darkening)
+            let layout = WallBackdropComposer.Layout(points: size, ground: ground, darkening: darkening,
+                                                     poolTop: poolTop)
             let frames = WallBackdropCache.shared.cached(layout) ?? latest
                 ?? WallBackdropCache.shared.nearest(to: layout)
             let animates = Self.liquidAnimates(ground: ground, reduceMotion: reduceMotion)
@@ -241,30 +246,30 @@ enum WallBackdropComposer {
         let height: Int
         let ground: WallBackdrop.Ground
         let darkening: Int
+        /// The first row of the pool, or `height` with no pool.
+        let horizon: Int
 
-        init(width: Int, height: Int, ground: WallBackdrop.Ground, darkening: Int) {
+        init(width: Int, height: Int, ground: WallBackdrop.Ground, darkening: Int, horizon: Int? = nil) {
             self.width = max(1, width)
             self.height = max(1, height)
             self.ground = ground
             self.darkening = min(max(darkening, 0), WallBackdropComposer.maxDarkening)
+            self.horizon = ground == .wallAndPool
+                ? min(max(horizon ?? self.height - self.height / 3, 1), self.height)
+                : self.height
         }
 
         /// Texels enough to cover `points`, rounded up to whole brick
         /// courses (16 texels, 32 pt) both ways. A window being resized, or a
         /// sheet's detent being dragged, so composes once per 32 pt it
         /// crosses, not once per point.
-        init(points: CGSize, ground: WallBackdrop.Ground, darkening: Int) {
+        init(points: CGSize, ground: WallBackdrop.Ground, darkening: Int, poolTop: CGFloat? = nil) {
             func texels(_ length: CGFloat) -> Int {
                 let exact = Int((max(length, 1) / pointsPerTexel).rounded(.up))
                 return (exact + quantum - 1) / quantum * quantum
             }
             self.init(width: texels(points.width), height: texels(points.height),
-                      ground: ground, darkening: darkening)
-        }
-
-        /// The first row of the pool, or `height` with no pool.
-        var horizon: Int {
-            ground == .wallAndPool ? height - height / 3 : height
+                      ground: ground, darkening: darkening, horizon: poolTop.map(texels))
         }
 
         var lampColumn: Int { width / 2 }
@@ -420,8 +425,12 @@ final class WallBackdropCache {
     /// Of two equally near, the larger wins, so the stand-in is cropped
     /// rather than stretched; the order never depends on the dictionary's.
     func nearest(to layout: WallBackdropComposer.Layout) -> WallBackdropFrames? {
-        func rank(_ l: WallBackdropComposer.Layout) -> (distance: Int, smallness: Int, width: Int) {
-            (abs(l.width - layout.width) + abs(l.height - layout.height), -(l.width * l.height), -l.width)
+        // One size can be cached with its pool at several heights, so those
+        // last two break the ties the sizes leave.
+        func rank(_ l: WallBackdropComposer.Layout)
+            -> (distance: Int, smallness: Int, width: Int, poolDistance: Int, horizon: Int) {
+            (abs(l.width - layout.width) + abs(l.height - layout.height), -(l.width * l.height), -l.width,
+             abs(l.horizon - layout.horizon), -l.horizon)
         }
         return frames.keys
             .filter { $0.ground == layout.ground && $0.darkening == layout.darkening }

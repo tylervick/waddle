@@ -22,6 +22,18 @@ enum ShelfPreviewFixture {
     /// no saves — the shelf a player sees after Get Freedoom, welcome card
     /// and all.
     static func factory() -> (library: LibraryService, importer: ImportService) {
+        library(withFreedoom: true)
+    }
+
+    /// A new install: no games, so the welcome card, the Get Freedoom tile
+    /// and the Add Games place, over the pool.
+    static func firstLaunch() -> (library: LibraryService, importer: ImportService) {
+        library(withFreedoom: false)
+    }
+
+    private static func library(
+        withFreedoom: Bool
+    ) -> (library: LibraryService, importer: ImportService) {
         do {
             let config = ModelConfiguration(isStoredInMemoryOnly: true)
             let container = try ModelContainer(for: WADFile.self, Game.self,
@@ -33,7 +45,7 @@ enum ShelfPreviewFixture {
             let library = LibraryService(context: ModelContext(container), store: store)
             // "IWAD", no lumps, directory at 12: the smallest valid WAD.
             let emptyIWAD = Data([0x49, 0x57, 0x41, 0x44, 0, 0, 0, 0, 0x0c, 0, 0, 0])
-            for entry in LibraryService.freedoomIWADs {
+            for entry in withFreedoom ? LibraryService.freedoomIWADs : [] {
                 guard let sha1 = LibraryService.shippedFreedoomSHA1[entry.file] else { continue }
                 try emptyIWAD.write(to: store.url(forFilename: entry.file))
                 try library.registerImported(filename: entry.file, sha1: sha1,
@@ -78,6 +90,16 @@ private struct ShelfPreviewHost: View {
         }
         .preferredColorScheme(.dark)
     }
+}
+
+/// A new install: the wall, with the pool below the one row.
+#Preview("First launch") {
+    ShelfPreviewHost(fixture: ShelfPreviewFixture.firstLaunch())
+}
+
+/// The same on an open iPhone Duo held wide.
+#Preview("First launch, open iPhone Duo", traits: .fixedLayout(width: 951, height: 669)) {
+    ShelfPreviewHost(fixture: ShelfPreviewFixture.firstLaunch())
 }
 
 /// After Get Freedoom: welcome card over the Freedoom tiles.

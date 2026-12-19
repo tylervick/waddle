@@ -67,6 +67,34 @@ final class WallBackdropTests: XCTestCase {
         XCTAssertEqual(exact.height, 32)
     }
 
+    /// A pool put at a height of the caller's starts on the next whole course
+    /// down, stays inside the backdrop, and is ignored on a bare wall.
+    func testThePoolStartsOnTheNextCourseBelowWhereItIsPut() {
+        func horizon(_ top: CGFloat?, _ ground: WallBackdrop.Ground = .wallAndPool) -> Int {
+            Composer.Layout(points: CGSize(width: 402, height: 874), ground: ground,
+                            darkening: 0, poolTop: top).horizon
+        }
+        XCTAssertEqual(horizon(nil), 448 - 448 / 3, "the bottom third")
+        XCTAssertEqual(horizon(640), 320)
+        XCTAssertEqual(horizon(641), 336)
+        XCTAssertEqual(horizon(5000), 448)
+        XCTAssertEqual(horizon(640, .wall), 448)
+    }
+
+    /// One size cached with its pool at two heights: the nearer pool stands in.
+    func testNearestPrefersTheNearerPool() async {
+        for order in [[448.0, 640.0], [640.0, 448.0]] {
+            let cache = blankCache()
+            func at(_ top: CGFloat) -> Composer.Layout {
+                Composer.Layout(points: CGSize(width: 402, height: 874), ground: .wallAndPool,
+                                darkening: 0, poolTop: top)
+            }
+            for top in order { _ = await cache.frames(for: at(top)) }
+            let want = cache.cached(at(640))?.images.first
+            XCTAssertTrue(cache.nearest(to: at(608))?.images.first === want, "cached in the order \(order)")
+        }
+    }
+
     // MARK: Resizing
 
     /// A continuous resize, an iPad window dragged across its whole range or a
