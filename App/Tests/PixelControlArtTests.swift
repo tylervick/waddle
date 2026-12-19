@@ -139,17 +139,72 @@ final class PixelControlArtTests: XCTestCase {
         }
     }
 
-    func testThePixelIsTwoPointsOnAPhoneAndThreeOnAnIPad() {
-        func pixel(_ width: CGFloat, _ height: CGFloat) -> CGFloat {
-            TouchOverlayLayout(bounds: CGRect(x: 0, y: 0, width: width, height: height),
-                               safeAreaInsets: .zero, hudReserve: 0).pixelSize
+    private func pixel(_ size: CGSize, insets: UIEdgeInsets = .zero, hudReserve: CGFloat = 0) -> CGFloat {
+        TouchOverlayLayout(bounds: CGRect(origin: .zero, size: size),
+                           safeAreaInsets: insets, hudReserve: hudReserve).pixelSize
+    }
+
+    private func turned(_ size: CGSize) -> CGSize { CGSize(width: size.height, height: size.width) }
+
+    /// The layout editor keeps the status bar and a session hides it, so the
+    /// two have different safe areas in one window and scales a few percent
+    /// apart. On an upright iPad mini that was 1.237 against 1.273, which
+    /// rounded to a 2 pt pixel in the editor and 3 pt in play.
+    func testEveryFullScreenIPadHasThreePointPixelsWithAndWithoutTheStatusBar() {
+        let iPads: [(name: String, size: CGSize)] = [
+            ("iPad mini", CGSize(width: 744, height: 1133)),
+            ("9.7-inch", CGSize(width: 768, height: 1024)),
+            ("10.2-inch", CGSize(width: 810, height: 1080)),
+            ("10.5-inch", CGSize(width: 834, height: 1112)),
+            ("10.9-inch and 11-inch Air", CGSize(width: 820, height: 1180)),
+            ("11-inch Pro", CGSize(width: 834, height: 1194)),
+            ("11-inch Pro (M4)", CGSize(width: 834, height: 1210)),
+            ("12.9-inch", CGSize(width: 1024, height: 1366)),
+            ("13-inch Pro (M4)", CGSize(width: 1032, height: 1376)),
+        ]
+        for (name, size) in iPads {
+            for (pose, size) in [("upright", size), ("sideways", turned(size))] {
+                let editor = pixel(size, insets: UIEdgeInsets(top: 32, left: 0, bottom: 20, right: 0))
+                let session = pixel(size, insets: UIEdgeInsets(top: 0, left: 0, bottom: 20, right: 0))
+                XCTAssertEqual(editor, 3, "\(name) \(pose), status bar shown (the editor)")
+                XCTAssertEqual(session, 3, "\(name) \(pose), status bar hidden (play)")
+            }
         }
-        XCTAssertEqual(pixel(874, 402), 2)
-        XCTAssertEqual(pixel(402, 874), 2)
-        XCTAssertEqual(pixel(951, 669), 2, "an open iPhone Duo")
-        XCTAssertEqual(pixel(1376, 1032), 3)
-        XCTAssertEqual(pixel(834, 1194), 3, "an 11-inch iPad")
-        XCTAssertEqual(pixel(320, 320), 2, "never under 2")
+    }
+
+    func testEveryPhoneAndTheDuoHaveTwoPointPixels() {
+        let phones: [(name: String, size: CGSize)] = [
+            ("iPhone SE", CGSize(width: 375, height: 667)),
+            ("iPhone 18 Pro", CGSize(width: 402, height: 874)),
+            ("iPhone Pro Max", CGSize(width: 440, height: 956)),
+            ("closed iPhone Duo", CGSize(width: 466, height: 678)),
+            ("open iPhone Duo", CGSize(width: 669, height: 951)),
+        ]
+        for (name, size) in phones {
+            for size in [size, turned(size)] {
+                XCTAssertEqual(pixel(size), 2, "\(name) \(size)")
+                XCTAssertEqual(pixel(size, insets: UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)), 2,
+                               "\(name) \(size)")
+            }
+        }
+    }
+
+    /// A window smaller than the screen goes by its own size, as the
+    /// controls in it do, and by nothing inside it: not its safe area, not
+    /// the debug strip.
+    func testAnIPadWindowGoesByItsOwnSize() {
+        let windows: [(name: String, size: CGSize, pixel: CGFloat)] = [
+            ("half of a 13-inch iPad on its side", CGSize(width: 683, height: 1032), 3),
+            ("half of an 11-inch iPad on its side", CGSize(width: 600, height: 834), 2),
+            ("a phone-wide strip of a 13-inch iPad", CGSize(width: 375, height: 1032), 2),
+            ("a small window", CGSize(width: 320, height: 320), 2),
+        ]
+        for window in windows {
+            for insets in [UIEdgeInsets.zero, UIEdgeInsets(top: 32, left: 0, bottom: 20, right: 0)] {
+                XCTAssertEqual(pixel(window.size, insets: insets), window.pixel, window.name)
+                XCTAssertEqual(pixel(window.size, insets: insets, hudReserve: 60), window.pixel, window.name)
+            }
+        }
     }
 
     // MARK: What is drawn

@@ -85,10 +85,27 @@ struct TouchOverlayLayout {
     let scale: CGFloat
 
     /// How many points one pixel of the controls' art covers (issue #712):
-    /// 2 on a phone, 3 on an iPad. One size for all the art on a device, and
-    /// a whole number of points, so it is a whole number of the screen's own
-    /// pixels too. See `PixelControlArt`.
-    var pixelSize: CGFloat { max(2, (2 * scale).rounded()) }
+    /// 3 in a window the size of an iPad's screen, 2 in anything smaller.
+    /// One size for all the art, and a whole number of points, so it is a
+    /// whole number of the screen's own pixels too. See `PixelControlArt`.
+    ///
+    /// From the whole window and not from `scale`, which leaves out the safe
+    /// area: the layout editor keeps an iPad's status bar and a session
+    /// hides it, so their scales differ by a few percent, and rounding those
+    /// gave an upright iPad mini 2 in the editor and 3 in play.
+    ///
+    /// `iPadWindowRatio` is the middle of a gap: measured as `scale` is, but
+    /// over the whole window, the biggest phone and the open iPhone Duo are
+    /// at 1.09 and the smallest iPad (768 by 1024) is at 1.17.
+    var pixelSize: CGFloat {
+        let short = Swift.min(windowSize.width, windowSize.height)
+        let long = Swift.max(windowSize.width, windowSize.height)
+        let ratio = Swift.min(short / Self.referenceShortSide, long / Self.referenceLongSide)
+        return ratio >= Self.iPadWindowRatio ? 3 : 2
+    }
+
+    private static let iPadWindowRatio: CGFloat = 1.13
+    private let windowSize: CGSize
 
     /// Movement/turn stick radius, scaled. 60 pt on the reference device.
     let stickRadius: CGFloat
@@ -163,6 +180,7 @@ struct TouchOverlayLayout {
         }
 
         self.scale = scale
+        self.windowSize = bounds.size
         self.overrides = overrides
         self.usable = usable
         self.stickRadius = 60 * scale

@@ -29,6 +29,14 @@ measure the difference on a control nobody touched (the test uses
 widen the tolerance instead: a tolerance wide enough for 2.4% of 240 pt hides
 a slider that is a few points off.
 
+The same few percent, rounded, is not a few percent. The size of the art's
+pixel was first `round(2 × scale)`; on an upright iPad mini that rounded 1.237
+to 2 in the editor and 1.273 to 3 in play, and every icon was half as big
+again in play (review of pull request #722). A value that steps must come from
+the window's bounds, which the two share, and not from the scale:
+`TouchOverlayLayout.pixelSize` does, and `PixelControlArtTests` holds it to
+every iPad with and without the status bar.
+
 Not fixed here: making the two scales equal means the editor hiding the
 status bar or the layout ignoring the top inset for its scale, and either one
 moves every default on the iPad.
