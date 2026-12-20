@@ -79,8 +79,9 @@ run() { # <beats> <clock lines...> -- [args...]; output in $TMP/out, status in $
 
 # 1. Lines that come on time. Each beat reads the clock twice (once for the
 #    lateness, once for its stamp). The line must carry the time in UTC, the
-#    three load averages, the free percentage, the swap in use and the eight
-#    busiest processes of ten by CPU, busiest first, by name and not by path
+#    three load averages, the free percentage, the swap in use, the CPU of all ten
+#    processes added up and the eight
+#    busiest of them by CPU, busiest first, by name and not by path
 #    -- and a name with a space in it whole. A beat 31 s after the last, on a 30 s
 #    interval, is one second late and is not marked.
 T=1797534166
@@ -88,7 +89,7 @@ run 2 "$T" "$T" "$((T + 31))" "$((T + 31))" -- 30
 [ "$status" -eq 0 ] || fail "1: exited $status"
 [ "$(grep -c '^WADDLE_HEARTBEAT ' "$TMP/out")" -eq 2 ] || fail "1: expected two lines"
 first="$(sed -n 1p "$TMP/out")"
-want="WADDLE_HEARTBEAT $(/bin/date -u -r "$T" '+%Y-%m-%dT%H:%M:%SZ') late=0s load=526.83,635.97,699.23 free=56% swapused=29.06M busiest: Waddle 100.0%, geod 61.0%, chronod 40.5%, Runner.Worker 36.8%, xcodebuild 12.5%, ReportCrash Service 9.0%, biomed 3.3%, trustd 0.2%"
+want="WADDLE_HEARTBEAT $(/bin/date -u -r "$T" '+%Y-%m-%dT%H:%M:%SZ') late=0s load=526.83,635.97,699.23 free=56% swapused=29.06M cpu=263% busiest: Waddle 100.0%, geod 61.0%, chronod 40.5%, Runner.Worker 36.8%, xcodebuild 12.5%, ReportCrash Service 9.0%, biomed 3.3%, trustd 0.2%"
 [ "$first" = "$want" ] || fail "1: the first line was not \"$want\""
 sed -n 2p "$TMP/out" | grep -q ' late=1s ' || fail "1: the second line did not say late=1s"
 ! grep -q WADDLE_HEARTBEAT_LATE "$TMP/out" || fail "1: an on-time line was marked late"
@@ -109,7 +110,7 @@ pass "a line that came late says by how much and is marked"
 #    the heartbeat: a measurement that dies on a busy machine is no use on it.
 STUB_FAIL=1 run 2 "$T" "$T" "$((T + 30))" "$((T + 30))" -- 30
 [ "$status" -eq 0 ] || fail "3: exited $status"
-[ "$(grep -c ' load=unread free=unread swapused=unread busiest: unread$' "$TMP/out")" -eq 2 ] \
+[ "$(grep -c ' load=unread free=unread swapused=unread cpu=unread busiest: unread$' "$TMP/out")" -eq 2 ] \
     || fail "3: unreadable figures were not printed as unread on both lines"
 pass "unreadable figures are printed as unread and the lines keep coming"
 

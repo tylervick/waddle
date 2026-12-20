@@ -21,6 +21,10 @@
 #     run this script either. Up to a minute late is ordinary on these
 #     runners while a simulator boots; a hole has lines minutes late;
 #   - the load averages, the free memory percentage and the swap in use;
+#   - cpu=<n>%, every process's CPU added up, where a core is 100. With the
+#     load in the hundreds, a sum near the machine's cores is a machine
+#     busy with its own work; a sum far under them is a machine that was
+#     not given the time;
 #   - the eight busiest processes by CPU. Eight, because in the first hole
 #     this recorded (job 155992610915) the top four were all simulator
 #     daemons at 35 to 65% and the test host was not among them, which
@@ -73,14 +77,15 @@ beat() { # <late-seconds>
     # here closes a pipe early.
     if busiest="$(ps -axo pcpu=,comm= 2>/dev/null)" && [ -n "$busiest" ]; then
         busiest="$(printf '%s\n' "$busiest" | sort -rn | awk '
+            { total += $1 }
             NR <= 8 { cpu = $1; $1 = ""; n = split($0, parts, "/")
                       out = out (NR > 1 ? ", " : "") parts[n] " " cpu "%" }
-            END { print out }')"
+            END { printf "cpu=%.0f%% busiest: %s\n", total, out }')"
     else
-        busiest=unread
+        busiest="cpu=unread busiest: unread"
     fi
     if [ "$late" -ge "$INTERVAL" ]; then mark=" WADDLE_HEARTBEAT_LATE"; fi
-    echo "WADDLE_HEARTBEAT $stamp late=${late}s load=$load free=$free swapused=$swap busiest: $busiest$mark"
+    echo "WADDLE_HEARTBEAT $stamp late=${late}s load=$load free=$free swapused=$swap $busiest$mark"
 }
 
 count=0

@@ -60,8 +60,8 @@ with something that report did not name.
 ## What the machine is doing in the hole
 
 `Scripts/runner-heartbeat.sh` runs beside xcodebuild in the unit-test step and
-prints `WADDLE_HEARTBEAT` every 30 s: load, free memory, swap, the busiest
-processes by CPU, and how late the line itself came. The pull request that
+prints `WADDLE_HEARTBEAT` every 30 s: load, free memory, swap, the CPU in use,
+the busiest processes, and how late the line itself came. The pull request that
 added it drew a hole on its own iPhone leg (job 155992610915, image
 20261216.0451.1, green after 70 minutes): no test output for 48.7 minutes
 from 00:40:48, inside `testBothButtonsEndInsideEveryViewportWhereNewGameCanFit`.
@@ -85,10 +85,27 @@ The iPad leg never had those services at the top. Its first five minutes
 after boot were other ones (`NewsToday2`, `ScreenTimeAgent`,
 `STExtractionService`), its lines at most 55 s late, and then `Waddle`.
 
+The same pull request's iPad leg then showed the worse form twice. Job
+156028659142 lost its runner after 82 minutes, log and all. Its re-run,
+156052062663, kept its log: the heartbeat printed at 03:41:05 and next at
+04:18:39, 2,225 s late, with nothing between. The load averages over that gap
+went from 465, 223, 100 to 467, 511, 489, so the clock ran and about 500
+threads wanted a core the whole time, and a `sleep 30` did not come back for
+37 minutes. The test output stopped for the same 35.6 minutes, inside
+`FeedbackCaptureTests.testSaveWritesTheReportWithTheNoteAndSaysSo`, which
+then failed its wait for a banner to go ("never went away"): a casualty, not
+a defect, and the leg's only failure of 1,626 tests. A runner agent that
+cannot run for half an hour is a lost runner.
+
 ## Not known
 
-- Why this lasts an hour on the new image and five minutes on the old. One
-  hole has been recorded.
+- Why this happens on the new image and not the old. Two holes have been
+  recorded.
+- Whether the machine is busy with its own work or is not being given the
+  time by its host. In the first hole the busiest four added up to about
+  two of the three cores. The heartbeat now prints `cpu=`, every process's
+  CPU added up: near 300% in a hole is the simulator's work, far under it
+  is the host.
 - Whether the test host was starved or blocked on one of those services: it
   was not in the top four, which only says it was under 35%. The heartbeat
   now prints eight. Three holes begin just after the app logs
@@ -106,8 +123,9 @@ for these same services, which is likely why its settles ran to 67 minutes in
 the same days
 ([a-step-that-outlives-its-job-leaves-no-evidence.md](a-step-that-outlives-its-job-leaves-no-evidence.md)).
 
-On the next slow leg read the `WADDLE_HEARTBEAT` lines inside the hole: what
-is busiest, whether `Waddle` is there at all, and how late the lines are. Up
+On the next slow leg read the `WADDLE_HEARTBEAT` lines inside the hole: `cpu=`,
+what is busiest, whether `Waddle` is there at all, and how late the lines
+are. Up
 to a minute late is ordinary while a simulator boots.
 
 Not tried, each needing a few runs to measure: stopping those services in the
