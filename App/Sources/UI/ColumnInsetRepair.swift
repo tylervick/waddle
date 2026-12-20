@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 /// Clears a trailing safe-area inset that the inspector's column leaves on
-/// the shelf after UIKit has hidden the column (issue #496).
+/// the shelf after UIKit has hidden the column (issue #496), and takes down
+/// a column UIKit keeps up after the model has closed it (issue #731).
 ///
 /// UIKit saves the inspector's column (in the app's user defaults and with
 /// the scene) and can bring it back at the next launch, before anything of
@@ -24,6 +25,26 @@ import UIKit
 /// player sees one snap to full width about 0.45 s after the first frame,
 /// with the wordmark briefly (about 30 ms) off centre during it, where
 /// without it the shelf would stay squeezed until a panel next opened.
+///
+/// ## And the column itself, when UIKit keeps one up (issue #731)
+///
+/// On iOS 27.2 the column can stay up after the model has closed it. An iPad
+/// window narrowed with a page open, the sheet it became swiped away, the
+/// window widened: SwiftUI puts an empty column up and writes `true`, the
+/// model accepts that and takes it back a frame later
+/// (`ShelfPanelModel.closeStrayColumn`), which is the change SwiftUI acts
+/// on, and on 27.2 it does not act on it. The binding reads false, the model
+/// has nothing open, and UIKit goes on showing a 280 pt column with nothing
+/// in it beside a shelf squeezed to the rest (iPad Pro 13-inch simulator,
+/// 2026-12-20: 2 of 3 runs on 27.2, none on 27.0, and both of CI's). Nothing
+/// the model can write brings it down, since the binding already says what
+/// it wants.
+///
+/// So the same check that looks for a leftover inset looks for a leftover
+/// column: none wanted, one showing, and the split view is told to hide it.
+/// It is the state SwiftUI already believes it is in. The check runs once
+/// things have settled (`settle`), so a player sees the empty column for
+/// about 0.8 s after the window widens and then the shelf takes the window.
 struct ColumnInsetRepair: UIViewRepresentable {
     /// Whether the panel model wants the column up (`columnIsWanted`).
     let columnIsWanted: Bool
@@ -64,6 +85,12 @@ struct ColumnInsetRepair: UIViewRepresentable {
         !columnIsWanted && !columnIsShowing && contentTrailingInset > windowTrailingInset + 1
     }
 
+    /// Whether UIKit is showing a column the model does not want: closed, or
+    /// never opened, and still up once things have settled (issue #731).
+    nonisolated static func columnIsStray(columnIsWanted: Bool, columnIsShowing: Bool) -> Bool {
+        !columnIsWanted && columnIsShowing
+    }
+
     final class RepairView: UIView {
         var columnIsWanted = false
         private var pending: DispatchWorkItem?
@@ -71,6 +98,10 @@ struct ColumnInsetRepair: UIViewRepresentable {
         /// a nudge that does not take, which must not loop.
         private var attempts = 0
         private static let maxAttempts = 3
+        /// Hides of a stray column since the last time none was up, limited
+        /// the same way: a column that will not go must not be argued with
+        /// for ever.
+        private var strayHides = 0
         /// Long enough for UIKit to have finished hiding a column it brought
         /// back: the stray inset was there to stay by 0.8 s after launch.
         private static let settle: TimeInterval = 0.6
@@ -100,6 +131,17 @@ struct ColumnInsetRepair: UIViewRepresentable {
         private func check() {
             guard let window, let found = ColumnInsetRepair.contentColumn(containing: self) else { return }
             let (split, content) = found
+            if ColumnInsetRepair.columnIsStray(columnIsWanted: columnIsWanted,
+                                               columnIsShowing: split.isShowing(.inspector)) {
+                guard strayHides < Self.maxAttempts else { return }
+                strayHides += 1
+                split.hide(.inspector)
+                // Looked at again: for whether it went, and for the inset a
+                // column can leave behind as it goes.
+                scheduleCheck()
+                return
+            }
+            strayHides = 0
             let needed = ColumnInsetRepair.needsRepair(
                 columnIsWanted: columnIsWanted,
                 columnIsShowing: split.isShowing(.inspector),
