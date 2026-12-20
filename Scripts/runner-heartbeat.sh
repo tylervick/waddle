@@ -18,9 +18,13 @@
 #     A hole in the test output with on-time lines through it is a test or a
 #     simulator that hung on a machine that was fine. A line that is itself
 #     late (it is then marked WADDLE_HEARTBEAT_LATE) is a machine that did not
-#     run this script either;
+#     run this script either. Up to a minute late is ordinary on these
+#     runners while a simulator boots; a hole has lines minutes late;
 #   - the load averages, the free memory percentage and the swap in use;
-#   - the four busiest processes by CPU.
+#   - the eight busiest processes by CPU. Eight, because in the first hole
+#     this recorded (job 155992610915) the top four were all simulator
+#     daemons at 35 to 65% and the test host was not among them, which
+#     leaves open whether it was getting a little of a core or none.
 #
 # This is a measurement, not a guard. It never fails: a figure it could not
 # read is printed as `unread`, never as zero. It calls no `simctl`, which
@@ -69,7 +73,7 @@ beat() { # <late-seconds>
     # here closes a pipe early.
     if busiest="$(ps -axo pcpu=,comm= 2>/dev/null)" && [ -n "$busiest" ]; then
         busiest="$(printf '%s\n' "$busiest" | sort -rn | awk '
-            NR <= 4 { cpu = $1; $1 = ""; n = split($0, parts, "/")
+            NR <= 8 { cpu = $1; $1 = ""; n = split($0, parts, "/")
                       out = out (NR > 1 ? ", " : "") parts[n] " " cpu "%" }
             END { print out }')"
     else

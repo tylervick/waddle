@@ -59,6 +59,10 @@ cat <<'PS'
  36.8 /Users/runner/actions-runner/bin/Runner.Worker
   3.3 /usr/libexec/biomed
   9.0 /System/Library/CoreServices/ReportCrash Service
+ 61.0 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/usr/libexec/geod
+ 40.5 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/usr/libexec/chronod
+  0.1 /usr/sbin/cfprefsd
+  0.2 /usr/libexec/trustd
 PS
 STUB
 chmod +x "$TMP/bin/date" "$TMP/bin/sleep" "$TMP/bin/sysctl" "$TMP/bin/ps"
@@ -75,21 +79,21 @@ run() { # <beats> <clock lines...> -- [args...]; output in $TMP/out, status in $
 
 # 1. Lines that come on time. Each beat reads the clock twice (once for the
 #    lateness, once for its stamp). The line must carry the time in UTC, the
-#    three load averages, the free percentage, the swap in use and the four
-#    busiest processes by CPU, busiest first, by name and not by path -- and a
-#    name with a space in it whole. A beat 31 s after the last, on a 30 s
+#    three load averages, the free percentage, the swap in use and the eight
+#    busiest processes of ten by CPU, busiest first, by name and not by path
+#    -- and a name with a space in it whole. A beat 31 s after the last, on a 30 s
 #    interval, is one second late and is not marked.
 T=1797534166
 run 2 "$T" "$T" "$((T + 31))" "$((T + 31))" -- 30
 [ "$status" -eq 0 ] || fail "1: exited $status"
 [ "$(grep -c '^WADDLE_HEARTBEAT ' "$TMP/out")" -eq 2 ] || fail "1: expected two lines"
 first="$(sed -n 1p "$TMP/out")"
-want="WADDLE_HEARTBEAT $(/bin/date -u -r "$T" '+%Y-%m-%dT%H:%M:%SZ') late=0s load=526.83,635.97,699.23 free=56% swapused=29.06M busiest: Waddle 100.0%, Runner.Worker 36.8%, xcodebuild 12.5%, ReportCrash Service 9.0%"
+want="WADDLE_HEARTBEAT $(/bin/date -u -r "$T" '+%Y-%m-%dT%H:%M:%SZ') late=0s load=526.83,635.97,699.23 free=56% swapused=29.06M busiest: Waddle 100.0%, geod 61.0%, chronod 40.5%, Runner.Worker 36.8%, xcodebuild 12.5%, ReportCrash Service 9.0%, biomed 3.3%, trustd 0.2%"
 [ "$first" = "$want" ] || fail "1: the first line was not \"$want\""
 sed -n 2p "$TMP/out" | grep -q ' late=1s ' || fail "1: the second line did not say late=1s"
 ! grep -q WADDLE_HEARTBEAT_LATE "$TMP/out" || fail "1: an on-time line was marked late"
 [ "$(cat "$TMP/sleeps")" = 30 ] || fail "1: it did not sleep the interval once between two lines"
-pass "on-time lines carry the time, load, memory, swap and the busiest four"
+pass "on-time lines carry the time, load, memory, swap and the busiest eight"
 
 # 2. The machine did not run the script for 57 minutes (the hole in job
 #    154015413894): the next line says how late it is and carries the marker,

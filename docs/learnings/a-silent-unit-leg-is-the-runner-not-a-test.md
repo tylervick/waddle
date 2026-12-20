@@ -55,33 +55,71 @@ runtime unmount (`Scripts/report-runtime-unmounts.sh` printed none in these
 legs). Not memory, as far as one sample after the fact can say: 55 to 71%
 free and under 400 MB of swap at the end of each. The load averages after a
 hole were 250 to 750 on three cores, so the machine was running, and busy
-with something the report did not name.
+with something that report did not name.
+
+## What the machine is doing in the hole
+
+`Scripts/runner-heartbeat.sh` runs beside xcodebuild in the unit-test step and
+prints `WADDLE_HEARTBEAT` every 30 s: load, free memory, swap, the busiest
+processes by CPU, and how late the line itself came. The pull request that
+added it drew a hole on its own iPhone leg (job 155992610915, image
+20261216.0451.1, green after 70 minutes): no test output for 48.7 minutes
+from 00:40:48, inside `testBothButtonsEndInsideEveryViewportWhereNewGameCanFit`.
+Its iPad leg, with no hole, is the comparison (155992610926, 25 minutes).
+
+| | Before the hole (00:37 to 00:42) | In the hole (00:42 to 01:28) | After (01:28 on) |
+|---|---|---|---|
+| Busiest process | `Waddle`, 75 to 100% | `geod`, `chronod`, `jetpackassetd`, `searchd`, `dasd`, `healthd`, `SpringBoard`, 35 to 90% each; `Waddle` not in the top four | `Waddle`, 97 to 100% |
+| Load, one minute | 350 to 690 | 480 to 755 | falling from 690 to 170 |
+| The line came late by | 0 to 18 s | 22 to 266 s, most over a minute | 0 to 3 s |
+| Memory free; swap in use | 55 to 59%; none | 57 to 59%; 200 to 218 MB | 53 to 57%; falling |
+
+So the machine was not stopped. It was running the simulator's own background
+services (maps, widgets, Spotlight, asset downloads, the activity scheduler)
+on all three cores for 45 minutes, a 30-second sleep took minutes to come
+back, and the test host got little or nothing until they were done. A runner
+agent starved the same way is what "lost communication" says of itself. It is
+not memory.
+
+The iPad leg never had those services at the top. Its first five minutes
+after boot were other ones (`NewsToday2`, `ScreenTimeAgent`,
+`STExtractionService`), its lines at most 55 s late, and then `Waddle`.
 
 ## Not known
 
-What the machine is doing in the hole, and whether the hole and a lost runner
-are one thing that sometimes ends. Why the Duo leg is spared (11 legs is few).
-Whether the six legs with no log drew the new image: the first of them,
-153156402169, started 15 hours before the first leg known to have.
+- Why this lasts an hour on the new image and five minutes on the old. One
+  hole has been recorded.
+- Whether the test host was starved or blocked on one of those services: it
+  was not in the top four, which only says it was under 35%. The heartbeat
+  now prints eight. Three holes begin just after the app logs
+  `[Client] XPC connection invalidated` (this one, 154584981568 and
+  154037973721), which may mean something or nothing.
+- Why the Duo leg is spared (11 legs is few).
+- Whether the six legs with no log drew the new image: the first of them,
+  153156402169, started 15 hours before the first leg known to have.
 
-The image cannot be pinned from a workflow, so there is no fix here. A lost
-or limit-cut leg is re-run by hand, once.
+## What to do with one
 
-## The measurement
+The image cannot be pinned from a workflow, and nothing here fixes it. A lost
+or limit-cut leg is re-run by hand, once. `ui-tests.yml`'s settle step waits
+for these same services, which is likely why its settles ran to 67 minutes in
+the same days
+([a-step-that-outlives-its-job-leaves-no-evidence.md](a-step-that-outlives-its-job-leaves-no-evidence.md)).
 
-`Scripts/runner-heartbeat.sh` runs beside xcodebuild in the unit-test step and
-prints `WADDLE_HEARTBEAT` every 30 s: load, free memory, swap, the four
-busiest processes. On the next slow leg, read the lines inside the hole:
+On the next slow leg read the `WADDLE_HEARTBEAT` lines inside the hole: what
+is busiest, whether `Waddle` is there at all, and how late the lines are. Up
+to a minute late is ordinary while a simulator boots.
 
-- lines on time all through it: the machine was fine and something in the
-  simulator hung; the busiest processes say what;
-- a line marked `WADDLE_HEARTBEAT_LATE`: the machine did not run the script
-  either, for the `late=` it gives.
+Not tried, each needing a few runs to measure: stopping those services in the
+simulator before the tests (`simctl spawn <device> launchctl bootout`), and
+booting the simulator and waiting for the load to fall before xcodebuild, as
+the UI tests do. Neither is known to help.
 
-It is no help when the log is lost with the runner, which five of six were.
-Leaving something behind in that case needs a place off the runner that a
-`run:` step can write to as it goes, and a job with `contents: read` has
-none. A commit status per leg would do it (`statuses: write`, and a line in
-every pull request's checks); that is the owner's call.
+The heartbeat is no help when the log is lost with the runner, which five of
+six were. Leaving something behind in that case needs a place off the runner
+that a `run:` step can write to as it goes, and a job with `contents: read`
+has none. A commit status per leg would do it (`statuses: write`, and a line
+in every pull request's checks); that is the owner's call.
 
-**Provenance:** 2026-12-19, the investigation of `main` run 50537281919.
+**Provenance:** 2026-12-19 and -20, the investigation of `main` run
+50537281919 and pull request 723.
