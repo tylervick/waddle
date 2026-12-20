@@ -56,6 +56,7 @@ TERM_MSG='Failed to terminate com.tylervick.waddle:54255: Failed to terminate co
 LAUNCH_MSG='FilesScreenTests.swift:11: Failed to launch <XCUIApplicationImpl: 0x109a77580 com.tylervick.waddle at /x/Waddle.app> via Xcode: Timed out while launching application via Xcode.'
 PID_MSG="Application 'com.tylervick.waddle' does not have a process ID"
 ASSERTION_BG_MSG='BackgroundSuspendTests.swift:32: Failed to get background assertion for target app with pid 21004: Timed out while acquiring background assertion.'
+ACTIVE_APPS_MSG='Failed to get list of active applications: Accessibility error kAXErrorIPCTimeout from AXUIElementCopyMultipleAttributeValues for 1102'
 ASSERT_MSG='SwipedPanelTests.swift:79: XCTAssertGreaterThan failed: ("738.0") is not greater than ("832.0") - the bar stops short'
 
 # 1. The aedfbc7 failure: one test, one terminate failure -> retry exactly
@@ -86,6 +87,34 @@ for m in "$LAUNCH_MSG" "$PID_MSG" "FilesScreenTests.swift:20: $PID_MSG"; do
     if run "$TMP/f2b" > /dev/null 2>&1; then fail "retried a launch failure: $m"; fi
 done
 pass "a launch timeout or a missing process ID is never retried"
+
+# 2c. SpringBoard not answering XCTest's question which apps are active (issue
+#     724, the message as run 50537281638's bundle has it) is recognised, for
+#     the test it hit.
+fixture "$TMP/f2c" "$(tcase 'QuitGameTests/testQuit()' Failed "[$(msg "$ACTIVE_APPS_MSG"),$(warn)]")"
+out="$(run "$TMP/f2c")" || fail "did not recognise: $ACTIVE_APPS_MSG"
+[ "$(printf '%s\n' "$out" | cut -f1)" = "WaddleUITests/QuitGameTests/testQuit" ] \
+    || fail "wrong test selected: $out"
+pass "SpringBoard not answering for the active applications is recognised"
+
+# 2d. The same test failing because quitting is broken stays red: each of its
+#     own assertions, a query the app does not answer, an assertion beside the
+#     signature, and one that quotes it. So does the signature's near miss: the
+#     same timeout from another question, which the app may be the one not
+#     answering, or the same question failing another way.
+QUIT_MSG='QuitGameTests.swift:104: XCTAssertTrue failed - session 2: the session did not end after confirming Quit Game: pad=x menu=4'
+for m in "$QUIT_MSG" \
+    'QuitGameTests.swift:106: XCTAssertEqual failed: ("Engine exited: 1") is not equal to ("Engine exited: 0") - session 1: quit should exit 0' \
+    'Failed to get matching snapshots: Timed out while evaluating UI query.' \
+    "QuitGameTests.swift:104: XCTAssertTrue failed - $ACTIVE_APPS_MSG" \
+    'Failed to get matching snapshot: Accessibility error kAXErrorIPCTimeout from AXUIElementCopyMultipleAttributeValues for 1102' \
+    'Failed to get list of active applications: Accessibility error kAXErrorServerNotFound from AXUIElementCopyMultipleAttributeValues for 1102'; do
+    fixture "$TMP/f2d" "$(tcase 'QuitGameTests/testQuit()' Failed "[$(msg "$m")]")"
+    if run "$TMP/f2d" > /dev/null 2>&1; then fail "retried: $m"; fi
+done
+fixture "$TMP/f2d" "$(tcase 'QuitGameTests/testQuit()' Failed "[$(msg "$ACTIVE_APPS_MSG"),$(msg "$QUIT_MSG")]")"
+if run "$TMP/f2d" > /dev/null 2>&1; then fail "retried a quit failure beside the signature"; fi
+pass "a real failure of the quit flow is never retried"
 
 # 3. The SwipedPanel failure (run 47495920489): an assertion -> no retry.
 fixture "$TMP/f3" "$(tcase 'PlayTabTests/testASheet()' Failed "[$(msg "$ASSERT_MSG")]")"
