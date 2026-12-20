@@ -96,6 +96,17 @@ refuses "an if: on the test step is refused" \
 refuses "a matrix exclude: is refused" \
     's/(      matrix:\n)/$1        exclude:\n          - leg: iPhone Duo\n/' 'has an exclude:'
 
+# 6b. Matrix lines GitHub reads and a line pattern does not. The first two
+#     make the class run nowhere; each passed before the review of PR #726.
+refuses "a quoted skip-testing key is refused" \
+    "s#(slug: duo\\n)#\$1            \"skip-testing\": WaddleTests/HeroCaptionFitTests\\n#" 'cannot read: '\''"skip-testing":'
+refuses "a space before the key's colon is refused" \
+    's#(slug: duo\n)#$1            skip-testing : WaddleTests/HeroCaptionFitTests\n#' "cannot read: 'skip-testing :"
+refuses "a flow-style leg is refused" \
+    's#(slug: duo\n)#$1          - { leg: iPad, slug: mini, skip-testing: WaddleTests/ThemeTests }\n#' "cannot read: '- { leg: iPad"
+refuses "a base axis beside include: is refused" \
+    's#(      matrix:\n)#$1        os: ["27.0", "27.1"]\n#' "cannot read: 'os:"
+
 # 7. A workflow it cannot read fails closed, rather than finding nothing wrong.
 refuses "a renamed job fails closed" 's/\n  unit-tests:\n/\n  tests:\n/' 'found no leg'
 refuses "a renamed test step fails closed" 's/- name: Run unit tests\n/- name: Test\n/' 'has no "Run unit tests" step'

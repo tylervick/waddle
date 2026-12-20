@@ -24,6 +24,10 @@
 #      below, that selects tests any other way, or that has an `if:` or a
 #      `continue-on-error:`; and a matrix `exclude:`. Each could undo 1 to 3
 #      with the matrix's legs unchanged.
+#   5. Any other line inside `matrix:`: only comments, `include:` and plain
+#      `leg:`, `slug:` and `skip-testing:` keys are read. A quoted
+#      "skip-testing" key is the same key to GitHub and was invisible here,
+#      so the class ran nowhere and this guard said ok (review of PR #726).
 #
 # What it does NOT see: a test skipped from inside (XCTSkip), or by the
 # scheme. Both apply to every leg alike.
@@ -55,6 +59,7 @@ err() {
 #   leg <n> <name>      the n-th entry of the matrix's include:
 #   skip <n> <value>    its skip-testing:
 #   exclude             the matrix has an exclude:
+#   unread <line>       any other line inside the matrix
 #   step <line>         each line of the step named "Run unit tests"
 # Comment lines are dropped first, so a comment is never read as any of them.
 facts() {
@@ -70,9 +75,13 @@ facts() {
         /^    [^ ]/ { insteps = ($0 ~ /^    steps:/); inmatrix = 0; instep = 0; next }
         !insteps && /^      [^ ]/ { inmatrix = ($0 ~ /^      matrix:/); next }
         inmatrix && /^        exclude:/ { print "exclude"; next }
+        inmatrix && /^        include:[[:space:]]*(#.*)?$/ { next }
+        inmatrix { line = $0 }
         inmatrix && /^          - / { n++; sub(/^          - /, "            ") }
         inmatrix && /^            leg:/ { printf "leg\t%d\t%s\n", n, value($0); next }
         inmatrix && /^            skip-testing:/ { printf "skip\t%d\t%s\n", n, value($0); next }
+        inmatrix && /^            slug:/ { next }
+        inmatrix { sub(/^[[:space:]]+/, "", line); printf "unread\t%s\n", line; next }
         insteps && /^      - / { instep = ($0 ~ /^      - name: Run unit tests[[:space:]]*$/) }
         instep { sub(/^[[:space:]]+/, ""); printf "step\t%s\n", $0 }
     ' "$CI_FILE"
@@ -127,6 +136,12 @@ fi
 if grep -qx exclude <<< "$FACTS"; then
     err "the unit-tests matrix has an exclude:, which can remove the leg a class runs on"
 fi
+
+# 5. Refused, not skipped: a line this cannot read may be a leg or a skip.
+while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    err "the unit-tests matrix has a line this guard cannot read: '$line' (write plain leg:, slug: and skip-testing: keys under include:)"
+done < <(printf '%s\n' "$FACTS" | sed -n 's/^unread	//p')
 
 if [ "$violations" -ne 0 ]; then
     echo "check-unit-leg-skips: $violations problem(s)" >&2
