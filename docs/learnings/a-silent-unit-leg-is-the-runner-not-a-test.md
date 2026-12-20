@@ -194,20 +194,31 @@ from xcodebuild.
 
 On 27.0 the same day, same image:
 
-| Run | Leg | Job | Longest silence |
-|---|---|---|---|
-| 50630125184 (pull request 727) | iPhone | 49.1 min | 1,934 s |
-| | iPad | 19.8 min | 215 s |
-| 50611158306 (`main`) | iPhone | 42.8 min | 1,226 s |
-| | iPad | 32.2 min | 612 s |
-| 50635761798 (`main`) | iPhone | 30.2 min | 605 s |
-| | iPad | cut at the job limit after 95 min | |
+| Run | Leg | Job | Longest silence | Where it sits |
+|---|---|---|---|---|
+| 50630125184 (pull request 727) | iPhone, 156228170142 | 49.1 min | 1,934 s | in the middle of the tests |
+| | iPad | 19.8 min | 215 s | none of ten minutes |
+| 50611158306 (`main`) | iPhone, 156167603210 | 42.8 min | 1,226 s, then 350 s | after the last test had passed |
+| | iPad, 156167603173 | 32.2 min | 611 s | after the last test had passed |
+| 50635761798 (`main`) | iPhone, 156244517298 | 30.2 min | 604 s | after the last test had passed |
+| | iPad | cut at the job limit after 95 min | | no log |
 
-None of six legs on 27.2 went silent for ten minutes, against five of six on
-27.0 that day and 9 of 27 in the days before. That is good evidence and not
-proof: at one in three, six clean legs in a row come up by chance about one
-time in eleven, and it was one afternoon. The load after a boot is as high
-on 27.2 as on 27.0 (548 to 652); what differs is that it ends.
+These are not all one thing. Only the 1,934 s hole is the stall this file
+describes, in a log that survives: silence in the middle of the tests on a
+starved machine. The three silences after the last test are each ended by
+xcodebuild's own line, `Failure collecting diagnostics from simulator: Timed
+out after 600.0 seconds`. That may be the same trouble with the simulator or
+may not; nothing here shows which. The sixth leg left no log to say what it
+was.
+
+The ten legs on 27.2 (these six and four on pull request 729) show neither
+kind: no gap over 308 s, and that line in none of them. On 27.0 that day it
+was one stall in the tests, three diagnostics timeouts and one leg cut with
+no log, of six; in the days before, 9 of 27 legs with a hole of ten minutes
+or more. That is good evidence and not proof: ten legs, on one afternoon and
+evening, and with only one certain stall on 27.0 that day the comparison
+leans on the days before. The load after a boot is as high on 27.2 as on
+27.0 (518 to 838); what differs is that it ends.
 
 The 1,934 s hole is the second with `cpu=` measured, and the first during
 the tests with no trial script running: 270 to 308% in its 13 lines, ten of
