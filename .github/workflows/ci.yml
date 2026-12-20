@@ -205,6 +205,10 @@ jobs:
           # would run after a failed or cancelled one. The gate is a list of
           # jobs now, where it used to be the one job everything ran in.
           Scripts/test-check-release-gate.sh
+          # The real ci.yml, then broken copies of it: refuses a matrix in
+          # which HeroCaptionFitTests runs on no leg, or on more than one, or
+          # in which any other class is skipped.
+          Scripts/test-check-unit-leg-skips.sh
           # Hermetic fixtures behind a ninja stub, plus one live case: the real
           # manifest against the real notices file, so a pull request that
           # deletes a notice section or a row fails here, where the engine is
@@ -514,8 +518,20 @@ jobs:
         include:
           # The names are the ones the "Pick this leg's simulator" step
           # switches on; `slug` only names the uploaded result bundle.
+          #
+          # `skip-testing` is what a leg leaves out, and only
+          # HeroCaptionFitTests may be there: it is 11 to 14 minutes of a
+          # leg, and lays out windows of fixed sizes whatever the device, so
+          # the owner has it run on one leg (2026-12-19). The Duo was
+          # picked: the window the class was written for is the Duo's, it
+          # draws at the phones' 3x, and on the current runner image it is
+          # the one leg that has not stalled (issue #415). Not covered any
+          # more: the iPad's 2x scale and the iOS 27.0 runtime.
+          # Scripts/check-unit-leg-skips.sh refuses a matrix in which the
+          # class runs nowhere, or another one is skipped.
           - leg: iPhone
             slug: iphone
+            skip-testing: WaddleTests/HeroCaptionFitTests
           # The second destination, because the app ships universal and iPad
           # is the device it is built for. Until this leg, every test path in
           # the repository was pinned to one phone and the only thing that
@@ -523,6 +539,7 @@ jobs:
           # asserts nothing (issue #131).
           - leg: iPad
             slug: ipad
+            skip-testing: WaddleTests/HeroCaptionFitTests
           # The third destination: an iPhone Duo, closed (issue #359).
           - leg: iPhone Duo
             slug: duo
@@ -744,12 +761,15 @@ jobs:
       - name: Run unit tests
         env:
           DESTINATION: platform=iOS Simulator,name=${{ env.LEG_DEVICE }},OS=${{ env.LEG_OS }}
+          # Empty on the leg that runs everything.
+          SKIP_TESTING: ${{ matrix.skip-testing }}
         run: |
           # The start of the window the next step reads.
           echo "TEST_STEP_START=$(date -u +%s)" >> "$GITHUB_ENV"
           xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
             -destination "$DESTINATION" \
             -only-testing:WaddleTests \
+            ${SKIP_TESTING:+"-skip-testing:$SKIP_TESTING"} \
             -resultBundlePath TestResults.xcresult \
             test
 
