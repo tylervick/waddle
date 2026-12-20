@@ -123,6 +123,10 @@ jobs:
           Scripts/test-prepare-ui-test-simulator.sh
           Scripts/test-ui-test-launch-report.sh
           Scripts/test-report-runtime-unmounts.sh
+          # Hermetic: date, sleep, sysctl and ps are stubs. The line the
+          # unit-test legs print every 30 s beside xcodebuild, and its
+          # marker for a line that came late (job 154015413894).
+          Scripts/test-runner-heartbeat.sh
           Scripts/test-delete-unused-simulator-runtimes.sh
           Scripts/test-ensure-ipad-simulator.sh
           Scripts/test-check-red-green.sh
@@ -766,12 +770,23 @@ jobs:
         run: |
           # The start of the window the next step reads.
           echo "TEST_STEP_START=$(date -u +%s)" >> "$GITHUB_ENV"
+          # One line about the machine every 30 s, in among xcodebuild's
+          # output. Since the runner image 20261216.0451.1 an iPhone or iPad
+          # leg can print nothing for up to 71 minutes and then carry on, or
+          # lose its runner, and nothing in the log said what the machine
+          # was doing meanwhile. A measurement: it decides nothing. See
+          # docs/learnings/a-silent-unit-leg-is-the-runner-not-a-test.md.
+          Scripts/runner-heartbeat.sh 30 &
+          heartbeat=$!
+          status=0
           xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
             -destination "$DESTINATION" \
             -only-testing:WaddleTests \
             ${SKIP_TESTING:+"-skip-testing:$SKIP_TESTING"} \
             -resultBundlePath TestResults.xcresult \
-            test
+            test || status=$?
+          kill "$heartbeat" 2>/dev/null || true
+          exit "$status"
 
       # Issue 641: the runner's simulator disk-image daemon force-unmounts
       # runtimes it registered twice, about ten minutes after the runner
