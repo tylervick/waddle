@@ -727,23 +727,6 @@ jobs:
           # ready for it. See
           # docs/learnings/a-first-boot-blocks-every-coresimulator-client.md.
 
-      # EXPERIMENT (draft pull request 727; docs/learnings/a-silent-unit-leg-
-      # is-the-runner-not-a-test.md). Boots this leg's simulator and stops
-      # ten of its background services before xcodebuild starts, to see
-      # whether the hour-long holes go away. The first trial here waited for
-      # the simulator to settle instead, as ui-tests.yml does: its iPad leg
-      # (job 156144905089) took 28 minutes to settle and then lost its
-      # runner in the tests, so that step is gone again. The heartbeat runs
-      # beside this one so the boot is measured too.
-      - name: Boot the simulator and stop its background services
-        run: |
-          Scripts/runner-heartbeat.sh 30 &
-          heartbeat=$!
-          status=0
-          Scripts/quiet-simulator-services.sh "$LEG_DEVICE" "$LEG_OS" || status=$?
-          kill "$heartbeat" 2>/dev/null || true
-          exit "$status"
-
       # -only-testing:WaddleTests is REQUIRED, not a tuning choice: the
       # Waddle scheme's test action also includes WaddleUITests, which boot
       # the real engine and belong to ui-tests.yml.

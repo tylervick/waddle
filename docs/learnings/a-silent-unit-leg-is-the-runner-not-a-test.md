@@ -97,20 +97,61 @@ then failed its wait for a banner to go ("never went away"): a casualty, not
 a defect, and the leg's only failure of 1,626 tests. A runner agent that
 cannot run for half an hour is a lost runner.
 
+## A booted simulator is enough, and it is the simulator's own work
+
+Pull request 727 tried two things in front of the tests, with the heartbeat
+running. One leg of it, job 156182902547 (iPhone, image 20261216.0451.1),
+kept its log through a hole of 81 minutes in which nothing of this
+repository's was running: no xcodebuild, no compiler, no app. The simulator
+had finished booting in 50 s and four of its services had just been stopped;
+the next `simctl spawn` then took from 11:42:38 to 13:04:02 to return.
+
+| | In that hole (46 lines) |
+|---|---|
+| `cpu=`, every process's CPU added up | 185 to 328%, median 297% of three cores |
+| Load, one minute | 377 to 733 |
+| The line came late by | median 33 s, 17 lines over a minute, one 641 s |
+| Busiest, averaged over the hole | `maild` 63%, `PromotedContentJetService` 32%, `promotedcontentd` 30%, `rapportd` 27%, `WidgetRenderer_Default` 23%, `backboardd` 20%, `cloudd` 19%, `configd_sim` 18% |
+| Memory free | 58 to 65%, but for one line at 29% |
+
+So the cores are being used, by the guest, on the simulator's background
+services: this is not a host withholding time, and not the tests. The
+services differ from the first hole's (`geod`, `chronod`, `jetpackassetd`
+and `searchd` were the four already stopped), so it is not a short list of
+culprits either. Most of both lists are services that talk to the network.
+
+## Two things tried, neither helped
+
+Both on pull request 727, one run each, all on image 20261216.0451.1 where
+the log says. Neither is in the repository.
+
+| Tried before xcodebuild | Leg | What happened |
+|---|---|---|
+| Boot and wait for the simulator to settle, as the UI tests do (`Scripts/prepare-ui-test-simulator.sh`); run 50603937642 | iPhone, 156144905168 | settled in 11.9 min, no hole, green in 39 min |
+| | iPad, 156144905089 | took 28.1 min to settle, then lost its runner 46 min into the tests, log and all |
+| Boot, then `launchctl disable` and `bootout` ten services (the first hole's seven and three asset and store ones); the run after it | iPhone Duo, 156182902669 | all ten stopped in 4 min, 1,626 tests passed, 25 min |
+| | iPhone, 156182902547 | the hole above, after the fourth service; never reached a test in 90 min |
+| | iPad, 156182902581 | lost its runner 48 min into that step, log and all |
+
+A leg that had settled still lost its runner, and `UI tests` jobs that settle
+first lose theirs too (156175921214, inside the settle step itself). Stopping
+services by name left the cores to other services. Three of the four iPhone
+and iPad legs were lost or stalled, against 9 of 27 stalling before: four
+legs cannot say it got worse, but nothing got better. The tests do not need the
+ten services, at least on the Duo.
+
 ## Not known
 
-- Why this happens on the new image and not the old. Two holes have been
-  recorded.
-- Whether the machine is busy with its own work or is not being given the
-  time by its host. In the first hole the busiest four added up to about
-  two of the three cores. The heartbeat now prints `cpu=`, every process's
-  CPU added up: near 300% in a hole is the simulator's work, far under it
-  is the host.
-- Whether the test host was starved or blocked on one of those services: it
-  was not in the top four, which only says it was under 35%. The heartbeat
-  now prints eight. Three holes begin just after the app logs
-  `[Client] XPC connection invalidated` (this one, 154584981568 and
-  154037973721), which may mean something or nothing.
+- Why this happens on the new image and not the old.
+- Whether a lost runner's log would show the same thing. Every hole with a
+  log has been a machine busy with the simulator's services; a lost one
+  leaves nothing.
+- What those services are doing for an hour, and whether it is the network
+  (most of them talk to it). Nothing here has looked.
+- Whether the test host is starved or blocked on one of them. Three holes
+  begin just after the app logs `[Client] XPC connection invalidated`
+  (155992610915, 154584981568 and 154037973721), which may mean something or
+  nothing.
 - Why the Duo leg is spared (11 legs is few).
 - Whether the six legs with no log drew the new image: the first of them,
   153156402169, started 15 hours before the first leg known to have.
@@ -125,14 +166,8 @@ the same days
 
 On the next slow leg read the `WADDLE_HEARTBEAT` lines inside the hole: `cpu=`,
 what is busiest, whether `Waddle` is there at all, and how late the lines
-are. Up
-to a minute late is ordinary while a simulator boots; a line more than 60 s
-late carries `WADDLE_HEARTBEAT_LATE`.
-
-Not tried, each needing a few runs to measure: stopping those services in the
-simulator before the tests (`simctl spawn <device> launchctl bootout`), and
-booting the simulator and waiting for the load to fall before xcodebuild, as
-the UI tests do. Neither is known to help.
+are. Up to a minute late is ordinary while a simulator boots; a line more
+than 60 s late carries `WADDLE_HEARTBEAT_LATE`.
 
 The heartbeat is no help when the log is lost with the runner, which five of
 six were. Leaving something behind in that case needs a place off the runner
@@ -141,4 +176,4 @@ has none. A commit status per leg would do it (`statuses: write`, and a line
 in every pull request's checks); that is the owner's call.
 
 **Provenance:** 2026-12-19 and -20, the investigation of `main` run
-50537281919 and pull request 723.
+50537281919 and pull requests 723 and 727.
