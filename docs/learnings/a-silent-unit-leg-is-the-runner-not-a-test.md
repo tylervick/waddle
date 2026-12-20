@@ -213,13 +213,45 @@ The 1,934 s hole is the second with `cpu=` measured, and the first during
 the tests with no trial script running: 270 to 308% in its 13 lines, ten of
 them over a minute late, `WidgetRenderer_Default` on top of ten.
 
-So `SIMULATOR_OS` is 27.2 since then, in `ci.yml` and `ui-tests.yml`
-(`Scripts/check-simulator-pins.sh` keeps them and
-`Scripts/check-red-green.sh`'s default together). What that gives up: nothing
-runs on the iOS 27.0 runtime any more. The suites run on 27.2, and on 27.1
-on the Duo. `App/project.yml`'s deployment target is iOS 26.0, which CI did
-not test before either. The measurements in the tests' and learnings'
-comments that say "iOS 27.0" were taken there and have not been taken again.
+So the unit tests' pin, `SIMULATOR_OS` in `ci.yml`, is 27.2 since then. What
+that gives up: the unit tests no longer run on the iOS 27.0 runtime. They run
+on 27.2, and on 27.1 on the Duo. `App/project.yml`'s deployment target is iOS
+26.0, which CI did not test before either. The measurements in the tests'
+and learnings' comments that say "iOS 27.0" were taken there and have not
+been taken again.
+
+### The UI tests stay on 27.0, and still face the stall
+
+The UI tests were run on 27.2 as well, each leg once, whole suite, on the
+same image (pull request 729):
+
+| Leg | Shard | Settled after boot | Test step | Tests | Failed |
+|---|---|---|---|---|---|
+| iPhone, run 50656941317 | 1 of 2 | 155 s | 66 min | 109 | 1 |
+| | 2 of 2 | 209 s | 62 min | 77 | 0 |
+| iPad, run 50665872464 | 1 of 2 | 391 s | 70 min | 109 | 2 |
+| | 2 of 2 | 271 s | 64 min | 77 | 0 |
+
+No shard stalled and no runner was lost, where none of `main`'s last eight
+iPad shard jobs on 27.0 had passed. But two tests fail on 27.2 every time
+and pass on 27.0, and they are about the app, not the runner:
+
+- `GamePageTests.testTheMenuRowsAtAnAccessibilitySizeBehaveLikeTheSystemPicker`,
+  on both devices: a touch on the empty end of the hand-built menu row does
+  not open its menu
+  ([#730](https://github.com/tylervick/waddle/issues/730)).
+- `PlayTabTests.testASheetSwipedAwayDoesNotComeBackAsTheColumnWhenTheWindowWidens`,
+  on the iPad, in the full run and again alone (run 50675448955): the
+  shelf's bar ends at 738 pt of a 1,032 pt window
+  ([#731](https://github.com/tylervick/waddle/issues/731)).
+
+So `ui-tests.yml` keeps `SIMULATOR_OS` at 27.0 until both are fixed, and
+until then its jobs can still stall or lose their runner as described here.
+`ci.yml` names the two runtimes, `SIMULATOR_OS` and `SIMULATOR_OS_UI`, and
+`Scripts/check-simulator-pins.sh` holds `ui-tests.yml` and
+`Scripts/check-red-green.sh`'s default to the second. Moving the UI tests is
+then `SIMULATOR_OS_UI`, `ui-tests.yml` and that default together, which the
+guard insists on.
 
 Look at this again when a job's "Set up job" step shows an `xcode-27-arm64`
 image newer than 20261216.0451: whether 27.0 is quick again there, whether
@@ -268,4 +300,4 @@ has none. A commit status per leg would do it (`statuses: write`, and a line
 in every pull request's checks); that is the owner's call.
 
 **Provenance:** 2026-12-19 and -20, the investigation of `main` run
-50537281919 and pull requests 723, 727 and 728.
+50537281919 and pull requests 723, 727, 728 and 729.
