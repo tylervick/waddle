@@ -85,7 +85,8 @@ struct TouchOverlayLayout {
     let scale: CGFloat
 
     /// How many points one pixel of the controls' art covers (issue #712):
-    /// 3 in a window the size of an iPad's screen, 2 in anything smaller.
+    /// 3 in a window with the room for it, which every full-screen iPad but
+    /// the 768 by 1024 ones has, and 2 in anything smaller.
     /// One size for all the art, and a whole number of points, so it is a
     /// whole number of the screen's own pixels too. See `PixelControlArt`.
     ///
@@ -94,18 +95,32 @@ struct TouchOverlayLayout {
     /// hides it, so their scales differ by a few percent, and rounding those
     /// gave an upright iPad mini 2 in the editor and 3 in play.
     ///
-    /// `iPadWindowRatio` is the middle of a gap: measured as `scale` is, but
-    /// over the whole window, the biggest phone and the open iPhone Duo are
-    /// at 1.09 and the smallest iPad (768 by 1024) is at 1.17.
+    /// The ring round a held control stands a fixed number of pixels out, so
+    /// at 3 pt it covers the neighbour's icon where the buttons are close
+    /// together. `roomyWindowRatio` is the middle of a gap between the two,
+    /// measured as `scale` is but over the whole window: a 768 by 1024 iPad
+    /// is at 1.17 and half of a 13" iPad at 1.18, where up to 29% of the
+    /// other weapon button's arrow was covered, and a 10.2" iPad is at 1.24.
     var pixelSize: CGFloat {
         let short = Swift.min(windowSize.width, windowSize.height)
         let long = Swift.max(windowSize.width, windowSize.height)
         let ratio = Swift.min(short / Self.referenceShortSide, long / Self.referenceLongSide)
-        return ratio >= Self.iPadWindowRatio ? 3 : 2
+        return ratio >= Self.roomyWindowRatio ? 3 : 2
     }
 
-    private static let iPadWindowRatio: CGFloat = 1.13
+    private static let roomyWindowRatio: CGFloat = 1.21
     private let windowSize: CGSize
+
+    /// `scale` as it would be with no status bar in the window: the same in
+    /// the layout editor, which keeps the bar, as in a session, which hides
+    /// it. For choices that step (`iconDiameter(for:)`), not for placing
+    /// anything.
+    private let scaleWithoutStatusBar: CGFloat
+
+    /// A bigger inset at the top is a phone's sensor housing, which is there
+    /// with or without the bar. The bar alone is 20 to 32 pt, and the
+    /// smallest housing's inset is 44.
+    private static let tallestStatusBar: CGFloat = 40
 
     /// Movement/turn stick radius, scaled. 60 pt on the reference device.
     let stickRadius: CGFloat
@@ -158,13 +173,11 @@ struct TouchOverlayLayout {
         // of it: folding half open must not resize them either, and Apple's
         // condition for that layout is that the controls stay the same.
         let short = min(window.width, window.height)
-        let long = max(window.width, window.height)
 
         // min() of the two ratios, not max() and not per-axis: the overlay
         // must fit the *tighter* dimension, and scaling each axis separately
         // would stretch round buttons into ellipses.
-        let raw = min(short / Self.referenceShortSide, long / Self.referenceLongSide)
-        let scale = Swift.min(Swift.max(raw, Self.minScale), Self.maxScale)
+        let scale = Self.scale(of: window.size)
 
         // Where controls may be placed. Half open, that is the window from
         // the lower edge of the fold's band down: the top row stands there
@@ -181,6 +194,9 @@ struct TouchOverlayLayout {
 
         self.scale = scale
         self.windowSize = bounds.size
+        var insets = safeAreaInsets
+        if insets.top <= Self.tallestStatusBar { insets.top = 0 }
+        self.scaleWithoutStatusBar = Self.scale(of: bounds.inset(by: insets).size)
         self.overrides = overrides
         self.usable = usable
         self.stickRadius = 60 * scale
@@ -201,6 +217,13 @@ struct TouchOverlayLayout {
                                         width: usable.width, height: statusBarReserve)
             self.bottomLimit = windowLimit
         }
+    }
+
+    private static func scale(of size: CGSize) -> CGFloat {
+        let short = Swift.min(size.width, size.height)
+        let long = Swift.max(size.width, size.height)
+        let raw = Swift.min(short / referenceShortSide, long / referenceLongSide)
+        return Swift.min(Swift.max(raw, minScale), maxScale)
     }
 
     /// Gap left between the picture's bottom edge and the cluster when the
@@ -334,6 +357,18 @@ struct TouchOverlayLayout {
         let wanted = Swift.max(chosen * scale, minimumDiameter(for: control))
         let room = Swift.min(usable.width, usable.maxY - topRowY)
         return room > 0 ? Swift.min(wanted, room) : wanted
+    }
+
+    /// The diameter `control`'s icon is chosen for (`PixelControlArt.mask`):
+    /// `diameter(for:)`, but by `scaleWithoutStatusBar`. The icon comes in
+    /// a few sizes, each twice the one before, so chosen by the diameter
+    /// itself a resized control on an upright iPad could get one size in
+    /// the editor and the next in play.
+    func iconDiameter(for control: TouchOverlayControl) -> CGFloat {
+        let base = control.baseDiameter * scaleWithoutStatusBar
+        guard let chosen = overrides.diameter(for: control) else { return base }
+        return Swift.max(chosen * scaleWithoutStatusBar,
+                         Swift.min(TouchOverlayLayoutOverrides.diameterRange.lowerBound, base))
     }
 
     /// The smallest `control` is drawn, on screen: 44 pt, the smallest

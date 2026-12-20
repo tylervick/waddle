@@ -917,6 +917,7 @@ final class TouchOverlayView: UIView {
             guard let id = button.accessibilityIdentifier,
                   let control = TouchOverlayControl(rawValue: id) else { continue }
             button.pixelSize = layout.pixelSize
+            button.iconDiameter = layout.iconDiameter(for: control)
             button.frame = layout.frame(for: control)
             button.alpha = layout.opacity(for: control)
         }
@@ -1657,6 +1658,12 @@ final class OverlayButton: UIView {
         didSet { if pixelSize != oldValue { placeArt() } }
     }
 
+    /// The diameter the icon is chosen for, from the same layout
+    /// (`TouchOverlayLayout.iconDiameter(for:)`). Nil is the button's own.
+    var iconDiameter: CGFloat? {
+        didSet { if iconDiameter != oldValue { placeArt() } }
+    }
+
     override var frame: CGRect {
         didSet { placeArt() }
     }
@@ -1673,7 +1680,8 @@ final class OverlayButton: UIView {
     private func placeArt() {
         // min(): the same inscribed-circle rule `point(inside:)` uses, so the
         // drawn shape and the hit area cannot disagree on a non-square frame.
-        art.update(diameter: min(bounds.width, bounds.height), pixel: pixelSize)
+        let diameter = min(bounds.width, bounds.height)
+        art.update(diameter: diameter, iconDiameter: iconDiameter ?? diameter, pixel: pixelSize)
         let scale = max(traitCollection.displayScale, 1)
         func snapped(_ origin: CGFloat, _ middle: CGFloat) -> CGFloat {
             ((origin + middle) * scale).rounded() / scale - origin

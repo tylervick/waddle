@@ -206,7 +206,9 @@ enum PixelControlArt {
     /// The icon's cells for a disc this size. The pixel never changes size,
     /// so a control made bigger gets an icon of more pixels (doubled, with
     /// its slopes smoothed) and one too small for the full icon a simpler,
-    /// smaller one.
+    /// smaller one. On screen the radius is from
+    /// `TouchOverlayLayout.iconDiameter(for:)`, so that the layout editor and
+    /// a session choose the same icon.
     static func mask(for icon: Icon, radius: Int) -> Mask {
         let full = Mask(PixelControlIcons.full(icon))
         if hypot(Double(full.width), Double(full.height)) / 2 > Double(radius) + 0.5 {

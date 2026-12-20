@@ -278,6 +278,7 @@ final class TouchLayoutEditorCanvas: UIView {
         showOrHideAreas()
         for (control, button) in buttons {
             button.pixelSize = layout.pixelSize
+            button.iconDiameter = layout.iconDiameter(for: control)
             button.frame = layout.frame(for: control)
             // The editor's own ring, on the circle the button is hit as. In
             // play there is none (issue #712).

@@ -34,8 +34,16 @@ pixel was first `round(2 × scale)`; on an upright iPad mini that rounded 1.237
 to 2 in the editor and 1.273 to 3 in play, and every icon was half as big
 again in play (review of pull request #722). A value that steps must come from
 the window's bounds, which the two share, and not from the scale:
-`TouchOverlayLayout.pixelSize` does, and `PixelControlArtTests` holds it to
-every iPad with and without the status bar.
+`TouchOverlayLayout.pixelSize` does.
+
+Look for every step, not only the one that was reported. The icon itself comes
+in sizes, each twice the one before, and was still chosen by the drawn
+diameter: FIRE set to 139-143 on an upright iPad mini had a 60 pt icon in the
+editor and a 120 pt one in play. That choice has to follow the control's size
+and not only the window's, so it uses the scale with the status bar's inset
+left out (`TouchOverlayLayout.iconDiameter(for:)`), which the two also share.
+`PixelControlArtTests` holds both to every iPad size, with and without the
+status bar, and sweeps the size slider.
 
 Not fixed here: making the two scales equal means the editor hiding the
 status bar or the layout ignoring the top inset for its scale, and either one

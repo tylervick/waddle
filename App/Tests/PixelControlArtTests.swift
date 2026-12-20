@@ -139,35 +139,171 @@ final class PixelControlArtTests: XCTestCase {
         }
     }
 
+    // MARK: The same in the layout editor and in play
+
+    /// The layout editor keeps the status bar and a session hides it, so the
+    /// two have different safe areas in one window and scales a few percent
+    /// apart.
+    private static let editorInsets = UIEdgeInsets(top: 32, left: 0, bottom: 20, right: 0)
+    private static let sessionInsets = UIEdgeInsets(top: 0, left: 0, bottom: 20, right: 0)
+
+    private static let iPads: [(name: String, size: CGSize, pixel: CGFloat)] = [
+        ("iPad mini", CGSize(width: 744, height: 1133), 3),
+        ("9.7-inch, and the mini before", CGSize(width: 768, height: 1024), 2),
+        ("10.2-inch", CGSize(width: 810, height: 1080), 3),
+        ("10.5-inch", CGSize(width: 834, height: 1112), 3),
+        ("10.9-inch and 11-inch Air", CGSize(width: 820, height: 1180), 3),
+        ("11-inch Pro", CGSize(width: 834, height: 1194), 3),
+        ("11-inch Pro (M4)", CGSize(width: 834, height: 1210), 3),
+        ("12.9-inch", CGSize(width: 1024, height: 1366), 3),
+        ("13-inch Pro (M4)", CGSize(width: 1032, height: 1376), 3),
+    ]
+
+    private static let iPadWindows: [(name: String, size: CGSize, pixel: CGFloat)] = [
+        ("half of a 13-inch iPad on its side", CGSize(width: 683, height: 1032), 2),
+        ("half of a 12.9-inch iPad on its side", CGSize(width: 678, height: 1024), 2),
+        ("two thirds of an upright 11-inch iPad", CGSize(width: 504, height: 1194), 3),
+        ("half of an 11-inch iPad on its side", CGSize(width: 600, height: 834), 2),
+        ("a phone-wide strip of a 13-inch iPad", CGSize(width: 375, height: 1032), 2),
+        ("a small window", CGSize(width: 320, height: 320), 2),
+    ]
+
+    private func layout(_ size: CGSize, insets: UIEdgeInsets = .zero, hudReserve: CGFloat = 0,
+                        overrides: TouchOverlayLayoutOverrides = .none) -> TouchOverlayLayout {
+        let bounds = CGRect(origin: .zero, size: size)
+        return TouchOverlayLayout(bounds: bounds, safeAreaInsets: insets, hudReserve: hudReserve, overrides: overrides,
+                                  pictureRect: TouchOverlayLayout.predictedPictureRect(in: bounds))
+    }
+
     private func pixel(_ size: CGSize, insets: UIEdgeInsets = .zero, hudReserve: CGFloat = 0) -> CGFloat {
-        TouchOverlayLayout(bounds: CGRect(origin: .zero, size: size),
-                           safeAreaInsets: insets, hudReserve: hudReserve).pixelSize
+        layout(size, insets: insets, hudReserve: hudReserve).pixelSize
     }
 
     private func turned(_ size: CGSize) -> CGSize { CGSize(width: size.height, height: size.width) }
 
-    /// The layout editor keeps the status bar and a session hides it, so the
-    /// two have different safe areas in one window and scales a few percent
-    /// apart. On an upright iPad mini that was 1.237 against 1.273, which
-    /// rounded to a 2 pt pixel in the editor and 3 pt in play.
-    func testEveryFullScreenIPadHasThreePointPixelsWithAndWithoutTheStatusBar() {
-        let iPads: [(name: String, size: CGSize)] = [
-            ("iPad mini", CGSize(width: 744, height: 1133)),
-            ("9.7-inch", CGSize(width: 768, height: 1024)),
-            ("10.2-inch", CGSize(width: 810, height: 1080)),
-            ("10.5-inch", CGSize(width: 834, height: 1112)),
-            ("10.9-inch and 11-inch Air", CGSize(width: 820, height: 1180)),
-            ("11-inch Pro", CGSize(width: 834, height: 1194)),
-            ("11-inch Pro (M4)", CGSize(width: 834, height: 1210)),
-            ("12.9-inch", CGSize(width: 1024, height: 1366)),
-            ("13-inch Pro (M4)", CGSize(width: 1032, height: 1376)),
-        ]
-        for (name, size) in iPads {
+    private func icon(of control: TouchOverlayControl) throws -> PixelControlArt.Icon {
+        try XCTUnwrap(TouchLayoutEditorCanvas.titles[control].flatMap(PixelControlArt.Icon.init(title:)))
+    }
+
+    /// Upright, an iPad mini's scale is 1.237 in the editor and 1.273 in
+    /// play, which once rounded to 2 pt in one and 3 pt in the other.
+    func testAFullScreenIPadHasOnePixelSizeWithAndWithoutTheStatusBar() {
+        for (name, size, expected) in Self.iPads {
             for (pose, size) in [("upright", size), ("sideways", turned(size))] {
-                let editor = pixel(size, insets: UIEdgeInsets(top: 32, left: 0, bottom: 20, right: 0))
-                let session = pixel(size, insets: UIEdgeInsets(top: 0, left: 0, bottom: 20, right: 0))
-                XCTAssertEqual(editor, 3, "\(name) \(pose), status bar shown (the editor)")
-                XCTAssertEqual(session, 3, "\(name) \(pose), status bar hidden (play)")
+                XCTAssertEqual(pixel(size, insets: Self.editorInsets), expected,
+                               "\(name) \(pose), status bar shown (the editor)")
+                XCTAssertEqual(pixel(size, insets: Self.sessionInsets), expected,
+                               "\(name) \(pose), status bar hidden (play)")
+            }
+        }
+    }
+
+    /// The icon comes in sizes, each twice the one before, and the few
+    /// percent between the editor and play must not fall across the step:
+    /// on an upright iPad mini, FIRE at 139 to 143 had the plain icon in the
+    /// editor and the doubled one in play.
+    func testEverySliderSizeHasTheSameIconInTheEditorAndInPlay() throws {
+        let range = TouchOverlayLayoutOverrides.diameterRange
+        for (name, size, _) in Self.iPads + Self.iPadWindows {
+            for size in [size, turned(size)] {
+                for control in TouchOverlayControl.allCases {
+                    let icon = try icon(of: control)
+                    let sizes = stride(from: range.lowerBound, through: range.upperBound, by: 1)
+                    let different = sizes.filter { diameter in
+                        var overrides = TouchOverlayLayoutOverrides.none
+                        overrides.setDiameter(diameter, for: control)
+                        let widths = [Self.editorInsets, Self.sessionInsets].map { insets in
+                            let layout = layout(size, insets: insets, overrides: overrides)
+                            let radius = PixelControlArt.radiusCells(diameter: layout.iconDiameter(for: control),
+                                                                     pixel: layout.pixelSize)
+                            return PixelControlArt.mask(for: icon, radius: radius).width
+                        }
+                        return widths[0] != widths[1]
+                    }
+                    XCTAssertEqual(different, [], "\(name) \(size), \(control.rawValue)")
+                }
+            }
+        }
+    }
+
+    /// Choosing the icon by a diameter of its own changes none that nobody
+    /// resized: each is still the one its drawn disc asks for, and whole.
+    func testAControlAtItsDefaultSizeHasTheIconItsDiscAsksFor() throws {
+        let cutout = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
+        let turnedCutout = UIEdgeInsets(top: 0, left: 62, bottom: 20, right: 62)
+        let column = UIEdgeInsets(top: 0, left: 0, bottom: 20, right: 84)
+        var windows: [(size: CGSize, insets: UIEdgeInsets)] = [
+            (CGSize(width: 375, height: 667), UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0)),
+            (CGSize(width: 402, height: 874), cutout), (CGSize(width: 874, height: 402), turnedCutout),
+            (CGSize(width: 440, height: 956), cutout), (CGSize(width: 956, height: 440), turnedCutout),
+            (CGSize(width: 466, height: 678), column), (CGSize(width: 678, height: 466), column),
+            (CGSize(width: 669, height: 951), Self.editorInsets), (CGSize(width: 951, height: 669), column),
+        ]
+        for (_, size, _) in Self.iPads {
+            for insets in [Self.editorInsets, Self.sessionInsets] {
+                windows += [(size, insets), (turned(size), insets)]
+            }
+        }
+        for (size, insets) in windows {
+            let layout = layout(size, insets: insets)
+            for control in TouchOverlayControl.allCases {
+                let icon = try icon(of: control)
+                let widths = [layout.iconDiameter(for: control), layout.frame(for: control).width].map {
+                    PixelControlArt.mask(for: icon, radius: PixelControlArt.radiusCells(diameter: $0,
+                                                                                        pixel: layout.pixelSize)).width
+                }
+                XCTAssertEqual(widths[0], widths[1], "\(size) \(insets), \(control.rawValue)")
+            }
+        }
+    }
+
+    /// The button takes the icon from `iconDiameter` and the rest from its frame.
+    func testOnlyTheIconIsDrawnForTheIconDiameter() {
+        let plain = button(diameter: 84), fire = button(diameter: 84)
+        fire.iconDiameter = 160
+        XCTAssertEqual(fire.art.shadow.bounds, plain.art.shadow.bounds)
+        XCTAssertGreaterThan(fire.art.idleIcon.bounds.width, plain.art.idleIcon.bounds.width * 1.5)
+        press(fire)
+        press(plain)
+        XCTAssertEqual(fire.art.litIcon.bounds, fire.art.idleIcon.bounds)
+        XCTAssertEqual(fire.art.ring.bounds, plain.art.ring.bounds)
+        fire.iconDiameter = nil
+        XCTAssertEqual(fire.art.idleIcon.bounds, plain.art.idleIcon.bounds)
+    }
+
+    /// The points round `frame`'s centre that a piece of `control`'s art
+    /// covers.
+    private func points(_ piece: PixelControlArt.Piece, of control: TouchOverlayControl, diameter: CGFloat,
+                        in layout: TouchOverlayLayout) throws -> Set<[Int]> {
+        let sprite = PixelControlArt.sprite(piece, of: try icon(of: control), diameter: diameter,
+                                            pixel: layout.pixelSize)
+        let pixels = try ArtPixels(sprite.image), frame = layout.frame(for: control)
+        let left = Int((frame.midX - sprite.size / 2).rounded()), top = Int((frame.midY - sprite.size / 2).rounded())
+        var points = Set<[Int]>()
+        for y in 0..<pixels.side {
+            for x in 0..<pixels.side where pixels.alpha(x, y) > 0 { points.insert([left + x, top + y]) }
+        }
+        return points
+    }
+
+    /// A held control is drawn over its neighbours, and its ring stands a
+    /// fixed number of pixels out: where the buttons are close together, a
+    /// 3 pt pixel put it over more than a quarter of the other weapon
+    /// button's arrow (a 768 by 1024 iPad, half of a 13-inch one).
+    func testAHeldControlsRingLeavesItsNeighboursIconsToBeSeen() throws {
+        for (name, size, _) in Self.iPads + Self.iPadWindows.prefix(3) {
+            let layout = layout(size, insets: Self.sessionInsets)
+            let cluster: [TouchOverlayControl] = [.fire, .use, .weaponPrev, .weaponNext]
+            for held in cluster {
+                let rings = try (0..<PixelControlArt.ringPhases).map {
+                    try points(.ring(phase: $0), of: held, diameter: layout.diameter(for: held), in: layout)
+                }
+                for other in cluster where other != held {
+                    let icon = try points(.icon(lit: false), of: other, diameter: layout.iconDiameter(for: other),
+                                          in: layout)
+                    let covered = rings.map { Double($0.intersection(icon).count) / Double(icon.count) }.max() ?? 0
+                    XCTAssertLessThan(covered, 0.15, "\(name): \(held.rawValue)'s ring over \(other.rawValue)")
+                }
             }
         }
     }
@@ -193,14 +329,8 @@ final class PixelControlArtTests: XCTestCase {
     /// controls in it do, and by nothing inside it: not its safe area, not
     /// the debug strip.
     func testAnIPadWindowGoesByItsOwnSize() {
-        let windows: [(name: String, size: CGSize, pixel: CGFloat)] = [
-            ("half of a 13-inch iPad on its side", CGSize(width: 683, height: 1032), 3),
-            ("half of an 11-inch iPad on its side", CGSize(width: 600, height: 834), 2),
-            ("a phone-wide strip of a 13-inch iPad", CGSize(width: 375, height: 1032), 2),
-            ("a small window", CGSize(width: 320, height: 320), 2),
-        ]
-        for window in windows {
-            for insets in [UIEdgeInsets.zero, UIEdgeInsets(top: 32, left: 0, bottom: 20, right: 0)] {
+        for window in Self.iPadWindows {
+            for insets in [UIEdgeInsets.zero, Self.editorInsets] {
                 XCTAssertEqual(pixel(window.size, insets: insets), window.pixel, window.name)
                 XCTAssertEqual(pixel(window.size, insets: insets, hudReserve: 60), window.pixel, window.name)
             }
