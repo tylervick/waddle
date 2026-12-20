@@ -107,10 +107,11 @@ concurrency:
 
 env:
   XCODE_VERSION: "27.1"
-  # 27.0, not 27.1, and iPhone 18 Pro, not 17 Pro: both for the reasons given
+  # 27.2, not 27.1, and iPhone 18 Pro, not 17 Pro: both for the reasons given
   # beside the same two pins in ci.yml. The 27.1 simulator runtime runs only
-  # iPhone Duo, and the xcode-27 image ships no iPhone 17 Pro.
-  SIMULATOR_OS: "27.0"
+  # iPhone Duo, a booted 27.0 simulator can stall the current runner image,
+  # and the xcode-27 image ships no iPhone 17 Pro.
+  SIMULATOR_OS: "27.2"
   # The fallback for every trigger that is not workflow_dispatch. `inputs` is
   # populated ONLY for dispatch (and workflow_call); on a `push` run the whole
   # context is empty, so `inputs.device` is "". Without this, DESTINATION built

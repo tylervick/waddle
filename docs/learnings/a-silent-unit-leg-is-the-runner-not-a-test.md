@@ -127,8 +127,8 @@ and `searchd` were the four already removed), so it is not a short list of
 culprits, though one of them, `maild`, led this one. The load was already
 428, with `cpu=` at 253%, in the last line before the hole, and the leg that
 settled and passed was at 492 when it settled: a fresh boot is that busy
-anyway, and what makes a hole is that it does not end. One leg cannot rule out that the script's own removals set this one
-off.
+anyway, and what makes a hole is that it does not end. One leg cannot rule
+out that the script's own removals set this one off.
 
 ## Two things tried, neither shown to help
 
@@ -176,16 +176,61 @@ candidate, [#15551](https://github.com/actions/runner-images/pull/15551),
 was still a draft on 2026-12-20, and their advice meanwhile is the 27.2
 simulator runtime in place of 27.0.
 
+## The 27.2 runtime instead of 27.0
+
+That advice was tried on draft pull request 728 (2026-12-20): the iPhone and
+iPad unit legs on the iOS 27.2 runtime, nothing else changed, three runs, all
+on image 20261216.0451.1. "Silence" is the longest stretch without a line
+from xcodebuild.
+
+| Run | Leg | Job | Longest silence | Highest load | Lines over a minute late (worst) |
+|---|---|---|---|---|---|
+| 50635691000 | iPhone | 22.1 min | 168 s | 600 | 0 (44 s) |
+| | iPad | 18.5 min | 122 s | 652 | 1 (67 s) |
+| 50640654212, attempt 1 | iPhone | 17.5 min | 122 s | 622 | 0 (53 s) |
+| | iPad | 16.9 min | 137 s | 571 | 1 (75 s) |
+| 50640654212, attempt 2 | iPhone | 14.7 min | 160 s | 548 | 1 (77 s) |
+| | iPad | 16.1 min | 138 s | 585 | 2 (100 s) |
+
+On 27.0 the same day, same image:
+
+| Run | Leg | Job | Longest silence |
+|---|---|---|---|
+| 50630125184 (pull request 727) | iPhone | 49.1 min | 1,934 s |
+| | iPad | 19.8 min | 215 s |
+| 50611158306 (`main`) | iPhone | 42.8 min | 1,226 s |
+| | iPad | 32.2 min | 612 s |
+| 50635761798 (`main`) | iPhone | 30.2 min | 605 s |
+| | iPad | cut at the job limit after 95 min | |
+
+None of six legs on 27.2 went silent for ten minutes, against five of six on
+27.0 that day and 9 of 27 in the days before. That is good evidence and not
+proof: at one in three, six clean legs in a row come up by chance about one
+time in eleven, and it was one afternoon. The load after a boot is as high
+on 27.2 as on 27.0 (548 to 652); what differs is that it ends.
+
+The 1,934 s hole is the second with `cpu=` measured, and the first during
+the tests with no trial script running: 270 to 308% in its 13 lines, ten of
+them over a minute late, `WidgetRenderer_Default` on top of ten.
+
+So `SIMULATOR_OS` is 27.2 since then, in `ci.yml` and `ui-tests.yml`
+(`Scripts/check-simulator-pins.sh` keeps them and
+`Scripts/check-red-green.sh`'s default together). What that gives up: nothing
+runs on the iOS 27.0 runtime any more. The suites run on 27.2, and on 27.1
+on the Duo. `App/project.yml`'s deployment target is iOS 26.0, which CI did
+not test before either. The measurements in the tests' and learnings'
+comments that say "iOS 27.0" were taken there and have not been taken again.
+
 Look at this again when a job's "Set up job" step shows an `xcode-27-arm64`
-image newer than 20261216.0451: if the legs are quick again, the heartbeat
-has done its work.
+image newer than 20261216.0451: whether 27.0 is quick again there, whether
+27.2 still is, and, if both are, whether the heartbeat has done its work.
 
 ## Not known
 
 - Why this happens on the new image and not the old, beyond the maintainers'
   belief above.
 - Whether the machine is busy with its own work or is not being given the
-  time by its host. In the one hole with `cpu=` it was its own work, near
+  time by its host. In the two holes with `cpu=` it was its own work, near
   300%; in the first hole the busiest four added up to about two of the
   three cores; the second printed nothing for 37 minutes. Near 300% in a
   hole is the simulator's work, far under it is the host.
@@ -204,8 +249,9 @@ has done its work.
 
 ## What to do with one
 
-The image cannot be pinned from a workflow, and nothing here fixes it. A lost
-or limit-cut leg is re-run by hand, once. `ui-tests.yml`'s settle step waits
+The image cannot be pinned from a workflow. Moving the legs to the 27.2
+runtime (above) is a way round it, not a fix. A lost or limit-cut leg is
+re-run by hand, once. `ui-tests.yml`'s settle step waits
 for these same services, which is likely why its settles ran to 67 minutes in
 the same days
 ([a-step-that-outlives-its-job-leaves-no-evidence.md](a-step-that-outlives-its-job-leaves-no-evidence.md)).
@@ -222,4 +268,4 @@ has none. A commit status per leg would do it (`statuses: write`, and a line
 in every pull request's checks); that is the owner's call.
 
 **Provenance:** 2026-12-19 and -20, the investigation of `main` run
-50537281919 and pull requests 723 and 727.
+50537281919 and pull requests 723, 727 and 728.

@@ -37,10 +37,17 @@ env:
   # Deliberately NOT the same number as XCODE_VERSION. The iOS 27.1 simulator
   # runtime Xcode 27.1 downloads supports exactly one device type, iPhone Duo
   # (actions/runner-images#15000: every other type is "Incompatible device"),
-  # so the pre-Duo devices this suite runs on live on the 27.0 runtime. The
+  # so the pre-Duo devices this suite runs on live on another runtime. The
   # binary is still built against the 27.1 SDK; only the simulator OS differs.
   # The Duo leg pins 27.1 on its own, in SIMULATOR_OS_DUO below.
-  SIMULATOR_OS: "27.0"
+  #
+  # 27.2, not 27.0, since 2026-12-20: on runner image 20261216.0451 a booted
+  # 27.0 simulator can keep the runner too busy to work for an hour, or lose
+  # it, and the image's maintainers advise 27.2 meanwhile
+  # (actions/runner-images#15374, #15553). The measurements, and what the
+  # move gives up -- nothing runs on the 27.0 runtime any more -- are in
+  # docs/learnings/a-silent-unit-leg-is-the-runner-not-a-test.md.
+  SIMULATOR_OS: "27.2"
   # The xcode-27 image pre-creates the iPhone 18 lineup and no iPhone 17 Pro.
   # The two have the same screen -- a simulator screenshot of each is
   # 1206x2622 px, measured 2026-11-09 on the iOS 27.0 runtime -- so the
@@ -530,7 +537,8 @@ jobs:
           # picked: the window the class was written for is the Duo's, it
           # draws at the phones' 3x, and on the current runner image it is
           # the one leg that has not stalled (issue #415). Not covered any
-          # more: the iPad's 2x scale and the iOS 27.0 runtime.
+          # more: the iPad's 2x scale and the other two legs' runtime (iOS
+          # 27.0 then, SIMULATOR_OS now).
           # Scripts/check-unit-leg-skips.sh refuses a matrix in which the
           # class runs nowhere, or another one is skipped.
           - leg: iPhone

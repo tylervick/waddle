@@ -8,8 +8,10 @@ runtime (24A94232), while proving the toolchain bump in PR #349.
 The iOS 27.1 simulator runtime supports exactly one device type, iPhone Duo.
 Every other type is "Incompatible device" there (actions/runner-images#15000),
 and the Duo does not exist on 27.0. So one Xcode needs two runtimes: CI builds
-against the 27.1 SDK and runs its existing legs on `OS=27.0`; a Duo leg pins
-`OS=27.1` on its own. Reading `SIMULATOR_OS` as "should equal `XCODE_VERSION`"
+against the 27.1 SDK and runs its existing legs on another runtime (`OS=27.0`
+at first, `OS=27.2` since 2026-12-20, for the reason in
+[a-silent-unit-leg-is-the-runner-not-a-test.md](a-silent-unit-leg-is-the-runner-not-a-test.md));
+a Duo leg pins `OS=27.1` on its own. Reading `SIMULATOR_OS` as "should equal `XCODE_VERSION`"
 is the mistake this section exists to prevent.
 
 The GitHub image is `runs-on: xcode-27`, named for its Xcode major, not
