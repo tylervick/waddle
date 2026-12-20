@@ -727,6 +727,23 @@ jobs:
           # ready for it. See
           # docs/learnings/a-first-boot-blocks-every-coresimulator-client.md.
 
+      # EXPERIMENT (draft; docs/learnings/a-silent-unit-leg-is-the-runner-
+      # not-a-test.md). Boots this leg's simulator and waits for it to
+      # settle before xcodebuild starts, as ui-tests.yml does, to see
+      # whether the hour-long holes then stay out of the tests or go away.
+      # The script waits for the host's 600 s boot window, boots, and waits
+      # up to 15 minutes for PosterBoard's renders; it has finished booting
+      # by then, so xcodebuild's destination lookup does not wait on it.
+      # The heartbeat runs beside it so the settle is measured too.
+      - name: Boot the simulator and wait for it to settle
+        run: |
+          Scripts/runner-heartbeat.sh 30 &
+          heartbeat=$!
+          status=0
+          Scripts/prepare-ui-test-simulator.sh "$LEG_DEVICE" "$LEG_OS" || status=$?
+          kill "$heartbeat" 2>/dev/null || true
+          exit "$status"
+
       # -only-testing:WaddleTests is REQUIRED, not a tuning choice: the
       # Waddle scheme's test action also includes WaddleUITests, which boot
       # the real engine and belong to ui-tests.yml.
