@@ -727,20 +727,20 @@ jobs:
           # ready for it. See
           # docs/learnings/a-first-boot-blocks-every-coresimulator-client.md.
 
-      # EXPERIMENT (draft; docs/learnings/a-silent-unit-leg-is-the-runner-
-      # not-a-test.md). Boots this leg's simulator and waits for it to
-      # settle before xcodebuild starts, as ui-tests.yml does, to see
-      # whether the hour-long holes then stay out of the tests or go away.
-      # The script waits for the host's 600 s boot window, boots, and waits
-      # up to 15 minutes for PosterBoard's renders; it has finished booting
-      # by then, so xcodebuild's destination lookup does not wait on it.
-      # The heartbeat runs beside it so the settle is measured too.
-      - name: Boot the simulator and wait for it to settle
+      # EXPERIMENT (draft pull request 727; docs/learnings/a-silent-unit-leg-
+      # is-the-runner-not-a-test.md). Boots this leg's simulator and stops
+      # ten of its background services before xcodebuild starts, to see
+      # whether the hour-long holes go away. The first trial here waited for
+      # the simulator to settle instead, as ui-tests.yml does: its iPad leg
+      # (job 156144905089) took 28 minutes to settle and then lost its
+      # runner in the tests, so that step is gone again. The heartbeat runs
+      # beside this one so the boot is measured too.
+      - name: Boot the simulator and stop its background services
         run: |
           Scripts/runner-heartbeat.sh 30 &
           heartbeat=$!
           status=0
-          Scripts/prepare-ui-test-simulator.sh "$LEG_DEVICE" "$LEG_OS" || status=$?
+          Scripts/quiet-simulator-services.sh "$LEG_DEVICE" "$LEG_OS" || status=$?
           kill "$heartbeat" 2>/dev/null || true
           exit "$status"
 
