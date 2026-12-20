@@ -101,14 +101,15 @@ pass "SpringBoard not answering for the active applications is recognised"
 #     own assertions, a query the app does not answer, an assertion beside the
 #     signature, and one that quotes it. So does the signature's near miss: the
 #     same timeout from another question, which the app may be the one not
-#     answering, or the same question failing another way.
+#     answering, or the same question failing another way or for another attribute.
 QUIT_MSG='QuitGameTests.swift:104: XCTAssertTrue failed - session 2: the session did not end after confirming Quit Game: pad=x menu=4'
 for m in "$QUIT_MSG" \
     'QuitGameTests.swift:106: XCTAssertEqual failed: ("Engine exited: 1") is not equal to ("Engine exited: 0") - session 1: quit should exit 0' \
     'Failed to get matching snapshots: Timed out while evaluating UI query.' \
     "QuitGameTests.swift:104: XCTAssertTrue failed - $ACTIVE_APPS_MSG" \
     'Failed to get matching snapshot: Accessibility error kAXErrorIPCTimeout from AXUIElementCopyMultipleAttributeValues for 1102' \
-    'Failed to get list of active applications: Accessibility error kAXErrorServerNotFound from AXUIElementCopyMultipleAttributeValues for 1102'; do
+    'Failed to get list of active applications: Accessibility error kAXErrorServerNotFound from AXUIElementCopyMultipleAttributeValues for 1102' \
+    'Failed to get list of active applications: Accessibility error kAXErrorIPCTimeout from AXUIElementCopyMultipleAttributeValues for 1103'; do
     fixture "$TMP/f2d" "$(tcase 'QuitGameTests/testQuit()' Failed "[$(msg "$m")]")"
     if run "$TMP/f2d" > /dev/null 2>&1; then fail "retried: $m"; fi
 done
