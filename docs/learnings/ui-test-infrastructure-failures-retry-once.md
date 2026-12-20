@@ -54,9 +54,10 @@ busiest processes when it happens again.
 
 `Scripts/ui-test-infra-retry.sh select` reads the result bundle of a failed
 test step. It allows one retry of the failed tests only when every failure
-message in the bundle is one of two XCTest messages, anchored at XCTest's own
-words: a terminate that failed (main at aedfbc7, run 47576578430), or a
-background assertion that timed out. An assertion anywhere in the run, a
+message in the bundle is one of three XCTest messages, anchored at XCTest's own
+words: a terminate that failed (main at aedfbc7, run 47576578430), a
+background assertion that timed out, or SpringBoard not answering which apps
+are active (issue 724, below). An assertion anywhere in the run, a
 crash, a failure outside a test, or more than three tests, and there is no
 retry. Its suite is `Scripts/test-ui-test-infra-retry.sh`; against the real
 bundles it selects aedfbc7's `SetupScreenOverlapTests` test and refuses the
@@ -74,6 +75,43 @@ Deliberately not on the list:
   nothing measured; they stay red, and issue 386 stays the place to work
   them. (The first version of pull request 629 retried both; its review
   caught the conflict.)
+
+### SpringBoard stops answering during the first test (issue 724, decided 2026-12-19)
+
+`QuitGameTests`, the first test of shard 2, failed twice on `main` with
+`Failed to get list of active applications: Accessibility error
+kAXErrorIPCTimeout from AXUIElementCopyMultipleAttributeValues for 1102`: on
+the iPad leg of run 49905807078 (job 153806932522; that run's iPhone shard
+passed the same test) and on the iPhone leg of run 50537281638 (job
+155945974132). It is the simulator, read from both simulator logs:
+
+- **The question goes to SpringBoard, not the app.** Before each tap XCTest
+  checks for interrupting elements, and `testmanagerd` asks for
+  `XC_kAXXCAttributeFocusedApplications`. The log names the process asked:
+  pid 13908 and pid 16211, SpringBoard in both. 1102 is the attribute, the
+  same in both runs, and not a pid. The error comes 60 s later.
+- **SpringBoard's main thread was stopped.** It logged nothing for 119 s and
+  91 s around the question, and its once-a-minute clock timer, due at 21:38
+  and 21:39, fired once at 21:39:20. In the first six minutes of two passing shards
+  (the first run's iPhone shard 2, the second run's iPhone shard 1) its
+  longest silence was 29 s.
+- **The app was running.** The second run's screen recording shows the engine
+  animating the status bar face through all of SpringBoard's silence.
+- **The quit flow is not needed.** The iPad's SpringBoard stopped before the
+  test had opened the menu, and the iPhone's had already stopped once, for 91
+  s, with the app idle on its launcher. That first stop ended 17 ms after
+  SpringBoard logged `Finished all background precache for images in 381 s`,
+  so it is work left from the first boot. What held it the second time was
+  not established.
+
+Waiting before the tests until the simulator answers an accessibility query
+was rejected: between its two stops the iPhone's SpringBoard answered
+everything for a minute, so the wait would have passed and the test failed.
+Both runs had also settled (`WADDLE_SIMULATOR_SETTLED`). So the exact message
+is on the list, with no wildcard. The same timeout from any other question
+stays red, and so does every assertion of the quit flow; cases 2c and 2d of
+the suite pin both. Both failures were on runner image 20261216.0451.1; two
+runs do not say whether the image matters.
 
 Xcode's `-retry-tests-on-failure` is not used because it cannot be scoped: it
 retries assertion failures as well, and a test that passes on its second try
