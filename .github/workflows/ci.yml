@@ -41,6 +41,13 @@ env:
   # binary is still built against the 27.1 SDK; only the simulator OS differs.
   # The Duo leg pins 27.1 on its own, in SIMULATOR_OS_DUO below.
   SIMULATOR_OS: "27.0"
+  # TRIAL, NOT FOR MERGING. The image's maintainers advise the 27.2 runtime in
+  # place of 27.0 while image 20261216.0451 stalls on a booted simulator
+  # (actions/runner-images#15374, #15553). The iPhone and iPad unit legs run
+  # on this instead of SIMULATOR_OS, which is left alone because
+  # Scripts/check-simulator-pins.sh holds ui-tests.yml and check-red-green.sh
+  # to it. The Duo leg is unchanged.
+  SIMULATOR_OS_TRIAL: "27.2"
   # The xcode-27 image pre-creates the iPhone 18 lineup and no iPhone 17 Pro.
   # The two have the same screen -- a simulator screenshot of each is
   # 1206x2622 px, measured 2026-11-09 on the iOS 27.0 runtime -- so the
@@ -569,7 +576,7 @@ jobs:
       - name: Start deleting the unused simulator runtimes
         run: |
           Scripts/delete-unused-simulator-runtimes.sh --start "$RUNNER_TEMP/runtime-delete" \
-            "com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS//./-}" \
+            "com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS_TRIAL//./-}" \
             "com.apple.CoreSimulator.SimRuntime.iOS-${SIMULATOR_OS_DUO//./-}"
 
       # Scripts/check-bundled-notices.sh judges what ships against the
@@ -674,9 +681,9 @@ jobs:
         run: |
           case "$LEG" in
             iPhone)
-              device="$SIMULATOR_DEVICE"; os="$SIMULATOR_OS" ;;
+              device="$SIMULATOR_DEVICE"; os="$SIMULATOR_OS_TRIAL" ;;
             iPad)
-              device="$SIMULATOR_DEVICE_IPAD"; os="$SIMULATOR_OS" ;;
+              device="$SIMULATOR_DEVICE_IPAD"; os="$SIMULATOR_OS_TRIAL" ;;
             # The one device the iOS 27.1 runtime supports, so it carries its
             # own OS pin. The simulator boots closed, and nothing Apple ships
             # opens it from a command line
@@ -728,8 +735,8 @@ jobs:
             # enumeration, so during such a window it would see no iPad and
             # create a duplicate. Passing the phone check first is what makes
             # its lookup trustworthy.
-            Scripts/check-simulator-available.sh "$SIMULATOR_DEVICE" "$SIMULATOR_OS"
-            Scripts/ensure-ipad-simulator.sh "$SIMULATOR_OS" > /dev/null
+            Scripts/check-simulator-available.sh "$SIMULATOR_DEVICE" "$SIMULATOR_OS_TRIAL"
+            Scripts/ensure-ipad-simulator.sh "$SIMULATOR_OS_TRIAL" > /dev/null
           fi
           # The iPhone and the iPhone Duo are pre-created by the runner image,
           # so they are only checked, not ensured. If an image ever drops
