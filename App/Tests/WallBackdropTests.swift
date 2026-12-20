@@ -54,6 +54,28 @@ final class WallBackdropTests: XCTestCase {
         XCTAssertEqual(turn.repeatCount, .infinity)
     }
 
+    /// The pool still turns after its window has been away, as it is after
+    /// Home and back: Core Animation drops a layer's animations then, unless
+    /// they are kept on purpose.
+    func testThePoolStillTurnsAfterItHasLeftTheScreen() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let view = WallBackdropPictureView(frame: window.bounds)
+        view.show(try poolFrames(), animates: true)
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
+        window.addSubview(view)
+        settle()
+        XCTAssertEqual(view.picture.animationKeys(), [WallBackdropPictureView.animationKey])
+        view.removeFromSuperview()
+        settle()
+        window.addSubview(view)
+        settle()
+        XCTAssertEqual(view.picture.animationKeys(), [WallBackdropPictureView.animationKey],
+                       "the pool froze after it left the screen")
+    }
+
     /// Two backdrops started at different moments change together.
     func testTwoPoolsChangeTogether() throws {
         let frames = try poolFrames()
@@ -121,6 +143,65 @@ final class WallBackdropTests: XCTestCase {
             let want = cache.cached(at(640))?.images.first
             XCTAssertTrue(cache.nearest(to: at(608))?.images.first === want, "cached in the order \(order)")
         }
+    }
+
+    private func pool(at top: CGFloat) -> Composer.Layout {
+        Composer.Layout(points: CGSize(width: 402, height: 874), ground: .wallAndPool, darkening: 0, poolTop: top)
+    }
+
+    /// A cached pool that starts higher than the new layout allows is not
+    /// lent: it would be behind what that layout keeps clear of its pool.
+    /// With no pool in the new layout, only a bare wall is.
+    func testAPoolThatStartsTooHighIsNeverBorrowed() async {
+        let cache = blankCache()
+        _ = await cache.frames(for: pool(at: 608))
+        XCTAssertNil(cache.nearest(to: pool(at: 640)), "its pool starts a course higher")
+        XCTAssertNil(cache.nearest(to: pool(at: 704), highestPool: 305), "and above the row it must clear")
+        XCTAssertNotNil(cache.nearest(to: pool(at: 704), highestPool: 304), "but just below that row it may")
+        XCTAssertNotNil(cache.nearest(to: pool(at: 576)), "a lower pool is in nobody's way")
+        XCTAssertNil(cache.nearest(to: layout(.wall)), "no pool is allowed at all")
+        _ = await cache.frames(for: pool(at: 5000))
+        XCTAssertNil(cache.nearest(to: layout(.wall)), "whatever its height")
+        let wall = await cache.frames(for: size(700, .wall))
+        XCTAssertTrue(cache.nearest(to: layout(.wall))?.images.first === wall?.images.first)
+    }
+
+    /// The same rule for the picture already on screen, and the picture of the
+    /// layout asked for last always ends up there.
+    func testTheViewEndsWithTheLastLayoutsPictureAndNeverShowsAPoolTooHigh() async throws {
+        let cache = blankCache()
+        let view = WallBackdropPictureView()
+        view.cache = cache
+        func settle(on layout: Composer.Layout) async throws {
+            let deadline = Date().addingTimeInterval(10)
+            while view.shown != layout, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(view.shown, layout)
+            let exact = try XCTUnwrap(cache.cached(layout)?.images.first)
+            XCTAssertTrue(view.picture.contents as AnyObject === exact)
+        }
+        view.want(pool(at: 608), animates: true)
+        XCTAssertNil(view.picture.contents, "nothing is cached: the flat page colour")
+        try await settle(on: pool(at: 608))
+        // Lower, but the row ends above the pool on screen: that one stays.
+        view.want(pool(at: 640), poolLimit: 600, animates: true)
+        XCTAssertEqual(view.shown, pool(at: 608))
+        // The row ends below it: gone at once, not when the next is ready.
+        view.want(pool(at: 704), poolLimit: 690, animates: true)
+        XCTAssertNil(view.shown)
+        XCTAssertNil(view.picture.contents, "a pool behind the row")
+        XCTAssertNil(view.picture.animationKeys())
+        // Several layouts in one frame, the last with no pool.
+        view.want(pool(at: 736), animates: true)
+        view.want(layout(.wall), animates: false)
+        XCTAssertNil(view.picture.contents)
+        try await settle(on: layout(.wall))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(view.shown, layout(.wall), "a layout already passed replaced it")
+        // A bare wall may wait for any pool.
+        view.want(pool(at: 704), animates: true)
+        XCTAssertEqual(view.shown, layout(.wall))
+        try await settle(on: pool(at: 704))
+        XCTAssertNotNil(view.picture.animationKeys())
     }
 
     // MARK: Resizing

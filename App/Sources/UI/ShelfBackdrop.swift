@@ -10,10 +10,12 @@ struct ShelfBackdrop: View {
     var body: some View {
         GeometryReader { proxy in
             let insets = proxy.safeAreaInsets
+            let rowBottom = firstRowBottom.map { $0 + insets.top }
             let poolTop = Self.poolTop(
                 windowHeight: proxy.size.height + insets.top + insets.bottom,
-                firstRowBottom: firstRowBottom.map { $0 + insets.top })
-            WallBackdrop(ground: poolTop == nil ? .wall : .wallAndPool, poolTop: poolTop)
+                firstRowBottom: rowBottom)
+            WallBackdrop(ground: poolTop == nil ? .wall : .wallAndPool, poolTop: poolTop,
+                         poolLimit: rowBottom.map { $0 + Self.clearance })
         }
     }
 

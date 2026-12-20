@@ -126,6 +126,42 @@ final class ShelfBackdropTests: XCTestCase {
         }
     }
 
+    /// The real shelf with a Continue hero at the largest text size: its first
+    /// layout passes put the first row, and so the pool, at several heights
+    /// within one frame, and the last leaves no room for a pool. The picture
+    /// that stays is the last one's: wall to the floor, no pool behind a tile.
+    ///
+    /// Which heights land on the fault differs by device, so it tries several,
+    /// all too short for a pool under the first row on any of them.
+    func testThePictureIsTheLastLayoutsAtTheLargestTextSize() async throws {
+        for height in [CGFloat(760), 800, 850] {
+            // Empty the cache, with pictures no shelf may borrow: one already
+            // there would be shown whether or not the shelf ever asked for it.
+            for i in 1...WallBackdropCache.capacity {
+                _ = await WallBackdropCache.shared.frames(for: WallBackdropComposer.Layout(
+                    width: 16 * i, height: 16, ground: .wall, darkening: WallBackdropComposer.maxDarkening))
+            }
+            let fixture = ShelfPreviewFixture.continueHero()
+            let host = UIHostingController(rootView: NavigationStack {
+                ShelfView(library: fixture.library, importer: fixture.importer,
+                          lastExitCode: .constant(nil), panelModel: ShelfPanelModel())
+            }
+            .environment(\.dynamicTypeSize, .accessibility5))
+            let window = try show(host, size: CGSize(width: 440, height: height))
+            defer { window.isHidden = true }
+            // The strip of wall beside the tiles, at the floor.
+            let floor = CGRect(x: 0, y: height - 100, width: 12, height: 90)
+            func isDrawn() throws -> Bool { try Set(pixels(in: floor, of: capture(window))).count > 3 }
+            let deadline = Date().addingTimeInterval(10)
+            while try !isDrawn(), Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertTrue(try isDrawn(), "\(height) pt: no wall was drawn, so the case proves nothing")
+            // Long enough for a picture still being composed to arrive.
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertFalse(try isGreen(floor, of: capture(window)),
+                           "\(height) pt: a pool from an earlier layout pass is behind the first tile row")
+        }
+    }
+
     /// Over white, a bed that lets anything through is lighter than its own
     /// colour; with Reduce Transparency on none is.
     func testTheBedsAreOpaqueWithReduceTransparency() throws {
