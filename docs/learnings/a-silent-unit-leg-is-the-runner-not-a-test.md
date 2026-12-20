@@ -97,57 +97,103 @@ then failed its wait for a banner to go ("never went away"): a casualty, not
 a defect, and the leg's only failure of 1,626 tests. A runner agent that
 cannot run for half an hour is a lost runner.
 
-## A booted simulator is enough, and it is the simulator's own work
+## One hole with the CPU measured
 
 Pull request 727 tried two things in front of the tests, with the heartbeat
 running. One leg of it, job 156182902547 (iPhone, image 20261216.0451.1),
-kept its log through a hole of 81 minutes in which nothing of this
-repository's was running: no xcodebuild, no compiler, no app. The simulator
-had finished booting in 50 s and four of its services had just been stopped;
-the next `simctl spawn` then took from 11:42:38 to 13:04:02 to return.
+kept its log through a hole of 81 minutes before xcodebuild had started: no
+compiler, no app, no test. What was running was the booted simulator and the
+trial's own script, which had removed four of its services with
+`simctl spawn <device> launchctl disable` and `bootout` and was on the
+fifth, `dasd`. That pair of calls took from 11:42:38 to 13:04:02 to return;
+the log does not say which of the two hung.
 
 | | In that hole (46 lines) |
 |---|---|
 | `cpu=`, every process's CPU added up | 185 to 328%, median 297% of three cores |
 | Load, one minute | 377 to 733 |
 | The line came late by | median 33 s, 17 lines over a minute, one 641 s |
-| Busiest, averaged over the hole | `maild` 63%, `PromotedContentJetService` 32%, `promotedcontentd` 30%, `rapportd` 27%, `WidgetRenderer_Default` 23%, `backboardd` 20%, `cloudd` 19%, `configd_sim` 18% |
+| Busiest | `maild`: top of 32 of the 46 lines, 63% on average |
+| Next, averaged over the hole | `PromotedContentJetService` 32%, `promotedcontentd` 30%, `rapportd` 27%, `WidgetRenderer_Default` 23%, `backboardd` 20%, `cloudd` 19%, `configd_sim` 18% |
 | Memory free | 58 to 65%, but for one line at 29% |
 
-So the cores are being used, by the guest, on the simulator's background
-services: this is not a host withholding time, and not the tests. The
-services differ from the first hole's (`geod`, `chronod`, `jetpackassetd`
-and `searchd` were the four already stopped), so it is not a short list of
-culprits either. Most of both lists are services that talk to the network.
+In the one hole measured, then, the three cores were in use by the machine's
+own processes whenever a line was printed, and those were the simulator's
+background services. That is one hole: nothing is printed inside a gap (641 s
+here), the first hole's top four added up to about two cores, the second has
+no lines at all for 37 minutes, and the seven before had no heartbeat. The
+busy services are not the first hole's (`geod`, `chronod`, `jetpackassetd`
+and `searchd` were the four already removed), so it is not a short list of
+culprits, though one of them, `maild`, led this one. The load was already
+428, with `cpu=` at 253%, in the last line before the hole, and the leg that
+settled and passed was at 492 when it settled: a fresh boot is that busy
+anyway, and what makes a hole is that it does not end. One leg cannot rule out that the script's own removals set this one
+off.
 
-## Two things tried, neither helped
+## Two things tried, neither shown to help
 
 Both on pull request 727, one run each, all on image 20261216.0451.1 where
 the log says. Neither is in the repository.
 
 | Tried before xcodebuild | Leg | What happened |
 |---|---|---|
-| Boot and wait for the simulator to settle, as the UI tests do (`Scripts/prepare-ui-test-simulator.sh`); run 50603937642 | iPhone, 156144905168 | settled in 11.9 min, no hole, green in 39 min |
-| | iPad, 156144905089 | took 28.1 min to settle, then lost its runner 46 min into the tests, log and all |
-| Boot, then `launchctl disable` and `bootout` ten services (the first hole's seven and three asset and store ones); the run after it | iPhone Duo, 156182902669 | all ten stopped in 4 min, 1,626 tests passed, 25 min |
-| | iPhone, 156182902547 | the hole above, after the fourth service; never reached a test in 90 min |
+| Boot and wait for the simulator to settle, as the UI tests do (`Scripts/prepare-ui-test-simulator.sh`); run 50603937642 | iPhone, 156144905168 | `WADDLE_SIMULATOR_SETTLED` 223 s after boot, step 11.9 min, no hole, green in 39 min |
+| | iPad, 156144905089 | the step took 28.1 min, then the leg lost its runner 46 min into the tests, log and all |
+| Boot, then `launchctl disable` and `bootout` ten services (the first hole's seven and three asset and store ones); run 50615918764 | iPhone Duo, 156182902669 | all ten stopped in 4 min, 1,626 tests passed, 25 min |
+| | iPhone, 156182902547 | the hole above, on the fifth service; never reached a test in 90 min |
 | | iPad, 156182902581 | lost its runner 48 min into that step, log and all |
 
-A leg that had settled still lost its runner, and `UI tests` jobs that settle
-first lose theirs too (156175921214, inside the settle step itself). Stopping
-services by name left the cores to other services. Three of the four iPhone
-and iPad legs were lost or stalled, against 9 of 27 stalling before: four
-legs cannot say it got worse, but nothing got better. The tests do not need the
-ten services, at least on the Duo.
+What that does and does not show:
+
+- Waiting to settle was not tested on the leg that mattered. The script also
+  exits 0 when its 900 s wait runs out (`WADDLE_SIMULATOR_NOT_SETTLED`), 28.1
+  minutes fits that, and the log that would say is gone. So the iPad leg may
+  never have settled. What is known is that the step does not prevent a lost
+  runner, and that `UI tests` jobs, which have the same step, lose theirs
+  too (156175921214, inside the step itself).
+- Stopping the ten services was not tested on an iPhone or iPad leg either:
+  on neither were all ten ever stopped. A stall can begin before the
+  stopping is done, which is reason enough not to pursue it, but whether a
+  simulator without those services stalls is not known.
+- Three of the four iPhone and iPad legs were lost or stalled, against 9 of
+  27 stalling before. Four legs cannot say it got worse; nothing got better.
+- The tests do not need the ten services, at least on the Duo.
+
+## What the image's maintainers say
+
+The same thing is reported by others, and acknowledged, in
+[actions/runner-images#15553](https://github.com/actions/runner-images/issues/15553)
+("a booted iOS simulator pins the runner at load 400+ and never settles").
+The maintainers believe the cause is the Xcode 27.3 release candidate, which
+image 20261216.0451 added: it installs a newer CoreSimulator that every
+Xcode on the machine shares
+([#15534](https://github.com/actions/runner-images/issues/15534),
+[#15374](https://github.com/actions/runner-images/issues/15374)). The
+[release notes](https://github.com/actions/runner-images/releases/tag/xcode-27-arm64%2F20261216.0451)
+list no other Xcode or simulator change. That is their belief and fits the
+dates; nothing here proves it. Their pull request to remove the release
+candidate, [#15551](https://github.com/actions/runner-images/pull/15551),
+was still a draft on 2026-12-20, and their advice meanwhile is the 27.2
+simulator runtime in place of 27.0.
+
+Look at this again when a job's "Set up job" step shows an `xcode-27-arm64`
+image newer than 20261216.0451: if the legs are quick again, the heartbeat
+has done its work.
 
 ## Not known
 
-- Why this happens on the new image and not the old.
-- Whether a lost runner's log would show the same thing. Every hole with a
-  log has been a machine busy with the simulator's services; a lost one
-  leaves nothing.
-- What those services are doing for an hour, and whether it is the network
-  (most of them talk to it). Nothing here has looked.
+- Why this happens on the new image and not the old, beyond the maintainers'
+  belief above.
+- Whether the machine is busy with its own work or is not being given the
+  time by its host. In the one hole with `cpu=` it was its own work, near
+  300%; in the first hole the busiest four added up to about two of the
+  three cores; the second printed nothing for 37 minutes. Near 300% in a
+  hole is the simulator's work, far under it is the host.
+- Whether a lost runner's log would show the same thing. A lost one leaves
+  nothing.
+- What those services are doing for an hour. Most of them are ones that talk
+  to the network, which is a guess from their names: nothing here measured
+  the network.
 - Whether the test host is starved or blocked on one of them. Three holes
   begin just after the app logs `[Client] XPC connection invalidated`
   (155992610915, 154584981568 and 154037973721), which may mean something or
