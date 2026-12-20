@@ -24,13 +24,14 @@ column's trailing inset):
 
 | | the column after the take-back |
 |---|---|
-| iOS 27.0, 1 run before the fix and 2 after | gone, inset 0 |
-| iOS 27.2, 9 runs before the fix or with it logging | still showing in 7, inset 280; gone in 2 |
+| iOS 27.0, 1 logged run | gone, inset 0 |
+| iOS 27.2, 9 logged runs | still showing in 7, inset 280; gone in 2 |
+| iOS 27.2 on CI's runner, 1 logged run (50682240766) | still showing, inset 280 |
 
 Where it stayed, it stayed: the shelf's Add button ended at x 738 in a
 1,032 pt window ten seconds later, beside 280 pt of nothing, until a panel
-was next opened. Both of CI's 27.2 runs had it (jobs 156339636633 and
-156368885459). Whether SwiftUI had carried the sheet over itself when the
+was next opened. All three of CI's 27.2 runs without the fix failed on it
+(jobs 156339636633 and 156368885459, and the logged run above). Whether SwiftUI had carried the sheet over itself when the
 window narrowed, or the model had put it up, made no difference (one stray
 run and one clean run of each kind).
 
@@ -43,7 +44,8 @@ view whether the column was showing, to leave its inset alone. Now a column
 showing while none is wanted (`columnIsStray`) is hidden through the split
 view, `hide(.inspector)`, which is the state SwiftUI believes it is in. In
 the 5 logged runs where the column stayed, one hide took it down each time
-(gone at the next check, 0.6 s later), and the test passed 6 of 6. A player
+(gone at the next check, 0.6 s later), and the test passed 6 of 6; with
+the logging out, 3 of 3 on 27.2 and 2 of 2 on 27.0. A player
 sees the empty column for about 0.8 s after the window widens, then the
 shelf takes the window.
 
