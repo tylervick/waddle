@@ -126,7 +126,8 @@ the same days
 On the next slow leg read the `WADDLE_HEARTBEAT` lines inside the hole: `cpu=`,
 what is busiest, whether `Waddle` is there at all, and how late the lines
 are. Up
-to a minute late is ordinary while a simulator boots.
+to a minute late is ordinary while a simulator boots; a line more than 60 s
+late carries `WADDLE_HEARTBEAT_LATE`.
 
 Not tried, each needing a few runs to measure: stopping those services in the
 simulator before the tests (`simctl spawn <device> launchctl bootout`), and

@@ -57,7 +57,7 @@ cat <<'PS'
 100.0 /Users/runner/Library/Developer/Xcode/DerivedData/Waddle/Build/Products/Debug-iphonesimulator/Waddle.app/Waddle
  12.5 /Applications/Xcode_27.1.app/Contents/Developer/usr/bin/xcodebuild
  36.8 /Users/runner/actions-runner/bin/Runner.Worker
-  3.3 /usr/libexec/biomed
+  3.3 (mlhostd)
   9.0 /System/Library/CoreServices/ReportCrash Service
  61.0 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/usr/libexec/geod
  40.5 /Library/Developer/CoreSimulator/Volumes/iOS_24A434/usr/libexec/chronod
@@ -82,14 +82,15 @@ run() { # <beats> <clock lines...> -- [args...]; output in $TMP/out, status in $
 #    three load averages, the free percentage, the swap in use, the CPU of all ten
 #    processes added up and the eight
 #    busiest of them by CPU, busiest first, by name and not by path
-#    -- and a name with a space in it whole. A beat 31 s after the last, on a 30 s
+#    -- a name with a space in it whole, and a name ps gives
+#    with no path ("(mlhostd)") without a space in front of it. A beat 31 s after the last, on a 30 s
 #    interval, is one second late and is not marked.
 T=1797534166
 run 2 "$T" "$T" "$((T + 31))" "$((T + 31))" -- 30
 [ "$status" -eq 0 ] || fail "1: exited $status"
 [ "$(grep -c '^WADDLE_HEARTBEAT ' "$TMP/out")" -eq 2 ] || fail "1: expected two lines"
 first="$(sed -n 1p "$TMP/out")"
-want="WADDLE_HEARTBEAT $(/bin/date -u -r "$T" '+%Y-%m-%dT%H:%M:%SZ') late=0s load=526.83,635.97,699.23 free=56% swapused=29.06M cpu=263% busiest: Waddle 100.0%, geod 61.0%, chronod 40.5%, Runner.Worker 36.8%, xcodebuild 12.5%, ReportCrash Service 9.0%, biomed 3.3%, trustd 0.2%"
+want="WADDLE_HEARTBEAT $(/bin/date -u -r "$T" '+%Y-%m-%dT%H:%M:%SZ') late=0s load=526.83,635.97,699.23 free=56% swapused=29.06M cpu=263% busiest: Waddle 100.0%, geod 61.0%, chronod 40.5%, Runner.Worker 36.8%, xcodebuild 12.5%, ReportCrash Service 9.0%, (mlhostd) 3.3%, trustd 0.2%"
 [ "$first" = "$want" ] || fail "1: the first line was not \"$want\""
 sed -n 2p "$TMP/out" | grep -q ' late=1s ' || fail "1: the second line did not say late=1s"
 ! grep -q WADDLE_HEARTBEAT_LATE "$TMP/out" || fail "1: an on-time line was marked late"
@@ -106,6 +107,17 @@ sed -n 3p "$TMP/out" | grep -q ' late=0s ' || fail "2: the line after the late o
 [ "$(grep -c WADDLE_HEARTBEAT_LATE "$TMP/out")" -eq 1 ] || fail "2: expected one late marker"
 pass "a line that came late says by how much and is marked"
 
+# 2b. Where the marker starts. Up to a minute late is ordinary while a
+#     simulator boots (55 s on a leg with no hole, job 155992610926), so a
+#     line late by the interval, or by exactly 60 s, is not marked, and one
+#     61 s late is.
+run 4 "$T" "$T" "$((T + 60))" "$((T + 60))" "$((T + 150))" "$((T + 150))" "$((T + 241))" "$((T + 241))" -- 30
+[ "$status" -eq 0 ] || fail "2b: exited $status"
+sed -n 2p "$TMP/out" | grep -q ' late=30s .*[^E]$' || fail "2b: a line late by the interval was marked, or not late=30s"
+sed -n 3p "$TMP/out" | grep -q ' late=60s .*[^E]$' || fail "2b: a line 60 s late was marked, or not late=60s"
+sed -n 4p "$TMP/out" | grep -q ' late=61s .* WADDLE_HEARTBEAT_LATE$' || fail "2b: a line 61 s late was not marked"
+pass "the marker starts past a minute, not at the interval"
+
 # 3. A figure that cannot be read is `unread`, not zero and not the end of
 #    the heartbeat: a measurement that dies on a busy machine is no use on it.
 STUB_FAIL=1 run 2 "$T" "$T" "$((T + 30))" "$((T + 30))" -- 30
@@ -118,7 +130,7 @@ pass "unreadable figures are printed as unread and the lines keep coming"
 #    of seconds is a usage error, not a tight loop.
 run 2 "$T" "$T" "$((T + 30))" "$((T + 30))" --
 [ "$status" -eq 0 ] && [ "$(cat "$TMP/sleeps")" = 30 ] || fail "4: the default interval was not 30 s"
-for bad in 0 -5 1.5 soon; do
+for bad in 0 00 08 -5 1.5 soon; do
     run 1 "$T" -- "$bad"
     [ "$status" -eq 2 ] || fail "4: interval \"$bad\" exited $status, not 2"
     ! grep -q WADDLE_HEARTBEAT "$TMP/out" || fail "4: interval \"$bad\" printed a line"

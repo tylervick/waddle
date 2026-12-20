@@ -17,9 +17,10 @@
 #   - late=<n>s, how much longer than the interval the line took to come.
 #     A hole in the test output with on-time lines through it is a test or a
 #     simulator that hung on a machine that was fine. A line that is itself
-#     late (it is then marked WADDLE_HEARTBEAT_LATE) is a machine that did not
-#     run this script either. Up to a minute late is ordinary on these
-#     runners while a simulator boots; a hole has lines minutes late;
+#     late is a machine that did not run this script either. Up to a minute
+#     late is ordinary on these runners while a simulator boots, so only a
+#     line more than 60 s late is marked WADDLE_HEARTBEAT_LATE; a hole has
+#     lines minutes late;
 #   - the load averages, the free memory percentage and the swap in use;
 #   - cpu=<n>%, every process's CPU added up, where a core is 100. With the
 #     load in the hundreds, a sum near the machine's cores is a machine
@@ -45,7 +46,9 @@ set -euo pipefail
 
 INTERVAL="${1:-30}"
 case "$INTERVAL" in
-    ''|*[!0-9]*|0) echo "usage: $0 [<interval-seconds>]" >&2; exit 2 ;;
+    # 0* refuses 0 and a leading zero: bash reads 08 as bad octal and 00 as
+    # no pause at all.
+    ''|*[!0-9]*|0*) echo "usage: $0 [<interval-seconds>]" >&2; exit 2 ;;
 esac
 [ $# -le 1 ] || { echo "usage: $0 [<interval-seconds>]" >&2; exit 2; }
 BEATS="${RUNNER_HEARTBEAT_BEATS:-}"
@@ -78,13 +81,13 @@ beat() { # <late-seconds>
     if busiest="$(ps -axo pcpu=,comm= 2>/dev/null)" && [ -n "$busiest" ]; then
         busiest="$(printf '%s\n' "$busiest" | sort -rn | awk '
             { total += $1 }
-            NR <= 8 { cpu = $1; $1 = ""; n = split($0, parts, "/")
+            NR <= 8 { cpu = $1; $1 = ""; sub(/^ +/, ""); n = split($0, parts, "/")
                       out = out (NR > 1 ? ", " : "") parts[n] " " cpu "%" }
             END { printf "cpu=%.0f%% busiest: %s\n", total, out }')"
     else
         busiest="cpu=unread busiest: unread"
     fi
-    if [ "$late" -ge "$INTERVAL" ]; then mark=" WADDLE_HEARTBEAT_LATE"; fi
+    if [ "$late" -gt 60 ]; then mark=" WADDLE_HEARTBEAT_LATE"; fi
     echo "WADDLE_HEARTBEAT $stamp late=${late}s load=$load free=$free swapused=$swap $busiest$mark"
 }
 
