@@ -119,6 +119,10 @@ final class GamePageTests: XCTestCase {
         scrollTo(system, in: app, swiping: page)
         let systemLabel = system.label
         let systemValue = system.value as? String
+        // Where the system's row takes a touch: its frame is the row's
+        // content, inset from the card's edges, and a touch in that inset
+        // opens nothing (16 pt each side on iOS 27.0, 20 pt on 27.2).
+        let systemFrame = system.frame
         XCTAssertTrue(systemLabel.contains("Touch layout") && systemLabel.contains("Default"),
                       "the system picker no longer reads its title and choice as its label; label '\(systemLabel)', value '\(systemValue ?? "nil")'")
         app.terminate()
@@ -133,13 +137,28 @@ final class GamePageTests: XCTestCase {
         XCTAssertEqual(row.label, systemLabel, "the hand-built row is labelled differently from the system picker")
         XCTAssertEqual(row.value as? String, systemValue, "the hand-built row's value differs from the system picker's")
 
-        // The row spans its card, not just the words of the value: the
-        // system's row opens from anywhere on it. Measured against the page,
+        // The part of the row that takes a touch is the menu's label, the
+        // button inside the element that carries the identifier. That
+        // element's own frame is the whole card, insets and all, and says
+        // nothing about where a touch opens the menu (issue #730: a tap
+        // placed by it, 18.5 pt from the card's edge, was inside a 16 pt
+        // inset's content on iOS 27.0 and in the 20 pt inset on 27.2).
+        let control = row.buttons.firstMatch
+        XCTAssertTrue(control.exists, "the hand-built row has no button inside it to take a touch")
+        // It spans the card, not just the words of the value: the system's
+        // row opens from anywhere on its content. Measured against the page,
         // which is the window on a phone and a 376 pt panel on an iPad.
-        XCTAssertGreaterThan(row.frame.width, page.frame.width * 0.6,
-                             "only part of the row is the control; frame \(row.frame), page \(page.frame)")
-        // The far end of the title's line, where the row has no text at all.
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.2)).tap()
+        XCTAssertGreaterThan(control.frame.width, page.frame.width * 0.6,
+                             "only part of the row is the control; frame \(control.frame), page \(page.frame)")
+        // And from edge to edge it is where the system's row is.
+        XCTAssertEqual(control.frame.minX, systemFrame.minX, accuracy: 1,
+                       "the hand-built row starts somewhere other than the system picker; \(control.frame), system \(systemFrame)")
+        XCTAssertEqual(control.frame.maxX, systemFrame.maxX, accuracy: 1,
+                       "the hand-built row ends somewhere other than the system picker; \(control.frame), system \(systemFrame)")
+        // The far end of the title's line, where the row has no text at all:
+        // 4 pt inside the control's trailing edge.
+        control.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.2))
+            .withOffset(CGVector(dx: -4, dy: 0)).tap()
         // Classic, not the default (Modern): the row already reads "Default
         // (Modern)", so choosing Modern could not show that the choice took.
         let classic = app.buttons["Classic"]
