@@ -42,7 +42,7 @@ LIBOPUS_TAG="v1.6.1"
 # needs no glib. Its build needs one header-only git submodule (gcem), fetched
 # by fetch_submodules below.
 # renovate: datasource=github-releases depName=FluidSynth/fluidsynth versioning=semver
-FLUIDSYNTH_TAG="v2.6.3"
+FLUIDSYNTH_TAG="v2.6.4"
 IOS_DEPLOYMENT_TARGET="26.0"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
