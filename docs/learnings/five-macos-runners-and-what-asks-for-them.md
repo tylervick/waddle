@@ -43,7 +43,7 @@ What was done about it:
   third queues behind a merge that arrived meanwhile.
 - `HeroCaptionFitTests` runs on the Duo leg only (2026-12-19; one leg was the
   owner's decision, because it does trade coverage: of the iPad's 2x scale
-  and the iOS 27.0 runtime). `Scripts/check-unit-leg-skips.sh` refuses a
+  and the other two legs' runtime, iOS 27.0 then and 27.2 since 2026-12-20). `Scripts/check-unit-leg-skips.sh` refuses a
   matrix in which it runs nowhere or another class is skipped.
 
 **Before adding a macOS job, or a leg to a matrix, count it against five.**

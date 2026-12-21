@@ -127,8 +127,8 @@ and `searchd` were the four already removed), so it is not a short list of
 culprits, though one of them, `maild`, led this one. The load was already
 428, with `cpu=` at 253%, in the last line before the hole, and the leg that
 settled and passed was at 492 when it settled: a fresh boot is that busy
-anyway, and what makes a hole is that it does not end. One leg cannot rule out that the script's own removals set this one
-off.
+anyway, and what makes a hole is that it does not end. One leg cannot rule
+out that the script's own removals set this one off.
 
 ## Two things tried, neither shown to help
 
@@ -176,16 +176,104 @@ candidate, [#15551](https://github.com/actions/runner-images/pull/15551),
 was still a draft on 2026-12-20, and their advice meanwhile is the 27.2
 simulator runtime in place of 27.0.
 
+## The 27.2 runtime instead of 27.0
+
+That advice was tried on draft pull request 728 (2026-12-20): the iPhone and
+iPad unit legs on the iOS 27.2 runtime, nothing else changed, three runs, all
+on image 20261216.0451.1. "Silence" is the longest stretch without a line
+from xcodebuild.
+
+| Run | Leg | Job | Longest silence | Highest load | Lines over a minute late (worst) |
+|---|---|---|---|---|---|
+| 50635691000 | iPhone | 22.1 min | 168 s | 600 | 0 (44 s) |
+| | iPad | 18.5 min | 122 s | 652 | 1 (67 s) |
+| 50640654212, attempt 1 | iPhone | 17.5 min | 122 s | 622 | 0 (53 s) |
+| | iPad | 16.9 min | 137 s | 571 | 1 (75 s) |
+| 50640654212, attempt 2 | iPhone | 14.7 min | 160 s | 548 | 1 (77 s) |
+| | iPad | 16.1 min | 138 s | 585 | 2 (100 s) |
+
+On 27.0 the same day, same image:
+
+| Run | Leg | Job | Longest silence | Where it sits |
+|---|---|---|---|---|
+| 50630125184 (pull request 727) | iPhone, 156228170142 | 49.1 min | 1,934 s | in the middle of the tests |
+| | iPad | 19.8 min | 215 s | none of ten minutes |
+| 50611158306 (`main`) | iPhone, 156167603210 | 42.8 min | 1,226 s, then 350 s | after the last test had passed |
+| | iPad, 156167603173 | 32.2 min | 611 s | after the last test had passed |
+| 50635761798 (`main`) | iPhone, 156244517298 | 30.2 min | 604 s | after the last test had passed |
+| | iPad | cut at the job limit after 95 min | | no log |
+
+These are not all one thing. Only the 1,934 s hole is the stall this file
+describes, in a log that survives: silence in the middle of the tests on a
+starved machine. The three silences after the last test are each ended by
+xcodebuild's own line, `Failure collecting diagnostics from simulator: Timed
+out after 600.0 seconds`. That may be the same trouble with the simulator or
+may not; nothing here shows which. The sixth leg left no log to say what it
+was.
+
+The ten legs on 27.2 (these six and four on pull request 729) show neither
+kind: no gap over 308 s, and that line in none of them. On 27.0 that day it
+was one stall in the tests, three diagnostics timeouts and one leg cut with
+no log, of six; in the days before, 9 of 27 legs with a hole of ten minutes
+or more. That is good evidence and not proof: ten legs, on one afternoon and
+evening, and with only one certain stall on 27.0 that day the comparison
+leans on the days before. The load after a boot is as high on 27.2 as on
+27.0 (518 to 838); what differs is that it ends.
+
+The 1,934 s hole is the second with `cpu=` measured, and the first during
+the tests with no trial script running: 270 to 308% in its 13 lines, ten of
+them over a minute late, `WidgetRenderer_Default` on top of ten.
+
+So the unit tests' pin, `SIMULATOR_OS` in `ci.yml`, is 27.2 since then. What
+that gives up: the unit tests no longer run on the iOS 27.0 runtime. They run
+on 27.2, and on 27.1 on the Duo. `App/project.yml`'s deployment target is iOS
+26.0, which CI did not test before either. The measurements in the tests'
+and learnings' comments that say "iOS 27.0" were taken there and have not
+been taken again.
+
+### The UI tests stay on 27.0, and still face the stall
+
+The UI tests were run on 27.2 as well, each leg once, whole suite, on the
+same image (pull request 729):
+
+| Leg | Shard | Settled after boot | Test step | Tests | Failed |
+|---|---|---|---|---|---|
+| iPhone, run 50656941317 | 1 of 2 | 155 s | 66 min | 109 | 1 |
+| | 2 of 2 | 209 s | 62 min | 77 | 0 |
+| iPad, run 50665872464 | 1 of 2 | 391 s | 70 min | 109 | 2 |
+| | 2 of 2 | 271 s | 64 min | 77 | 0 |
+
+No shard stalled and no runner was lost, where none of `main`'s last eight
+iPad shard jobs on 27.0 had passed. But two tests fail on 27.2 every time
+and pass on 27.0, and they are about the app, not the runner:
+
+- `GamePageTests.testTheMenuRowsAtAnAccessibilitySizeBehaveLikeTheSystemPicker`,
+  on both devices: a touch on the empty end of the hand-built menu row does
+  not open its menu
+  ([#730](https://github.com/tylervick/waddle/issues/730)).
+- `PlayTabTests.testASheetSwipedAwayDoesNotComeBackAsTheColumnWhenTheWindowWidens`,
+  on the iPad, in the full run and again alone (run 50675448955): the
+  shelf's bar ends at 738 pt of a 1,032 pt window
+  ([#731](https://github.com/tylervick/waddle/issues/731)).
+
+So `ui-tests.yml` keeps `SIMULATOR_OS` at 27.0 until both are fixed, and
+until then its jobs can still stall or lose their runner as described here.
+`ci.yml` names the two runtimes, `SIMULATOR_OS` and `SIMULATOR_OS_UI`, and
+`Scripts/check-simulator-pins.sh` holds `ui-tests.yml` and
+`Scripts/check-red-green.sh`'s default to the second. Moving the UI tests is
+then `SIMULATOR_OS_UI`, `ui-tests.yml` and that default together, which the
+guard insists on.
+
 Look at this again when a job's "Set up job" step shows an `xcode-27-arm64`
-image newer than 20261216.0451: if the legs are quick again, the heartbeat
-has done its work.
+image newer than 20261216.0451: whether 27.0 is quick again there, whether
+27.2 still is, and, if both are, whether the heartbeat has done its work.
 
 ## Not known
 
 - Why this happens on the new image and not the old, beyond the maintainers'
   belief above.
 - Whether the machine is busy with its own work or is not being given the
-  time by its host. In the one hole with `cpu=` it was its own work, near
+  time by its host. In the two holes with `cpu=` it was its own work, near
   300%; in the first hole the busiest four added up to about two of the
   three cores; the second printed nothing for 37 minutes. Near 300% in a
   hole is the simulator's work, far under it is the host.
@@ -204,8 +292,9 @@ has done its work.
 
 ## What to do with one
 
-The image cannot be pinned from a workflow, and nothing here fixes it. A lost
-or limit-cut leg is re-run by hand, once. `ui-tests.yml`'s settle step waits
+The image cannot be pinned from a workflow. Moving the legs to the 27.2
+runtime (above) is a way round it, not a fix. A lost or limit-cut leg is
+re-run by hand, once. `ui-tests.yml`'s settle step waits
 for these same services, which is likely why its settles ran to 67 minutes in
 the same days
 ([a-step-that-outlives-its-job-leaves-no-evidence.md](a-step-that-outlives-its-job-leaves-no-evidence.md)).
@@ -222,4 +311,4 @@ has none. A commit status per leg would do it (`statuses: write`, and a line
 in every pull request's checks); that is the owner's call.
 
 **Provenance:** 2026-12-19 and -20, the investigation of `main` run
-50537281919 and pull requests 723 and 727.
+50537281919 and pull requests 723, 727, 728 and 729.
