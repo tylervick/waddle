@@ -36,7 +36,8 @@ import UIKit
 /// on, and on 27.2 it does not act on it. The binding reads false, the model
 /// has nothing open, and UIKit goes on showing a 280 pt column with nothing
 /// in it beside a shelf squeezed to the rest (iPad Pro 13-inch simulator,
-/// 2026-12-20: 2 of 3 runs on 27.2, none on 27.0, and both of CI's). Nothing
+/// 2026-12-20: in 7 of 9 logged runs on 27.2 and not in the one on 27.0;
+/// all three of CI's 27.2 runs failed on it). Nothing
 /// the model can write brings it down, since the binding already says what
 /// it wants.
 ///
@@ -63,9 +64,17 @@ struct ColumnInsetRepair: UIViewRepresentable {
 
     /// The split view SwiftUI's inspector is built on, and its content
     /// column, found from a view inside the shelf. Nil when there is none: a
-    /// compact window, or a SwiftUI that no longer builds the inspector
-    /// this way, in which case the repair does nothing
-    /// (`ColumnInsetRepairTests` says so on every CI leg).
+    /// SwiftUI that no longer builds the inspector this way, in which case
+    /// the repair does nothing (`ColumnInsetRepairTests` says so on every CI
+    /// leg).
+    ///
+    /// A compact window has the split view too, collapsed, and it is found
+    /// there: the check runs, and `isShowing(.inspector)` is true while the
+    /// panel is up as a sheet. So the stray-column branch can act on a
+    /// compact window. It does not take a wanted sheet down, because
+    /// `columnIsWanted` is true for as long as the model has the panel up;
+    /// after the player swipes the sheet away the check read the inspector
+    /// as not showing and hid nothing (iPad window at 375 pt, 2026-12-20).
     static func contentColumn(containing view: UIView) -> (UISplitViewController, UIViewController)? {
         var responder: UIResponder? = view
         while let next = responder {

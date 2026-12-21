@@ -60,4 +60,5 @@ the check itself, and is red with the hide taken out on 27.0 as well, so the
 repair is pinned on every CI leg, not only where the runtime misbehaves.
 
 **Reproducing it.** One run proves nothing on 27.2: the first local run
-passed. Three runs found it twice.
+passed. Of the nine logged runs the first three found it twice, and all
+nine found it seven times.

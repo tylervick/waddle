@@ -54,8 +54,9 @@ final class ColumnInsetRepairTests: XCTestCase {
     /// a later SwiftUI builds the inspector some other way, the repair finds
     /// nothing and does nothing, and the stray column of #496 can come back
     /// with nothing else noticing; this fails instead. A regular width is
-    /// forced, so it runs on every leg: a compact window makes the inspector
-    /// a sheet, with no split view to find.
+    /// forced, so every leg looks for the column where the repair's work
+    /// is. (A compact window has the split view as well, collapsed, with the
+    /// inspector as a sheet.)
     func testTheRepairFindsTheInspectorsContentColumn() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
