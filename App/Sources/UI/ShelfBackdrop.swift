@@ -23,18 +23,18 @@ struct ShelfBackdrop: View {
     static let clearance: CGFloat = Theme.Spacing.sm
     /// One brick course, the step the pool's top moves in.
     static let course = CGFloat(WallBackdropComposer.course) * WallBackdropComposer.pointsPerTexel
-    /// A pool shallower than this is a stripe, not a pool: the wall goes to
-    /// the floor instead.
+    /// The pool is a strip at the foot of the window, two courses deep at the
+    /// least (the owner, on the Duo: less acid). Shallower is a stripe, not a
+    /// pool.
     static let shallowestPool = course * 2
 
-    /// Where the pool starts, from the window's top: two thirds of the way
-    /// down, as the mockup's first launch has it, or under the first tile row
-    /// where that ends lower, so the pool is never behind that row. On a whole
-    /// brick course, so it does not cut one. Nil where there is no room for it.
+    /// Where the pool starts, from the window's top: the lowest whole brick
+    /// course that leaves `shallowestPool` below it, so it does not cut one.
+    /// Nil where that is not clear of the first tile row, so the pool is never
+    /// behind that row: the wall goes to the floor instead.
     static func poolTop(windowHeight: CGFloat, firstRowBottom: CGFloat?) -> CGFloat? {
-        let wanted = max(windowHeight * 2 / 3, (firstRowBottom ?? 0) + clearance)
-        let top = (wanted / course).rounded(.up) * course
-        return windowHeight - top >= shallowestPool ? top : nil
+        let top = ((windowHeight - shallowestPool) / course).rounded(.down) * course
+        return top >= (firstRowBottom ?? 0) + clearance ? top : nil
     }
 }
 

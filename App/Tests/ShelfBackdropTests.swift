@@ -11,19 +11,21 @@ final class ShelfBackdropTests: XCTestCase {
 
     // MARK: The horizon
 
-    /// Two thirds down where the first row ends above that, as on an iPhone's
-    /// first launch; under the first row where it ends lower; and always on a
-    /// whole 32 pt course.
-    func testThePoolStartsBelowTheFirstRow() {
-        XCTAssertEqual(ShelfBackdrop.poolTop(windowHeight: 874, firstRowBottom: 470), 608)
-        XCTAssertEqual(ShelfBackdrop.poolTop(windowHeight: 874, firstRowBottom: nil), 608)
-        XCTAssertEqual(ShelfBackdrop.poolTop(windowHeight: 874, firstRowBottom: 660), 672)
+    /// A strip at the foot of the window, 64 pt deep and less than a course
+    /// more, wherever the first row ends above it; on a whole 32 pt course;
+    /// and never behind the first row.
+    func testThePoolIsAStripAtTheFootOfTheWindow() {
+        XCTAssertEqual(ShelfBackdrop.poolTop(windowHeight: 874, firstRowBottom: 470), 800)
+        XCTAssertEqual(ShelfBackdrop.poolTop(windowHeight: 874, firstRowBottom: nil), 800)
+        XCTAssertEqual(ShelfBackdrop.poolTop(windowHeight: 874, firstRowBottom: 660), 800)
+        XCTAssertEqual(ShelfBackdrop.poolTop(windowHeight: 1017, firstRowBottom: 500), 928)
         for height in stride(from: CGFloat(350), through: 1376, by: 13) {
             for row in stride(from: CGFloat(0), through: height * 1.5, by: 7) {
                 guard let top = ShelfBackdrop.poolTop(windowHeight: height, firstRowBottom: row) else { continue }
                 XCTAssertGreaterThanOrEqual(top, row + ShelfBackdrop.clearance)
                 XCTAssertEqual(top.truncatingRemainder(dividingBy: 32), 0)
                 XCTAssertGreaterThanOrEqual(height - top, ShelfBackdrop.shallowestPool)
+                XCTAssertLessThan(height - top, ShelfBackdrop.shallowestPool + 32)
             }
         }
     }
@@ -93,9 +95,9 @@ final class ShelfBackdropTests: XCTestCase {
 
     // MARK: Reduce Motion and Reduce Transparency
 
-    /// The real shelf, as a first launch has it: its pool moves, and with
-    /// Reduce Motion on it holds still.
-    func testTheShelfsPoolHoldsStillWithReduceMotion() async throws {
+    /// The real shelf, as a first launch has it: its pool turns, then holds
+    /// still; with Reduce Motion on it never moves.
+    func testTheShelfsPoolTurnsBrieflyThenHoldsStill() async throws {
         for reduceMotion in [false, true] {
             let fixture = ShelfPreviewFixture.firstLaunch()
             let host = UIHostingController(rootView: NavigationStack {
@@ -106,7 +108,8 @@ final class ShelfBackdropTests: XCTestCase {
             let size = CGSize(width: 402, height: 874)
             let window = try show(host, size: size)
             defer { window.isHidden = true }
-            let pool = CGRect(x: 0, y: 760, width: 402, height: 60)
+            // The strip at the foot, below the last row of tiles' reach.
+            let pool = CGRect(x: 0, y: 810, width: 402, height: 56)
             // Until the pool's green is up, which is composed off the main thread.
             let deadline = Date().addingTimeInterval(10)
             while try !isGreen(pool, of: capture(window)), Date() < deadline {
@@ -120,9 +123,17 @@ final class ShelfBackdropTests: XCTestCase {
             }
             if reduceMotion {
                 XCTAssertEqual(seen.count, 1, "the pool moved with Reduce Motion on")
-            } else {
-                XCTAssertGreaterThan(seen.count, 1, "the pool never moved, so the case above proves nothing")
+                continue
             }
+            XCTAssertGreaterThan(seen.count, 1, "the pool never moved, so the cases below prove nothing")
+            // Past the turn, which began when the pool appeared.
+            try await Task.sleep(for: .seconds(2.5))
+            seen = []
+            for _ in 0..<12 {
+                seen.insert(try pixels(in: pool, of: capture(window)))
+                try await Task.sleep(for: .milliseconds(90))
+            }
+            XCTAssertEqual(seen.count, 1, "the pool still moves after its turn")
         }
     }
 

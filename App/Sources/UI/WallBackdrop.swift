@@ -16,9 +16,11 @@ import UIKit
 ///   lays a floor: one distance and one light level per row, 0 near to 7 far.
 /// - It is composed once per window size into images (`WallBackdropCache`),
 ///   off the main thread and at a size rounded up to whole brick courses, so
-///   a resize recomposes once per 32 pt and never stalls a frame; the liquid
-///   moves by showing NUKAGE1, 2 and 3 in turn at the engine's flat
-///   rate, and with Reduce Motion on it shows NUKAGE1 and does not change.
+///   a resize recomposes once per 32 pt and never stalls a frame. When the
+///   pool first appears it turns, showing NUKAGE1, 2 and 3 in turn at the
+///   engine's flat rate for a few cycles, then settles on NUKAGE1 for good
+///   (the owner, on the Duo: the moving acid was distracting). With Reduce
+///   Motion on it shows NUKAGE1 and never changes.
 ///
 /// Decoration only: hidden from VoiceOver, under the safe area, and the same
 /// in light and dark system settings (the strips are universal images).
@@ -64,8 +66,12 @@ struct WallBackdrop: View {
     /// The engine animates a flat every 8 tics of 1/35 s (`P_UpdateSpecials`).
     static let liquidFrameInterval: TimeInterval = 8.0 / 35.0
 
-    /// Whether anything moves at all: only a pool does, and not with Reduce
-    /// Motion on.
+    /// How many times the pool shows NUKAGE1, 2 and 3 before it settles:
+    /// about 2 s.
+    static let liquidTurns = 3
+
+    /// Whether anything may move at all: only a pool does, briefly, and not
+    /// with Reduce Motion on.
     static func liquidAnimates(ground: Ground, reduceMotion: Bool) -> Bool {
         ground == .wallAndPool && !reduceMotion
     }
@@ -107,6 +113,11 @@ final class WallBackdropPictureView: UIView {
     private(set) var shown: WallBackdropComposer.Layout?
     private var wanted: WallBackdropComposer.Layout?
     private var waiting: Task<Void, Never>?
+    /// When the pool's one turn began: the first time this view showed a pool
+    /// that may move. Nil until then.
+    private(set) var turnBegan: CFTimeInterval?
+    /// The clock the turn is timed by; tests move it.
+    var now: () -> CFTimeInterval = CACurrentMediaTime
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -171,9 +182,12 @@ final class WallBackdropPictureView: UIView {
         show(frames.images, animates: animates)
     }
 
-    /// The first image, and with `animates` each of them in turn. Asked again
-    /// for what it already shows it changes nothing, so the liquid does not
-    /// start over.
+    /// The first image, and with `animates` each of them in turn until the
+    /// pool's one turn is over. That turn begins the first time a pool that
+    /// may move is shown; pictures shown during it (the shelf's first layout
+    /// passes) carry it on to the same end, and any shown after it (Home and
+    /// back, a fold, a rotation, a resize) stay settled. Asked again for what
+    /// it already shows it changes nothing, so the liquid does not start over.
     func show(_ images: [CGImage], animates: Bool) {
         let same = images.count == self.images.count && zip(images, self.images).allSatisfy { $0 === $1 }
         guard !same || animates != self.animates else { return }
@@ -184,25 +198,30 @@ final class WallBackdropPictureView: UIView {
         picture.contents = images.first
         picture.removeAnimation(forKey: Self.animationKey)
         if animates, images.count > 1 {
-            picture.add(Self.liquid(images), forKey: Self.animationKey)
+            let now = now()
+            let began = turnBegan ?? now
+            turnBegan = began
+            let turn = Self.liquid(images, beginTime: began)
+            if now < began + turn.duration * Double(turn.repeatCount) {
+                picture.add(turn, forKey: Self.animationKey)
+            }
         }
         CATransaction.commit()
         setNeedsLayout()
     }
 
-    /// NUKAGE1, 2 and 3 in turn at the engine's flat rate, for ever.
-    static func liquid(_ images: [CGImage], now: CFTimeInterval = CACurrentMediaTime()) -> CAKeyframeAnimation {
+    /// NUKAGE1, 2 and 3 in turn at the engine's flat rate, `liquidTurns`
+    /// times from `beginTime`. Then it is removed, and the layer's own
+    /// contents, NUKAGE1, stay: the settled pool is Reduce Motion's.
+    static func liquid(_ images: [CGImage], beginTime: CFTimeInterval) -> CAKeyframeAnimation {
         let turn = CAKeyframeAnimation(keyPath: "contents")
         turn.values = images
         turn.calculationMode = .discrete
         // Discrete: one more time than there are values.
         turn.keyTimes = (0...images.count).map { NSNumber(value: Double($0) / Double(images.count)) }
         turn.duration = WallBackdrop.liquidFrameInterval * Double(images.count)
-        turn.repeatCount = .infinity
-        // On one grid, so two backdrops on screen change together.
-        turn.beginTime = (now / turn.duration).rounded(.down) * turn.duration
-        // Kept through a trip to the background.
-        turn.isRemovedOnCompletion = false
+        turn.repeatCount = Float(WallBackdrop.liquidTurns)
+        turn.beginTime = beginTime
         return turn
     }
 

@@ -20,8 +20,9 @@ SwiftUI graph, and that was enough; why UIKit then drops the tap was not
 found. It looks like an unlucky flake, so one red run is easy to wave off.
 
 So decoration that moves for ever behind a screen with menus is animated
-outside SwiftUI: `WallBackdropPictureView` gives its layer one repeating
-animation and SwiftUI is never asked to update. Run the test above with
+outside SwiftUI: `WallBackdropPictureView` gives its layer one keyframe
+animation and SwiftUI is never asked to update. (The pool now turns for
+about 2 s and settles, but the rule stands for anything that moves.) Run the test above with
 `-test-iterations 10` before putting a `TimelineView` or a repeating timer
 behind the shelf. `interactive-glass-swallows-menu-taps.md` is the same
 symptom from another cause.
