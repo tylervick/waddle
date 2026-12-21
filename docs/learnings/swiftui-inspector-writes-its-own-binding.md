@@ -60,6 +60,10 @@ is enough, and accepting there would flash a column at every launch, which
 is why the two cases are told apart by whether the window has just changed
 width.
 
+On iPadOS 27.2 the take-back is itself not always acted on, and the column
+stays with the binding reading `false`: `ios-27-2-keeps-the-stray-column-up.md`
+(issue #731).
+
 ## UIKit brings the column back at the next launch, and can leave its inset behind
 
 Issue #496, measured 2026-11-26 to 11-28 on an open iPhone Duo simulator held
