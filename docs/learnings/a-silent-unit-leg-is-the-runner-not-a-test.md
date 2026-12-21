@@ -264,6 +264,53 @@ until then its jobs can still stall or lose their runner as described here.
 then `SIMULATOR_OS_UI`, `ui-tests.yml` and that default together, which the
 guard insists on.
 
+### One UI shard's hole, read from the simulator's log
+
+`main` run 50703075981 (d9c59352), "UI tests (iPad, shard 2 of 2)", job
+156461066308, image 20261216.0451.1, iOS 27.0. No test failed: 29 passed,
+and the watchdog stopped the step at its 107 minutes in the eighth of
+thirteen classes (exit 124). The time had gone before the first test. The
+simulator settled 221 s after boot at a load of 654; the step printed its
+shard's classes at 01:36:30 and xcodebuild's first line came at 02:51:22,
+74.9 minutes later, with nothing between. The same run's other iPad shard
+settled at a load of 541 and passed.
+
+The step had no heartbeat then, but a UI job uploads the simulator's log,
+and over the hole it is nearly empty:
+
+| | Lines in the simulator's log |
+|---|---|
+| 01:37:04 to 01:39:25, before | 4,478 |
+| 01:39:25 to 02:51:07, 71.7 min | 86: one at 02:00:52, `=== system wallclock time adjusted` at 02:28:44, 43 at 02:33, 41 at 02:46 |
+| 02:51:07 to 02:51:20, after | 17,646 |
+
+`CoreSimulator.log`, the host's side, has no line from 01:33:31 to 02:51:12
+either. The runner's agent was slow before the hole as well: the step
+before took 75 s to print its own header.
+
+That is not what the unit legs' measured holes looked like. There the
+simulator's services held the three cores, and services that busy write to
+the log. Here they wrote one line in 21 minutes and one in the next 28, and
+the clock was put right in the middle. That fits a machine that was not
+given the time by its host better than one busy with its own work, which is
+the open question under "Not known" below. It is one job, and a count of log
+lines is not a measurement of CPU: `logd` starved by the rest would look the
+same.
+
+Two earlier iPad shard jobs on `main` have the same hole in the same place
+and kept their logs: 155945974115 (35.6 minutes before xcodebuild's first
+line, then cut at the limit) and 156260269553 (12.8 minutes). Of the 23 UI
+jobs in `main`'s nine runs before this one, 12 have no log to fetch (six
+failed, six cancelled).
+
+So "Run UI tests" in `ui-tests.yml` now runs the heartbeat too, and the next
+hole in a UI job will have `cpu=` and the busiest processes in it, beside
+the simulator's log. Nothing else was changed, and nothing was there to
+change: a wait with a limit or a retry gives a starved machine no time back,
+and stopping xcodebuild early wedges CoreSimulator
+([killed-xcodebuild-wedges-coresimulator.md](killed-xcodebuild-wedges-coresimulator.md)).
+Such a job is re-run by hand, once, until the UI tests move to 27.2.
+
 Look at this again when a job's "Set up job" step shows an `xcode-27-arm64`
 image newer than 20261216.0451: whether 27.0 is quick again there, whether
 27.2 still is, and, if both are, whether the heartbeat has done its work.

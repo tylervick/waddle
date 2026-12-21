@@ -668,6 +668,17 @@ jobs:
           ONLY_TESTING: ${{ inputs.only_testing }}
           SELECTED_ARGS: ${{ steps.pick.outputs.selected-args }}
         run: |
+          # One line about the machine every 30 s, in among xcodebuild's
+          # output, as the unit tests have. On the runner image
+          # 20261216.0451.1 this step can print nothing for 75 minutes
+          # before xcodebuild's first line (job 156461066308), and nothing
+          # in the log said what the machine was doing. A measurement: it
+          # decides nothing. The trap ends it on every way out of this
+          # script. See
+          # docs/learnings/a-silent-unit-leg-is-the-runner-not-a-test.md.
+          Scripts/runner-heartbeat.sh 30 &
+          heartbeat=$!
+          trap 'kill "$heartbeat" 2>/dev/null || true' EXIT
           # Runs one xcodebuild until the deadline. The last `finished` line
           # wins, so a retry that is stopped takes the first one's back.
           watched() {
