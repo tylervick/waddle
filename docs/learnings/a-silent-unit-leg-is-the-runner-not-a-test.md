@@ -231,7 +231,7 @@ on 27.2, and on 27.1 on the Duo. `App/project.yml`'s deployment target is iOS
 and learnings' comments that say "iOS 27.0" were taken there and have not
 been taken again.
 
-### The UI tests stay on 27.0, and still face the stall
+### The UI tests followed a day later
 
 The UI tests were run on 27.2 as well, each leg once, whole suite, on the
 same image (pull request 729):
@@ -244,25 +244,51 @@ same image (pull request 729):
 | | 2 of 2 | 271 s | 64 min | 77 | 0 |
 
 No shard stalled and no runner was lost, where none of `main`'s last eight
-iPad shard jobs on 27.0 had passed. But two tests fail on 27.2 every time
-and pass on 27.0, and they are about the app, not the runner:
+iPad shard jobs on 27.0 had passed. But two tests failed on 27.2 every time
+and passed on 27.0, and they were about the app, not the runner, so the UI
+tests stayed on 27.0 for a day:
 
 - `GamePageTests.testTheMenuRowsAtAnAccessibilitySizeBehaveLikeTheSystemPicker`,
-  on both devices: a touch on the empty end of the hand-built menu row does
-  not open its menu
-  ([#730](https://github.com/tylervick/waddle/issues/730)).
+  on both devices: iOS 27.2 insets a form row 20 pt where the test aimed its
+  tap by 16
+  ([ios-27-2-widens-a-form-rows-inset.md](ios-27-2-widens-a-form-rows-inset.md),
+  issue #730).
 - `PlayTabTests.testASheetSwipedAwayDoesNotComeBackAsTheColumnWhenTheWindowWidens`,
-  on the iPad, in the full run and again alone (run 50675448955): the
-  shelf's bar ends at 738 pt of a 1,032 pt window
-  ([#731](https://github.com/tylervick/waddle/issues/731)).
+  on the iPad: iPadOS 27.2 keeps an empty column up beside the shelf, which
+  the app now takes down
+  ([ios-27-2-keeps-the-stray-column-up.md](ios-27-2-keeps-the-stray-column-up.md),
+  issue #731).
 
-So `ui-tests.yml` keeps `SIMULATOR_OS` at 27.0 until both are fixed, and
-until then its jobs can still stall or lose their runner as described here.
-`ci.yml` names the two runtimes, `SIMULATOR_OS` and `SIMULATOR_OS_UI`, and
-`Scripts/check-simulator-pins.sh` holds `ui-tests.yml` and
-`Scripts/check-red-green.sh`'s default to the second. Moving the UI tests is
-then `SIMULATOR_OS_UI`, `ui-tests.yml` and that default together, which the
-guard insists on.
+With both fixed, the legs were run again on 2026-12-21 (pull request 738,
+1b3605ed and the pin, still image 20261216.0451.1):
+
+| Leg | Shard | Settled after boot | Test step | Tests | Failed |
+|---|---|---|---|---|---|
+| iPhone, run 50867875585 | 1 of 2 | 207 s | 73 min | 109 | 0 |
+| | 2 of 2 | 229 s | 65 min | 77 | 0 |
+| iPad, run 50904614608 | 1 of 2 | 468 s | 75 min | 109 | 0 |
+| | 2 of 2 | 365 s | 71 min | 77 | 0 |
+
+No shard stalled, none lost its runner and no test failed. The longest a
+heartbeat line came late was 171 s, once; the rest of the four jobs' lines
+were under two minutes late.
+
+So `ui-tests.yml`'s `SIMULATOR_OS` is 27.2 since then, and there is one pin
+again: `Scripts/check-simulator-pins.sh` holds `ui-tests.yml` and
+`Scripts/check-red-green.sh`'s default to `SIMULATOR_OS` in `ci.yml`, as it
+did before the two runtimes parted. What that gives up: nothing in CI runs on
+the iOS 27.0 runtime any more. The UI tests run on 27.2 only, the unit tests
+on 27.2 and, on the Duo, 27.1. A layout or a behaviour that differs between
+27.0 and 27.2 is now seen on 27.2 alone: the two above are such differences,
+and nothing here looks for a third in the other direction. The UI tests'
+comments and the learnings that say "iOS 27.0" were measured there and have
+not been measured again.
+
+"Settled after boot" counts from the boot. The step that reports it took 12
+to 17 minutes in these four jobs, because
+`Scripts/prepare-ui-test-simulator.sh` does not boot until the host has been
+up for ten minutes (it waited 436 to 457 s here); that wait is the script's
+own, on any runtime, and not the stall.
 
 ### One UI shard's hole, read from the simulator's log
 
@@ -309,11 +335,16 @@ the simulator's log. Nothing else was changed, and nothing was there to
 change: a wait with a limit or a retry gives a starved machine no time back,
 and stopping xcodebuild early wedges CoreSimulator
 ([killed-xcodebuild-wedges-coresimulator.md](killed-xcodebuild-wedges-coresimulator.md)).
-Such a job is re-run by hand, once, until the UI tests move to 27.2.
+Such a job was re-run by hand, once, while the UI tests were on 27.0. The
+holes above are all from 27.0; none has been seen in a UI job on 27.2, in
+the eight shard jobs run there.
 
 Look at this again when a job's "Set up job" step shows an `xcode-27-arm64`
 image newer than 20261216.0451: whether 27.0 is quick again there, whether
 27.2 still is, and, if both are, whether the heartbeat has done its work.
+If 27.0 is quick again, a leg on it gets back the coverage given up above;
+whether that is worth a fourth leg's runner is the owner's call
+([five-macos-runners-and-what-asks-for-them.md](five-macos-runners-and-what-asks-for-them.md)).
 
 ## Not known
 
@@ -342,8 +373,8 @@ image newer than 20261216.0451: whether 27.0 is quick again there, whether
 The image cannot be pinned from a workflow. Moving the legs to the 27.2
 runtime (above) is a way round it, not a fix. A lost or limit-cut leg is
 re-run by hand, once. `ui-tests.yml`'s settle step waits
-for these same services, which is likely why its settles ran to 67 minutes in
-the same days
+for these same services, which is likely why its settles ran to 67 minutes on
+27.0 in the same days
 ([a-step-that-outlives-its-job-leaves-no-evidence.md](a-step-that-outlives-its-job-leaves-no-evidence.md)).
 
 On the next slow leg read the `WADDLE_HEARTBEAT` lines inside the hole: `cpu=`,
@@ -358,4 +389,5 @@ has none. A commit status per leg would do it (`statuses: write`, and a line
 in every pull request's checks); that is the owner's call.
 
 **Provenance:** 2026-12-19 and -20, the investigation of `main` run
-50537281919 and pull requests 723, 727, 728 and 729.
+50537281919 and pull requests 723, 727, 728 and 729; the UI tests' move on
+2026-12-21, pull request 738.
