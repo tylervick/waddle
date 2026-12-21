@@ -21,8 +21,8 @@ TMPDIR_RG="$(mktemp -d)"
 
 # Overridable so the hermetic suite never needs a real simulator.
 #
-# The default is SIMULATOR_DEVICE and SIMULATOR_OS from
-# .github/workflows/ci.yml, the device and runtime the xcode-27 image has.
+# The default is SIMULATOR_DEVICE and SIMULATOR_OS_UI from
+# .github/workflows/ci.yml, a device and runtime the xcode-27 image has.
 # Nothing passes RG_DESTINATION any more (the CI step that did left with the
 # unattended loop), so this default is the only destination a hand run gets.
 # Scripts/check-simulator-pins.sh refuses a tree where it differs from those

@@ -108,8 +108,16 @@ concurrency:
 env:
   XCODE_VERSION: "27.1"
   # 27.0, not 27.1, and iPhone 18 Pro, not 17 Pro: both for the reasons given
-  # beside the same two pins in ci.yml. The 27.1 simulator runtime runs only
+  # beside the same pins in ci.yml. The 27.1 simulator runtime runs only
   # iPhone Duo, and the xcode-27 image ships no iPhone 17 Pro.
+  #
+  # Not 27.2 either, where ci.yml's unit tests went on 2026-12-20: two UI
+  # tests fail on 27.2 and pass on 27.0 (issues #730 and #731). This stays
+  # on 27.0 until both are fixed, and then moves to 27.2 together with
+  # SIMULATOR_OS_UI in ci.yml, which Scripts/check-simulator-pins.sh holds
+  # it to. Until then these jobs still face the stall a booted 27.0
+  # simulator can cause on runner image 20261216.0451
+  # (docs/learnings/a-silent-unit-leg-is-the-runner-not-a-test.md).
   SIMULATOR_OS: "27.0"
   # The fallback for every trigger that is not workflow_dispatch. `inputs` is
   # populated ONLY for dispatch (and workflow_call); on a `push` run the whole
