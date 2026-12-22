@@ -70,6 +70,19 @@ final class UnbundledFreedoomTests: XCTestCase {
         try XCTUnwrap(try library.game(id: wad.id), "\(wad.filename) has no base game")
     }
 
+    /// A `.libraryDidChange` that this library posted. The notification is
+    /// the whole process's and carries no object, so the host app's library
+    /// and anything an earlier test left running post it too; one of those
+    /// once ended the wait with this library's number still where it was
+    /// (issue #739). The library moves `filesRevision` before it posts, so
+    /// only a post that finds the number moved counts.
+    private func libraryChange(after revision: Int) -> XCTestExpectation {
+        let library: LibraryService = library
+        return expectation(forNotification: .libraryDidChange, object: nil) { _ in
+            MainActor.assumeIsolated { library.filesRevision != revision }
+        }
+    }
+
     @discardableResult
     private func writeSaves(_ count: Int, for game: Game) throws -> URL {
         let dir = LibraryService.savesDirectory(forGameID: game.id)
@@ -594,7 +607,7 @@ final class UnbundledFreedoomTests: XCTestCase {
         let game = try game(of: phase1)
         library.startWatchingStore()
         let before = library.filesRevision
-        let posted = expectation(forNotification: .libraryDidChange, object: nil)
+        let posted = libraryChange(after: before)
         XCTAssertFalse(library.needsFreedoomDownload(game))
 
         try FileManager.default.removeItem(at: library.fileURL(for: phase1))   // not through the library
@@ -605,7 +618,7 @@ final class UnbundledFreedoomTests: XCTestCase {
 
         // And put back, as the Files app's undo, or a restore, would.
         let again = library.filesRevision
-        let postedAgain = expectation(forNotification: .libraryDidChange, object: nil)
+        let postedAgain = libraryChange(after: again)
         try makeWAD(magic: "IWAD", lumps: ["E1M1"]).write(to: library.fileURL(for: phase1))
         await fulfillment(of: [postedAgain], timeout: 10)
         XCTAssertNotEqual(library.filesRevision, again)
@@ -616,7 +629,7 @@ final class UnbundledFreedoomTests: XCTestCase {
     /// says so itself when it returns to the foreground.
     func testComingBackToTheForegroundRechecksTheFiles() async throws {
         let before = library.filesRevision
-        let posted = expectation(forNotification: .libraryDidChange, object: nil)
+        let posted = libraryChange(after: before)
         library.storeMayHaveChangedOnDisk()
         library.storeMayHaveChangedOnDisk()   // a burst is one change
         await fulfillment(of: [posted], timeout: 10)
