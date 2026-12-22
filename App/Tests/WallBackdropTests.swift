@@ -11,42 +11,134 @@ final class WallBackdropTests: XCTestCase {
 
     // MARK: Reduce Motion
 
-    /// With Reduce Motion on the pool shows NUKAGE1 and never changes: the
-    /// same frame at every moment across many of the engine's flat periods,
-    /// and a schedule that asks for no redraw after the first.
-    func testReduceMotionShowsNukage1AndNeverChanges() {
-        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
-        for tic in 0..<(8 * 3 * 4) {
-            let date = start.addingTimeInterval(Double(tic) / 35)
-            XCTAssertEqual(WallBackdrop.liquidFrame(at: date, reduceMotion: true), 0,
-                           "tic \(tic): Reduce Motion must hold NUKAGE1")
-        }
+    private func poolFrames() throws -> [CGImage] {
+        Composer.compose(layout(.wallAndPool), textures: try XCTUnwrap(WallBackdropTexture.loadSet()))
+    }
+
+    /// With Reduce Motion on the pool shows NUKAGE1 and never changes: no
+    /// animation at all, also when the setting is turned on while it moves.
+    func testReduceMotionShowsNukage1AndNeverChanges() throws {
         XCTAssertFalse(WallBackdrop.liquidAnimates(ground: .wallAndPool, reduceMotion: true))
-        let entries = Array(WallBackdrop.LiquidSchedule(animates: false)
-            .entries(from: start, mode: .normal).prefix(5))
-        XCTAssertEqual(entries, [start], "a still pool schedules one draw and no more")
+        let frames = try poolFrames()
+        let view = WallBackdropPictureView()
+        for movedBefore in [false, true] {
+            if movedBefore { view.show(frames, animates: true) }
+            view.show(frames, animates: false)
+            XCTAssertTrue(view.picture.contents as AnyObject === frames[0], "Reduce Motion must hold NUKAGE1")
+            XCTAssertNil(view.picture.animationKeys(), "a still pool has nothing to change it")
+        }
     }
 
     /// Without it, the pool shows NUKAGE1, 2 and 3 in turn, each for 8 tics
-    /// of 1/35 s, as the engine animates a flat.
-    func testLiquidCyclesAtTheEnginesFlatRate() {
+    /// of 1/35 s, as the engine animates a flat, three times over (about
+    /// 2 s), and then the animation is gone.
+    func testLiquidCyclesAtTheEnginesFlatRate() throws {
         XCTAssertEqual(WallBackdrop.liquidFrameInterval, 8.0 / 35.0, accuracy: 1e-12)
-        let period = WallBackdrop.liquidFrameInterval
-        let start = Date(timeIntervalSinceReferenceDate: (800_000_000 / period).rounded(.down) * period + period / 2)
-        let frames = (0..<6).map {
-            WallBackdrop.liquidFrame(at: start.addingTimeInterval(Double($0) * period), reduceMotion: false)
-        }
-        XCTAssertEqual(Set(frames), [0, 1, 2])
-        for (a, b) in zip(frames, frames.dropFirst()) {
-            XCTAssertEqual(b, (a + 1) % 3, "each frame follows the last: \(frames)")
-        }
         XCTAssertTrue(WallBackdrop.liquidAnimates(ground: .wallAndPool, reduceMotion: false))
         XCTAssertFalse(WallBackdrop.liquidAnimates(ground: .wall, reduceMotion: false),
                        "a wall with no pool never redraws")
-        let entries = Array(WallBackdrop.LiquidSchedule(animates: true)
-            .entries(from: start, mode: .normal).prefix(3))
-        XCTAssertEqual(entries.count, 3)
-        XCTAssertEqual(entries[2].timeIntervalSince(entries[1]), period, accuracy: 1e-6)
+        let frames = try poolFrames()
+        let view = WallBackdropPictureView()
+        view.show(frames, animates: true)
+        let turn = try XCTUnwrap(view.picture.animation(forKey: WallBackdropPictureView.animationKey)
+            as? CAKeyframeAnimation)
+        XCTAssertEqual(turn.keyPath, "contents")
+        XCTAssertEqual(turn.calculationMode, .discrete, "a frame is shown or not, never blended")
+        let values = try XCTUnwrap(turn.values)
+        XCTAssertEqual(values.count, 3)
+        for (value, frame) in zip(values, frames) { XCTAssertTrue(value as AnyObject === frame) }
+        let times = try XCTUnwrap(turn.keyTimes).map(\.doubleValue)
+        XCTAssertEqual(times.count, 4)
+        for (a, b) in zip(times, times.dropFirst()) {
+            XCTAssertEqual((b - a) * turn.duration, 8.0 / 35.0, accuracy: 1e-9)
+        }
+        XCTAssertEqual(turn.repeatCount, 3)
+        XCTAssertEqual(turn.duration * Double(turn.repeatCount), 9 * 8.0 / 35.0, accuracy: 1e-9,
+                       "three cycles of three frames: about 2 s")
+        XCTAssertTrue(turn.isRemovedOnCompletion, "a turn kept after its end would hold its last frame")
+    }
+
+    /// In a window, the pool turns, then settles on NUKAGE1, the frame Reduce
+    /// Motion shows, and stays settled after its window has been away, as it
+    /// is after Home and back, and when it is shown again.
+    func testThePoolTurnsBrieflyThenSettlesForGood() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let frames = try poolFrames()
+        let view = WallBackdropPictureView(frame: window.bounds)
+        window.addSubview(view)
+        /// The frames on screen over `seconds`, and whether a turn is still
+        /// running by its own clock at the end.
+        func watch(_ seconds: TimeInterval) -> (frames: Set<ObjectIdentifier>, turning: Bool) {
+            var seen = Set<ObjectIdentifier>()
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                if let contents = view.picture.presentation()?.contents {
+                    seen.insert(ObjectIdentifier(contents as AnyObject))
+                }
+            }
+            let turn = view.picture.animation(forKey: WallBackdropPictureView.animationKey)
+            let turning = turn.map { CACurrentMediaTime() < $0.beginTime + $0.duration * Double($0.repeatCount) }
+            return (seen, turning ?? false)
+        }
+        view.show(frames, animates: true)
+        XCTAssertEqual(watch(0.8).frames.count, 3, "the pool did not show NUKAGE1, 2 and 3 in turn")
+        _ = watch(3 * 3 * WallBackdrop.liquidFrameInterval - 0.8 + 0.2)
+        var after = watch(1)
+        XCTAssertEqual(after.frames, [ObjectIdentifier(frames[0])], "the pool did not settle on NUKAGE1")
+        XCTAssertFalse(after.turning, "the pool is still turning after its turn")
+        view.removeFromSuperview()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        window.addSubview(view)
+        view.show(frames, animates: true)
+        after = watch(1)
+        XCTAssertEqual(after.frames, [ObjectIdentifier(frames[0])], "the pool turned again after its window was away")
+        XCTAssertFalse(after.turning)
+    }
+
+    /// A picture shown during the turn, as the shelf's first layout passes
+    /// show several, carries the turn on to the same end; one shown after it,
+    /// as a fold, rotation or resize shows, stays settled.
+    func testAPictureShownDuringTheTurnEndsItOnTimeAndOneShownAfterStaysStill() throws {
+        let first = try poolFrames()
+        let textures = try XCTUnwrap(WallBackdropTexture.loadSet())
+        let second = Composer.compose(Composer.Layout(points: CGSize(width: 440, height: 956), ground: .wallAndPool,
+                                                      darkening: 0), textures: textures)
+        let third = Composer.compose(Composer.Layout(points: CGSize(width: 956, height: 440), ground: .wallAndPool,
+                                                     darkening: 0), textures: textures)
+        let view = WallBackdropPictureView()
+        var clock: CFTimeInterval = 1000
+        view.now = { clock }
+        view.show(first, animates: true)
+        let turn = try XCTUnwrap(view.picture.animation(forKey: WallBackdropPictureView.animationKey))
+        XCTAssertEqual(turn.beginTime, 1000)
+        let length = turn.duration * Double(turn.repeatCount)
+        clock += length / 2
+        view.show(second, animates: true)
+        let carried = try XCTUnwrap(view.picture.animation(forKey: WallBackdropPictureView.animationKey)
+            as? CAKeyframeAnimation, "a new picture in the middle of the turn stopped it")
+        XCTAssertEqual(carried.beginTime, 1000, "the turn started over")
+        XCTAssertTrue(carried.values?.first as AnyObject === second[0])
+        clock = 1000 + length + 0.01
+        view.show(third, animates: true)
+        XCTAssertNil(view.picture.animationKeys(), "a picture shown after the turn turned again")
+        XCTAssertTrue(view.picture.contents as AnyObject === third[0])
+    }
+
+    /// The picture covers its view at 2 pt per texel with the lamp in the
+    /// middle, and a smaller one is stretched to cover.
+    func testThePictureCoversItsView() throws {
+        let frames = try poolFrames()   // 208 x 448 texels
+        let view = WallBackdropPictureView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        view.show(frames, animates: false)
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.picture.frame, CGRect(x: -7, y: 0, width: 416, height: 896))
+        view.frame.size = CGSize(width: 832, height: 874)
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.picture.frame, CGRect(x: 0, y: 0, width: 832, height: 1792))
     }
 
     // MARK: Light levels
@@ -65,6 +157,99 @@ final class WallBackdropTests: XCTestCase {
         let exact = Composer.Layout(points: CGSize(width: 384, height: 64), ground: .wall, darkening: 0)
         XCTAssertEqual(exact.width, 192, "a size already on a course is not rounded further")
         XCTAssertEqual(exact.height, 32)
+    }
+
+    /// A pool put at a height of the caller's starts on the next whole course
+    /// down, stays inside the backdrop, and is ignored on a bare wall.
+    func testThePoolStartsOnTheNextCourseBelowWhereItIsPut() {
+        func horizon(_ top: CGFloat?, _ ground: WallBackdrop.Ground = .wallAndPool) -> Int {
+            Composer.Layout(points: CGSize(width: 402, height: 874), ground: ground,
+                            darkening: 0, poolTop: top).horizon
+        }
+        XCTAssertEqual(horizon(nil), 448 - 448 / 3, "the bottom third")
+        XCTAssertEqual(horizon(640), 320)
+        XCTAssertEqual(horizon(641), 336)
+        XCTAssertEqual(horizon(5000), 448)
+        XCTAssertEqual(horizon(640, .wall), 448)
+    }
+
+    /// One size cached with its pool at two heights: the nearer pool stands in.
+    func testNearestPrefersTheNearerPool() async {
+        for order in [[448.0, 640.0], [640.0, 448.0]] {
+            let cache = blankCache()
+            func at(_ top: CGFloat) -> Composer.Layout {
+                Composer.Layout(points: CGSize(width: 402, height: 874), ground: .wallAndPool,
+                                darkening: 0, poolTop: top)
+            }
+            for top in order { _ = await cache.frames(for: at(top)) }
+            let want = cache.cached(at(640))?.images.first
+            XCTAssertTrue(cache.nearest(to: at(608))?.images.first === want, "cached in the order \(order)")
+        }
+    }
+
+    private func pool(at top: CGFloat) -> Composer.Layout {
+        Composer.Layout(points: CGSize(width: 402, height: 874), ground: .wallAndPool, darkening: 0, poolTop: top)
+    }
+
+    /// A cached pool that starts higher than the new layout allows is not
+    /// lent: it would be behind what that layout keeps clear of its pool.
+    /// With no pool in the new layout, only a bare wall is.
+    func testAPoolThatStartsTooHighIsNeverBorrowed() async {
+        let cache = blankCache()
+        _ = await cache.frames(for: pool(at: 608))
+        XCTAssertNil(cache.nearest(to: pool(at: 640)), "its pool starts a course higher")
+        XCTAssertNil(cache.nearest(to: pool(at: 704), highestPool: 305), "and above the row it must clear")
+        XCTAssertNotNil(cache.nearest(to: pool(at: 704), highestPool: 304), "but just below that row it may")
+        XCTAssertNotNil(cache.nearest(to: pool(at: 576)), "a lower pool is in nobody's way")
+        XCTAssertNil(cache.nearest(to: layout(.wall)), "no pool is allowed at all")
+        _ = await cache.frames(for: pool(at: 5000))
+        XCTAssertNil(cache.nearest(to: layout(.wall)), "whatever its height")
+        let wall = await cache.frames(for: size(700, .wall))
+        XCTAssertTrue(cache.nearest(to: layout(.wall))?.images.first === wall?.images.first)
+    }
+
+    /// The same rule for the picture already on screen, and the picture of the
+    /// layout asked for last always ends up there.
+    func testTheViewEndsWithTheLastLayoutsPictureAndNeverShowsAPoolTooHigh() async throws {
+        let cache = blankCache()
+        let view = WallBackdropPictureView()
+        view.cache = cache
+        // The pool's one turn is timed by this clock, not by how long
+        // composing these layouts takes.
+        var clock = CACurrentMediaTime()
+        view.now = { clock }
+        func settle(on layout: Composer.Layout) async throws {
+            let deadline = Date().addingTimeInterval(10)
+            while view.shown != layout, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(view.shown, layout)
+            let exact = try XCTUnwrap(cache.cached(layout)?.images.first)
+            XCTAssertTrue(view.picture.contents as AnyObject === exact)
+        }
+        view.want(pool(at: 608), animates: true)
+        XCTAssertNil(view.picture.contents, "nothing is cached: the flat page colour")
+        try await settle(on: pool(at: 608))
+        // Lower, but the row ends above the pool on screen: that one stays.
+        view.want(pool(at: 640), poolLimit: 600, animates: true)
+        XCTAssertEqual(view.shown, pool(at: 608))
+        // The row ends below it: gone at once, not when the next is ready.
+        view.want(pool(at: 704), poolLimit: 690, animates: true)
+        XCTAssertNil(view.shown)
+        XCTAssertNil(view.picture.contents, "a pool behind the row")
+        XCTAssertNil(view.picture.animationKeys())
+        // Several layouts in one frame, the last with no pool.
+        view.want(pool(at: 736), animates: true)
+        view.want(layout(.wall), animates: false)
+        XCTAssertNil(view.picture.contents)
+        try await settle(on: layout(.wall))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(view.shown, layout(.wall), "a layout already passed replaced it")
+        // A bare wall may wait for any pool. This one comes after the pool's
+        // turn, so it holds still.
+        clock += 3 * 3 * WallBackdrop.liquidFrameInterval
+        view.want(pool(at: 704), animates: true)
+        XCTAssertEqual(view.shown, layout(.wall))
+        try await settle(on: pool(at: 704))
+        XCTAssertNil(view.picture.animationKeys(), "a pool shown after the turn moved")
     }
 
     // MARK: Resizing

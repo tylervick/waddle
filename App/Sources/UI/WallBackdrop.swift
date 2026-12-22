@@ -16,9 +16,11 @@ import UIKit
 ///   lays a floor: one distance and one light level per row, 0 near to 7 far.
 /// - It is composed once per window size into images (`WallBackdropCache`),
 ///   off the main thread and at a size rounded up to whole brick courses, so
-///   a resize recomposes once per 32 pt and never stalls a frame; the liquid
-///   moves by showing NUKAGE1, 2 and 3 in turn at the engine's flat
-///   rate, and with Reduce Motion on it shows NUKAGE1 and does not change.
+///   a resize recomposes once per 32 pt and never stalls a frame. When the
+///   pool first appears it turns, showing NUKAGE1, 2 and 3 in turn at the
+///   engine's flat rate for a few cycles, then settles on NUKAGE1 for good
+///   (the owner, on the Duo: the moving acid was distracting). With Reduce
+///   Motion on it shows NUKAGE1 and never changes.
 ///
 /// Decoration only: hidden from VoiceOver, under the safe area, and the same
 /// in light and dark system settings (the strips are universal images).
@@ -35,66 +37,28 @@ struct WallBackdrop: View {
     /// `WallBackdropComposer.maxDarkening`: a sheet or settings screen sits a
     /// few steps darker than the shelf.
     var darkening: Int = 0
+    /// Where the pool starts, in points below the backdrop's top, moved down
+    /// to the next whole brick course. Nil is the bottom third. Read only with
+    /// `.wallAndPool`: the shelf puts the pool below its first tile row.
+    var poolTop: CGFloat?
+
+    /// The highest a borrowed picture's pool may start, in points below the
+    /// backdrop's top, while this layout's own is composed: the shelf's first
+    /// tile row ends there. Nil is where this layout's own pool starts.
+    var poolLimit: CGFloat?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The frames last composed for this view, shown while a new size is
-    /// composed off the main thread. With none yet, the nearest size already
-    /// cached stands in (stretched); only the very first backdrop of a session
-    /// shows the flat page colour for its first composition.
-    @State private var latest: WallBackdropFrames?
 
     var body: some View {
         GeometryReader { proxy in
-            let size = proxy.size
-            let layout = WallBackdropComposer.Layout(points: size, ground: ground, darkening: darkening)
-            let frames = WallBackdropCache.shared.cached(layout) ?? latest
-                ?? WallBackdropCache.shared.nearest(to: layout)
-            let animates = Self.liquidAnimates(ground: ground, reduceMotion: reduceMotion)
-            TimelineView(LiquidSchedule(animates: animates)) { context in
-                let frame = Self.liquidFrame(at: context.date, reduceMotion: reduceMotion)
-                if let frames, let image = frames.images.indices.contains(frame)
-                    ? frames.images[frame] : frames.images.first {
-                    Self.draw(image, in: size)
-                } else {
-                    Color.appBackground
-                }
-            }
-            .task(id: layout) {
-                // A size the window has already passed is cancelled: its
-                // frames, if they arrive at all, must not replace the ones
-                // for the size on screen.
-                guard let composed = await WallBackdropCache.shared.frames(for: layout),
-                      !Task.isCancelled else { return }
-                latest = composed
-            }
+            WallBackdropPicture(
+                layout: WallBackdropComposer.Layout(points: proxy.size, ground: ground, darkening: darkening,
+                                                    poolTop: poolTop),
+                poolLimit: poolLimit,
+                animates: Self.liquidAnimates(ground: ground, reduceMotion: reduceMotion))
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
-    }
-
-    /// An image composed for this size covers it at 2 pt per texel: drawn at
-    /// that scale, centred across (so the lamp stays in the middle) on a whole
-    /// point, and cut at the bottom. One composed for an earlier, smaller size
-    /// is stretched to cover until this size's is ready.
-    @ViewBuilder
-    private static func draw(_ image: CGImage, in size: CGSize) -> some View {
-        let natural = CGSize(width: CGFloat(image.width) * WallBackdropComposer.pointsPerTexel,
-                             height: CGFloat(image.height) * WallBackdropComposer.pointsPerTexel)
-        if natural.width >= size.width && natural.height >= size.height {
-            Image(decorative: image, scale: 1 / WallBackdropComposer.pointsPerTexel)
-                .interpolation(.none)
-                .frame(width: natural.width, height: natural.height)
-                .offset(x: -((natural.width - size.width) / 2).rounded(.down))
-                .frame(width: size.width, height: size.height, alignment: .topLeading)
-                .clipped()
-        } else {
-            Image(decorative: image, scale: 1 / WallBackdropComposer.pointsPerTexel)
-                .resizable()
-                .interpolation(.none)
-                .scaledToFill()
-                .frame(width: size.width, height: size.height, alignment: .top)
-                .clipped()
-        }
     }
 
     // MARK: The liquid's clock
@@ -102,36 +66,180 @@ struct WallBackdrop: View {
     /// The engine animates a flat every 8 tics of 1/35 s (`P_UpdateSpecials`).
     static let liquidFrameInterval: TimeInterval = 8.0 / 35.0
 
-    /// Which of NUKAGE1, 2, 3 (0, 1, 2) shows at `date`. With Reduce Motion on
-    /// it is always NUKAGE1: the pool holds still.
-    static func liquidFrame(at date: Date, reduceMotion: Bool) -> Int {
-        if reduceMotion { return 0 }
-        let step = Int((date.timeIntervalSinceReferenceDate / liquidFrameInterval).rounded(.down))
-        return ((step % 3) + 3) % 3
-    }
+    /// How many times the pool shows NUKAGE1, 2 and 3 before it settles:
+    /// about 2 s.
+    static let liquidTurns = 3
 
-    /// Whether the view schedules any redraw at all: only a pool moves, and
-    /// not with Reduce Motion on.
+    /// Whether anything may move at all: only a pool does, briefly, and not
+    /// with Reduce Motion on.
     static func liquidAnimates(ground: Ground, reduceMotion: Bool) -> Bool {
         ground == .wallAndPool && !reduceMotion
     }
+}
 
-    /// The engine's flat rate while the pool moves; one entry, and so no
-    /// redraw after it, while it does not.
-    struct LiquidSchedule: TimelineSchedule {
-        let animates: Bool
+/// Draws the composed frames, and turns the liquid's in Core Animation rather
+/// than in SwiftUI. A `TimelineView` did it until #709 put the backdrop behind
+/// the shelf: each of its ticks updated the shelf's own view graph, and a tap
+/// on a tile's open context menu was swallowed about one time in three
+/// (`docs/learnings/a-ticking-view-swallows-menu-taps.md`).
+///
+/// The view asks for its own picture too. A `.task(id:)` did, and SwiftUI never
+/// started it for the last of several layouts in one frame
+/// (`docs/learnings/task-id-misses-the-last-change-in-a-frame.md`).
+private struct WallBackdropPicture: UIViewRepresentable {
+    let layout: WallBackdropComposer.Layout
+    let poolLimit: CGFloat?
+    let animates: Bool
 
-        func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
-            guard animates else { return AnyIterator([startDate].makeIterator()) }
-            let interval = WallBackdrop.liquidFrameInterval
-            // On the global grid, so two backdrops on screen change together.
-            let first = (startDate.timeIntervalSinceReferenceDate / interval).rounded(.down) * interval
-            var next = Date(timeIntervalSinceReferenceDate: first)
-            return AnyIterator {
-                defer { next = next.addingTimeInterval(interval) }
-                return next
+    func makeUIView(context: Context) -> WallBackdropPictureView { WallBackdropPictureView() }
+
+    func updateUIView(_ view: WallBackdropPictureView, context: Context) {
+        view.want(layout, poolLimit: poolLimit, animates: animates)
+    }
+
+    static func dismantleUIView(_ view: WallBackdropPictureView, coordinator: ()) {
+        view.stopWaiting()
+    }
+}
+
+final class WallBackdropPictureView: UIView {
+    static let animationKey = "liquid"
+    let picture = CALayer()
+    var cache = WallBackdropCache.shared
+    private var images: [CGImage] = []
+    private var animates = false
+    /// The layout the picture on screen was composed for, and the one asked
+    /// for last: the same, except while the latter is being composed.
+    private(set) var shown: WallBackdropComposer.Layout?
+    private var wanted: WallBackdropComposer.Layout?
+    private var waiting: Task<Void, Never>?
+    /// When the pool's one turn began: the first time this view showed a pool
+    /// that may move. Nil until then.
+    private(set) var turnBegan: CFTimeInterval?
+    /// The clock the turn is timed by; tests move it.
+    var now: () -> CFTimeInterval = CACurrentMediaTime
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        // Until there is a picture that may be shown.
+        backgroundColor = UIColor(Color.appBackground)
+        isUserInteractionEnabled = false
+        // Nearest-neighbour: a texel is a square of whole pixels.
+        picture.magnificationFilter = .nearest
+        picture.minificationFilter = .nearest
+        layer.addSublayer(picture)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Shows `layout`'s picture: at once if it is composed already, else as
+    /// soon as it is, whatever was asked for before. Until then the picture on
+    /// screen stays, or the nearest cached one stands in, but only one whose
+    /// pool starts no higher than `poolLimit` (nil: than `layout`'s own). With
+    /// none, the flat page colour shows.
+    func want(_ layout: WallBackdropComposer.Layout, poolLimit: CGFloat? = nil, animates: Bool) {
+        if wanted != layout {
+            stopWaiting()
+            wanted = layout
+        }
+        if let exact = cache.cached(layout) {
+            stopWaiting()
+            show(exact, animates: animates)
+            return
+        }
+        if shown == layout {
+            show(images, animates: animates)
+            return
+        }
+        let limit = poolLimit.map { Int(($0 / WallBackdropComposer.pointsPerTexel).rounded(.up)) }
+        if let shown, shown.canStandIn(for: layout, highestPool: limit) {
+            show(images, animates: animates)
+        } else if let near = cache.nearest(to: layout, highestPool: limit) {
+            show(near, animates: animates)
+        } else {
+            shown = nil
+            show([], animates: false)
+        }
+        self.animates = animates
+        guard waiting == nil else { return }
+        waiting = Task { [weak self, cache] in
+            guard let composed = await cache.frames(for: layout), !Task.isCancelled,
+                  let self, self.wanted == layout else { return }
+            self.waiting = nil
+            self.show(composed, animates: self.animates)
+        }
+    }
+
+    func stopWaiting() {
+        waiting?.cancel()
+        waiting = nil
+    }
+
+    private func show(_ frames: WallBackdropFrames, animates: Bool) {
+        shown = frames.layout
+        show(frames.images, animates: animates)
+    }
+
+    /// The first image, and with `animates` each of them in turn until the
+    /// pool's one turn is over. That turn begins the first time a pool that
+    /// may move is shown; pictures shown during it (the shelf's first layout
+    /// passes) carry it on to the same end, and any shown after it (Home and
+    /// back, a fold, a rotation, a resize) stay settled. Asked again for what
+    /// it already shows it changes nothing, so the liquid does not start over.
+    func show(_ images: [CGImage], animates: Bool) {
+        let same = images.count == self.images.count && zip(images, self.images).allSatisfy { $0 === $1 }
+        guard !same || animates != self.animates else { return }
+        self.images = images
+        self.animates = animates
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        picture.contents = images.first
+        picture.removeAnimation(forKey: Self.animationKey)
+        if animates, images.count > 1 {
+            let now = now()
+            let began = turnBegan ?? now
+            turnBegan = began
+            let turn = Self.liquid(images, beginTime: began)
+            if now < began + turn.duration * Double(turn.repeatCount) {
+                picture.add(turn, forKey: Self.animationKey)
             }
         }
+        CATransaction.commit()
+        setNeedsLayout()
+    }
+
+    /// NUKAGE1, 2 and 3 in turn at the engine's flat rate, `liquidTurns`
+    /// times from `beginTime`. Then it is removed, and the layer's own
+    /// contents, NUKAGE1, stay: the settled pool is Reduce Motion's.
+    static func liquid(_ images: [CGImage], beginTime: CFTimeInterval) -> CAKeyframeAnimation {
+        let turn = CAKeyframeAnimation(keyPath: "contents")
+        turn.values = images
+        turn.calculationMode = .discrete
+        // Discrete: one more time than there are values.
+        turn.keyTimes = (0...images.count).map { NSNumber(value: Double($0) / Double(images.count)) }
+        turn.duration = WallBackdrop.liquidFrameInterval * Double(images.count)
+        turn.repeatCount = Float(WallBackdrop.liquidTurns)
+        turn.beginTime = beginTime
+        return turn
+    }
+
+    /// An image composed for this size covers it at 2 pt per texel: drawn at
+    /// that scale, centred across (so the lamp stays in the middle) on a whole
+    /// point, and cut at the bottom. One composed for an earlier, smaller size
+    /// is stretched to cover until this size's is ready.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let image = images.first else { return }
+        var size = CGSize(width: CGFloat(image.width) * WallBackdropComposer.pointsPerTexel,
+                          height: CGFloat(image.height) * WallBackdropComposer.pointsPerTexel)
+        let stretch = max(1, bounds.width / size.width, bounds.height / size.height)
+        size = CGSize(width: size.width * stretch, height: size.height * stretch)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        picture.frame = CGRect(origin: CGPoint(x: -((size.width - bounds.width) / 2).rounded(.down), y: 0), size: size)
+        CATransaction.commit()
     }
 }
 
@@ -241,30 +349,40 @@ enum WallBackdropComposer {
         let height: Int
         let ground: WallBackdrop.Ground
         let darkening: Int
+        /// The first row of the pool, or `height` with no pool.
+        let horizon: Int
 
-        init(width: Int, height: Int, ground: WallBackdrop.Ground, darkening: Int) {
+        init(width: Int, height: Int, ground: WallBackdrop.Ground, darkening: Int, horizon: Int? = nil) {
             self.width = max(1, width)
             self.height = max(1, height)
             self.ground = ground
             self.darkening = min(max(darkening, 0), WallBackdropComposer.maxDarkening)
+            self.horizon = ground == .wallAndPool
+                ? min(max(horizon ?? self.height - self.height / 3, 1), self.height)
+                : self.height
         }
 
         /// Texels enough to cover `points`, rounded up to whole brick
         /// courses (16 texels, 32 pt) both ways. A window being resized, or a
         /// sheet's detent being dragged, so composes once per 32 pt it
         /// crosses, not once per point.
-        init(points: CGSize, ground: WallBackdrop.Ground, darkening: Int) {
+        init(points: CGSize, ground: WallBackdrop.Ground, darkening: Int, poolTop: CGFloat? = nil) {
             func texels(_ length: CGFloat) -> Int {
                 let exact = Int((max(length, 1) / pointsPerTexel).rounded(.up))
                 return (exact + quantum - 1) / quantum * quantum
             }
             self.init(width: texels(points.width), height: texels(points.height),
-                      ground: ground, darkening: darkening)
+                      ground: ground, darkening: darkening, horizon: poolTop.map(texels))
         }
 
-        /// The first row of the pool, or `height` with no pool.
-        var horizon: Int {
-            ground == .wallAndPool ? height - height / 3 : height
+        /// Whether this layout's picture may be shown while `other`'s is
+        /// composed: only if its pool starts no higher than row `highestPool`
+        /// (nil: than `other`'s own), so it is never behind what `other` keeps
+        /// clear of it. A wall has no pool to be in the way; over one, only a
+        /// wall will do. Stretching a picture only moves its pool down.
+        func canStandIn(for other: Layout, highestPool: Int? = nil) -> Bool {
+            if ground == .wall { return true }
+            return other.ground == .wallAndPool && horizon >= highestPool ?? other.horizon
         }
 
         var lampColumn: Int { width / 2 }
@@ -374,6 +492,7 @@ enum WallBackdropComposer {
 /// One size's composed frames: one image with no pool, else one per liquid
 /// frame. CGImages are immutable, so the frames cross from the composing task.
 struct WallBackdropFrames: @unchecked Sendable {
+    let layout: WallBackdropComposer.Layout
     let images: [CGImage]
 }
 
@@ -419,12 +538,20 @@ final class WallBackdropCache {
     /// darkening, to stand in until `layout`'s own are composed. Never composes.
     /// Of two equally near, the larger wins, so the stand-in is cropped
     /// rather than stretched; the order never depends on the dictionary's.
-    func nearest(to layout: WallBackdropComposer.Layout) -> WallBackdropFrames? {
-        func rank(_ l: WallBackdropComposer.Layout) -> (distance: Int, smallness: Int, width: Int) {
-            (abs(l.width - layout.width) + abs(l.height - layout.height), -(l.width * l.height), -l.width)
+    /// One whose pool starts too high is never lent (`Layout.canStandIn`).
+    func nearest(to layout: WallBackdropComposer.Layout, highestPool: Int? = nil) -> WallBackdropFrames? {
+        // One size can be cached with its pool at several heights, so those
+        // last two break the ties the sizes leave.
+        func rank(_ l: WallBackdropComposer.Layout)
+            -> (distance: Int, smallness: Int, width: Int, poolDistance: Int, horizon: Int) {
+            (abs(l.width - layout.width) + abs(l.height - layout.height), -(l.width * l.height), -l.width,
+             abs(l.horizon - layout.horizon), -l.horizon)
         }
         return frames.keys
-            .filter { $0.ground == layout.ground && $0.darkening == layout.darkening }
+            .filter {
+                $0.ground == layout.ground && $0.darkening == layout.darkening
+                    && $0.canStandIn(for: layout, highestPool: highestPool)
+            }
             .min { rank($0) < rank($1) }
             .flatMap { frames[$0] }
     }
@@ -442,7 +569,7 @@ final class WallBackdropCache {
             let compose = self.compose
             job = Job(Task.detached(priority: .userInitiated) {
                 let images = compose(layout, textures)
-                return Task.isCancelled ? nil : WallBackdropFrames(images: images)
+                return Task.isCancelled ? nil : WallBackdropFrames(layout: layout, images: images)
             })
             inFlight[layout] = job
         }
