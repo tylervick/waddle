@@ -12,29 +12,13 @@
 # missed the last one -- which would have provisioned RealWADTests' fixtures
 # onto a different simulator from the one `mise run test` runs them on.
 #
-# ci.yml's env block is the source of truth. It carries the phone,
-# SIMULATOR_DEVICE, and two runtimes, each named for what runs on it:
+# ci.yml's env block is the source of truth: SIMULATOR_DEVICE and
+# SIMULATOR_OS. Everything else must say the same thing:
 #
-#   SIMULATOR_OS      the unit tests' runtime, which ci.yml's own legs read.
-#   SIMULATOR_OS_UI   the UI tests' runtime. ci.yml does not read it; it is
-#                     declared there so that one file says what both are.
-#
-# Two on purpose since 2026-12-20: the unit tests moved to iOS 27.2 to get
-# away from a runner stall, and two UI tests fail on 27.2 (issues #730 and
-# #731), so the UI tests stay behind until those are fixed. When the two
-# values are the same again this guard needs no change. What it refuses is a
-# place that says neither the value it is held to nor, by accident, the
-# other pin's: there is no third value, and a UI workflow moved without
-# SIMULATOR_OS_UI is as stale as one left behind.
-#
-# Everything else must say the same thing:
-#
-#   1. .github/workflows/ui-tests.yml pins the same device, and its own
-#      SIMULATOR_OS is ci.yml's SIMULATOR_OS_UI.
+#   1. .github/workflows/ui-tests.yml pins the same two values.
 #   2. Scripts/check-red-green.sh defaults RG_DESTINATION to that device AND
-#      to SIMULATOR_OS_UI (its suite's stubbed simulator list follows the
-#      default; the suite itself fails if those two part), and assigns it
-#      nowhere else.
+#      that OS (its suite's stubbed simulator list follows the default; the
+#      suite itself fails if those two part), and assigns it nowhere else.
 #   3. mise.toml's whole-scheme leg names that device.
 #   4. README.md's copy of that command names that device.
 #   5. Scripts/provision-test-wads.sh defaults to that device, so the
@@ -152,7 +136,6 @@ dispatch_device_defaults() { # file
 
 read_pin "$CI_FILE" SIMULATOR_DEVICE; device="$PIN"
 read_pin "$CI_FILE" SIMULATOR_OS; os="$PIN"
-read_pin "$CI_FILE" SIMULATOR_OS_UI; ui_os="$PIN"
 # Without the source of truth there is nothing to compare the rest against.
 finish_if_violations
 
@@ -162,8 +145,8 @@ if [ -n "$PIN" ] && [ "$PIN" != "$device" ]; then
     err "$UI_FILE pins SIMULATOR_DEVICE \"$PIN\", but ci.yml pins \"$device\""
 fi
 read_pin "$UI_FILE" SIMULATOR_OS
-if [ -n "$PIN" ] && [ "$PIN" != "$ui_os" ]; then
-    err "$UI_FILE pins SIMULATOR_OS \"$PIN\", but ci.yml pins SIMULATOR_OS_UI \"$ui_os\""
+if [ -n "$PIN" ] && [ "$PIN" != "$os" ]; then
+    err "$UI_FILE pins SIMULATOR_OS \"$PIN\", but ci.yml pins \"$os\""
 fi
 
 # 2. check-red-green.sh's default. Matched as the whole assignment so a
@@ -171,12 +154,12 @@ fi
 #    one line may begin `RG_DESTINATION=`: a later reassignment would win over
 #    a correct default line. grep -c exits 1 on a count of zero, which is an
 #    answer here, not a failure; the file was proven readable above.
-want="RG_DESTINATION=\"\${RG_DESTINATION:-platform=iOS Simulator,name=$device,OS=$ui_os}\""
+want="RG_DESTINATION=\"\${RG_DESTINATION:-platform=iOS Simulator,name=$device,OS=$os}\""
 assignments="$(grep -c '^RG_DESTINATION=' "$RG_FILE" || true)"
 if [ "$assignments" -gt 1 ]; then
     err "$RG_FILE assigns RG_DESTINATION on $assignments lines; expected only the default: $want"
 elif ! grep -Fxq "$want" "$RG_FILE"; then
-    err "$RG_FILE does not default to ci.yml's simulator and SIMULATOR_OS_UI; expected the line: $want"
+    err "$RG_FILE does not default to ci.yml's simulator; expected the line: $want"
 fi
 
 # 3 and 4. The whole-scheme `xcodebuild ... test` leg, in mise.toml and in the
@@ -220,4 +203,4 @@ if [ -n "$PIN" ] && [ "$PIN" != "$device" ]; then
 fi
 
 finish_if_violations
-echo "check-simulator-pins: ok - \"$device\" in ci.yml, ui-tests.yml (pin and dispatch default), check-red-green.sh, mise.toml, README.md (command and dispatch default) and provision-test-wads.sh; iOS $os for the unit tests in ci.yml, iOS $ui_os for the UI tests in ui-tests.yml and check-red-green.sh"
+echo "check-simulator-pins: ok - \"$device\" (iOS $os) in ci.yml, ui-tests.yml (pin and dispatch default), check-red-green.sh, mise.toml, README.md (command and dispatch default) and provision-test-wads.sh"

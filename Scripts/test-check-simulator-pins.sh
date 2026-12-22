@@ -22,9 +22,7 @@ pass() { echo "ok - $1"; }
 # workflows carry the iPad and Duo pins and a `${{ env... }}` use, mise.toml
 # carries the iPad leg, and the dispatch inputs carry a second input with its
 # own default, because those are the lines a loose match would mistake for
-# the phone's. The unit tests' and the UI tests' runtimes differ, as they do
-# in the repository, so a guard that held a place to the wrong one of the two
-# pins would fail the first case.
+# the phone's.
 make_fixture() { # dir
     mkdir -p "$1"
     cat > "$1/ci.yml" <<'CI'
@@ -32,7 +30,6 @@ env:
   XCODE_VERSION: "27.1"
   # SIMULATOR_OS: "26.2" was the pin before the bump.
   SIMULATOR_OS: "27.2"
-  SIMULATOR_OS_UI: "27.0"
   SIMULATOR_DEVICE: "iPhone 18 Pro"
   SIMULATOR_DEVICE_IPAD: "iPad Pro 13-inch (M4)"
   SIMULATOR_DEVICE_DUO: "iPhone Duo"
@@ -56,13 +53,13 @@ on:
         required: false
         default: ""
 env:
-  SIMULATOR_OS: "27.0"
+  SIMULATOR_OS: "27.2"
   SIMULATOR_DEVICE: "iPhone 18 Pro"
 UI
     cat > "$1/check-red-green.sh" <<'RG'
 #!/bin/bash
 # Overridable so the hermetic suite never needs a real simulator.
-RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0}"
+RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2}"
 RG
     cat > "$1/mise.toml" <<'MISE'
 run = """
@@ -135,19 +132,10 @@ expect_refusal() { # dir needle label
 make_fixture "$TMP/good"
 out="$(check "$TMP/good" 2>&1)" || fail "refused a consistent tree; got: $out"
 case "$out" in
-    *'"iPhone 18 Pro" in ci.yml'*'iOS 27.2 for the unit tests'*'iOS 27.0 for the UI tests'*) ;;
-    *) fail "did not report the pins it read; got: $out" ;;
+    *'"iPhone 18 Pro" (iOS 27.2)'*) ;;
+    *) fail "did not report the pin it read; got: $out" ;;
 esac
 pass "a tree where every file names ci.yml's simulator is accepted"
-
-# 1b. The two runtimes the same again, as they were before 2026-12-20 and
-#     will be once the UI tests follow -> exit 0, with no change to the guard.
-make_fixture "$TMP/same"
-edit "$TMP/same/ci.yml" '/^  SIMULATOR_OS_UI: /s/27\.0/27.2/'
-edit "$TMP/same/ui-tests.yml" '/^  SIMULATOR_OS: /s/27\.0/27.2/'
-edit "$TMP/same/check-red-green.sh" 's/OS=27\.0}/OS=27.2}/'
-out="$(check "$TMP/same" 2>&1)" || fail "refused a tree whose two runtimes are the same; got: $out"
-pass "a tree whose unit and UI runtimes are the same is accepted"
 
 # 2. provision-test-wads.sh left on the old phone. This is the defect PR
 #    #404's review found: the documented no-argument provisioning step put
@@ -231,22 +219,15 @@ pass "a red-green default on another phone is refused"
 #     not exist on every runtime, so a device-only comparison would pass a
 #     destination xcodebuild cannot resolve.
 make_fixture "$TMP/rgos"
-sed 's/OS=27.0}/OS=26.2}/' "$TMP/rgos/check-red-green.sh" > "$TMP/rgos/rg.new"
+sed 's/OS=27.2}/OS=27.0}/' "$TMP/rgos/check-red-green.sh" > "$TMP/rgos/rg.new"
 mv "$TMP/rgos/rg.new" "$TMP/rgos/check-red-green.sh"
 expect_refusal "$TMP/rgos" "check-red-green.sh does not default" "stale red-green OS"
 pass "a red-green default on another OS is refused"
 
-# 5e. The default moved to the unit tests' runtime, the other pin in the
-#     same file: it reads like a pin and is not the one this line is held to.
-make_fixture "$TMP/rgunit"
-edit "$TMP/rgunit/check-red-green.sh" 's/OS=27\.0}/OS=27.2}/'
-expect_refusal "$TMP/rgunit" "check-red-green.sh does not default" "red-green default on the unit runtime"
-pass "a red-green default on the unit tests' runtime is refused"
-
 # 5c. The right destination only in a comment, the live default stale: what a
 #     half-finished edit leaves behind.
 make_fixture "$TMP/rgcomment"; leave_behind "$TMP/rgcomment/check-red-green.sh"
-echo '# was: RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0}"' \
+echo '# was: RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2}"' \
     >> "$TMP/rgcomment/check-red-green.sh"
 expect_refusal "$TMP/rgcomment" "check-red-green.sh does not default" "red-green default in a comment"
 pass "the right default in a comment does not satisfy the check"
@@ -265,32 +246,10 @@ make_fixture "$TMP/uidev"
 edit "$TMP/uidev/ui-tests.yml" '/^  SIMULATOR_DEVICE: /s/iPhone 18 Pro/iPhone 17 Pro/'
 expect_refusal "$TMP/uidev" 'ui-tests.yml pins SIMULATOR_DEVICE "iPhone 17 Pro"' "stale ui-tests device"
 make_fixture "$TMP/uios"
-sed 's/SIMULATOR_OS: "27.0"/SIMULATOR_OS: "26.2"/' "$TMP/uios/ui-tests.yml" > "$TMP/uios/ui.new"
+sed 's/SIMULATOR_OS: "27.2"/SIMULATOR_OS: "27.0"/' "$TMP/uios/ui-tests.yml" > "$TMP/uios/ui.new"
 mv "$TMP/uios/ui.new" "$TMP/uios/ui-tests.yml"
-expect_refusal "$TMP/uios" 'ui-tests.yml pins SIMULATOR_OS "26.2"' "stale ui-tests OS"
+expect_refusal "$TMP/uios" 'ui-tests.yml pins SIMULATOR_OS "27.0", but ci.yml pins "27.2"' "stale ui-tests OS"
 pass "ui-tests.yml on another device or OS is refused"
-
-# 6e. ui-tests.yml moved to the unit tests' runtime with SIMULATOR_OS_UI left
-#     where it was: the move this guard exists to keep in one piece. Agreeing
-#     with ci.yml's other pin does not excuse it.
-make_fixture "$TMP/uiunit"
-edit "$TMP/uiunit/ui-tests.yml" '/^  SIMULATOR_OS: /s/27\.0/27.2/'
-expect_refusal "$TMP/uiunit" 'ui-tests.yml pins SIMULATOR_OS "27.2", but ci.yml pins SIMULATOR_OS_UI "27.0"' \
-    "ui-tests.yml on the unit runtime"
-pass "ui-tests.yml on the unit tests' runtime is refused while SIMULATOR_OS_UI says otherwise"
-
-# 6f. SIMULATOR_OS_UI moved and nothing followed: both places held to it are
-#     named, and the unit pin, which did not move, vouches for neither.
-make_fixture "$TMP/uibump"
-edit "$TMP/uibump/ci.yml" '/^  SIMULATOR_OS_UI: /s/27\.0/27.2/'
-if out="$(check "$TMP/uibump" 2>&1)"; then
-    fail "accepted a SIMULATOR_OS_UI bump nothing followed; got: $out"
-fi
-case "$out" in
-    *"check-simulator-pins: 2 problem(s)"*) ;;
-    *) fail "expected ui-tests.yml and check-red-green.sh reported after a SIMULATOR_OS_UI bump; got: $out" ;;
-esac
-pass "a SIMULATOR_OS_UI bump nothing followed reports both dependents"
 
 # 6b. The workflow_dispatch `device` default left behind with the env pin
 #     right (issue #416). A dispatch always carries the default, so this is
@@ -333,6 +292,30 @@ case "$out" in
 esac
 pass "a ci.yml bump nothing followed reports every dependent"
 
+# 7b. ci.yml's runtime alone moves and nothing follows. From 2026-12-20 to
+#     12-21 the unit tests were on 27.2 and the UI tests on 27.0, on purpose
+#     and under a second pin; with one pin again that state is a defect. The
+#     UI workflow and the red-green default are both named, and nothing that
+#     carries only the device is.
+make_fixture "$TMP/osbump"
+edit "$TMP/osbump/ci.yml" '/^  SIMULATOR_OS: /s/27\.2/27.3/'
+if out="$(check "$TMP/osbump" 2>&1)"; then
+    fail "accepted a SIMULATOR_OS bump nothing followed; got: $out"
+fi
+case "$out" in
+    *'ui-tests.yml pins SIMULATOR_OS "27.2", but ci.yml pins "27.3"'*) ;;
+    *) fail "expected ui-tests.yml named after a SIMULATOR_OS bump; got: $out" ;;
+esac
+case "$out" in
+    *"check-red-green.sh does not default"*) ;;
+    *) fail "expected check-red-green.sh named after a SIMULATOR_OS bump; got: $out" ;;
+esac
+case "$out" in
+    *"check-simulator-pins: 2 problem(s)"*) ;;
+    *) fail "expected exactly the two places that carry the OS after a SIMULATOR_OS bump; got: $out" ;;
+esac
+pass "a SIMULATOR_OS bump nothing followed reports the UI workflow and the red-green default"
+
 # 8. ci.yml with no SIMULATOR_DEVICE pin (renamed, or moved into a matrix)
 #    fails closed. The iPad and Duo pins are still there and must not be read
 #    in its place; an empty device would otherwise "match" nothing and the
@@ -349,17 +332,6 @@ make_fixture "$TMP/twopins"
 echo '  SIMULATOR_DEVICE: "iPhone 17 Pro"' >> "$TMP/twopins/ci.yml"
 expect_refusal "$TMP/twopins" "pins SIMULATOR_DEVICE 2 times" "ci.yml with two pins"
 pass "a ci.yml that pins the phone twice is refused"
-
-# 8d. ci.yml with no SIMULATOR_OS_UI, or with two: without exactly one there
-#     is nothing to hold the UI tests to, and falling back to SIMULATOR_OS
-#     would quietly move them.
-make_fixture "$TMP/nouipin"
-edit "$TMP/nouipin/ci.yml" '/^  SIMULATOR_OS_UI: /d'
-expect_refusal "$TMP/nouipin" "has no '  SIMULATOR_OS_UI:" "ci.yml without the UI runtime pin"
-make_fixture "$TMP/twouipins"
-echo '  SIMULATOR_OS_UI: "27.2"' >> "$TMP/twouipins/ci.yml"
-expect_refusal "$TMP/twouipins" "pins SIMULATOR_OS_UI 2 times" "ci.yml with two UI runtime pins"
-pass "a ci.yml that pins the UI tests' runtime not at all, or twice, is refused"
 
 # 8c. A SIMULATOR_DEVICE at another nesting depth -- a step-level `env:`, as
 #     a job that needs a second phone would write it -- is not the

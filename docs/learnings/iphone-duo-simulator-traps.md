@@ -9,7 +9,7 @@ The iOS 27.1 simulator runtime supports exactly one device type, iPhone Duo.
 Every other type is "Incompatible device" there (actions/runner-images#15000),
 and the Duo does not exist on 27.0. So one Xcode needs two runtimes: CI builds
 against the 27.1 SDK and runs its existing legs on another runtime (`OS=27.0`
-at first; since 2026-12-20 `OS=27.2` for the unit tests and still `OS=27.0`
+at first; `OS=27.2` since 2026-12-20 for the unit tests and since 2026-12-21
 for the UI tests, for the reasons in
 [a-silent-unit-leg-is-the-runner-not-a-test.md](a-silent-unit-leg-is-the-runner-not-a-test.md));
 a Duo leg pins `OS=27.1` on its own. Reading `SIMULATOR_OS` as "should equal `XCODE_VERSION`"
