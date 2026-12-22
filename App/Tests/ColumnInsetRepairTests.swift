@@ -182,16 +182,25 @@ extension ColumnInsetRepairTests {
         let (split, _) = try XCTUnwrap(ColumnInsetRepair.contentColumn(containing: repair))
         XCTAssertFalse(split.isShowing(.inspector), "a column is up before the case has begun")
 
+        // UIKit puts the column up at the window's next layout, so it is
+        // laid out and read here, before the run loop turns again. A check
+        // left waiting by the set-up above is a block on the main queue: on
+        // a slow runner it came due in the first turn after `show`, hid the
+        // column as it should, and a guard that polled through the run loop
+        // for "up" then never saw it (issue #739).
         split.show(.inspector)
-        pump(for: 2) { split.isShowing(.inspector) }
+        window.layoutIfNeeded()
         XCTAssertTrue(split.isShowing(.inspector), "UIKit would not put the column up; the case proves nothing")
         XCTAssertFalse(model.columnIsWanted, "the model took the column for its own; the case proves nothing")
 
         // In the app the check follows the model's take-back of the column,
         // which redraws the shelf (`updateUIView`). Nothing has changed in
-        // this model, so the check is asked for.
+        // this model, so the check is asked for. The wait ends when the
+        // column goes; its length is only what a red run costs, and a runner
+        // that stalls for seconds must not make one.
         repair.scheduleCheck()
-        pump(for: 5) { !split.isShowing(.inspector) }
+        pump(for: 30) { !split.isShowing(.inspector) }
+        XCTAssertFalse(model.columnIsWanted, "the model took the column for its own; the case proves nothing")
         XCTAssertFalse(split.isShowing(.inspector),
                        "a column nobody wants stayed up beside the shelf (issue #731)")
         XCTAssertNil(model.panel, "taking the column down opened or kept a panel")
