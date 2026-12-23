@@ -455,6 +455,14 @@ jobs:
           # two live cases: nothing on its not-seen list is reached from
           # ui-tests.yml, the setup action or App/project.yml.
           Scripts/test-ui-tests-due.sh
+          # Decides whether a finished CI or UI Tests run is re-run by itself
+          # (rerun-unacquired-jobs.yml runs Scripts/rerun-unacquired-jobs.sh,
+          # with a token that may re-run any run). That workflow only ever
+          # runs from main, so this is the one check a pull request gets.
+          # Hermetic: a gh stub answers from recorded job and annotation JSON
+          # on a PATH with nothing else but jq; one live case holds the
+          # workflow's `workflows:` names to ci.yml's and ui-tests.yml's.
+          Scripts/test-rerun-unacquired-jobs.sh
 
   # One job per simulator, started together. They used to be three steps of
   # one job, and the order cost more than the work did. Over the same 29 green

@@ -1,0 +1,454 @@
+{
+  "total_count": 9,
+  "jobs": [
+    {
+      "id": 158431962086,
+      "run_id": 51270069822,
+      "run_attempt": 3,
+      "name": "Unit tests (iPhone)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "created_at": "2026-12-23T08:35:24Z",
+      "started_at": "2026-12-23T08:35:24Z",
+      "completed_at": "2026-12-23T08:50:25Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 158431964105,
+      "run_id": 51270069822,
+      "run_attempt": 3,
+      "name": "Build-script helpers (Ubuntu)",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-23T08:35:24Z",
+      "started_at": "2026-12-23T06:52:10Z",
+      "completed_at": "2026-12-23T06:53:45Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": 1000011173,
+      "runner_name": "GitHub Actions 1000011173",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Verify the build-script helpers that run on Ubuntu",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        }
+      ]
+    },
+    {
+      "id": 158431965774,
+      "run_id": 51270069822,
+      "run_attempt": 3,
+      "name": "Revyl preview build",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-23T08:35:24Z",
+      "started_at": "2026-12-23T08:35:24Z",
+      "completed_at": "2026-12-23T06:52:08Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "steps": []
+    },
+    {
+      "id": 158431965909,
+      "run_id": 51270069822,
+      "run_attempt": 3,
+      "name": "Unit tests (iPhone Duo)",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-23T08:35:24Z",
+      "started_at": "2026-12-23T07:17:12Z",
+      "completed_at": "2026-12-23T07:47:56Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": 1000011185,
+      "runner_name": "GitHub Actions 1000011185",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Start deleting the unused simulator runtimes",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Decide whether the notices need a cold build",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run ./.github/actions/setup-waddle-build",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the MIDI synthesis path",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 6
+        },
+        {
+          "name": "Verify the bundled-code notices",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Pick this leg's simulator",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Finish deleting the unused simulator runtimes",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Verify the simulator is available",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Run unit tests",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Report runtime unmounts during the tests",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Check the privacy manifest against the binary",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 13
+        },
+        {
+          "name": "Report the runner's memory and load",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14
+        },
+        {
+          "name": "Upload test results",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-waddle-build",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31
+        }
+      ]
+    },
+    {
+      "id": 158432040287,
+      "run_id": 51270069822,
+      "run_attempt": 3,
+      "name": "Unit tests (iPad)",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-23T08:35:32Z",
+      "started_at": "2026-12-23T06:57:11Z",
+      "completed_at": "2026-12-23T07:15:40Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": 1000011178,
+      "runner_name": "GitHub Actions 1000011178",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Start deleting the unused simulator runtimes",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Decide whether the notices need a cold build",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Run ./.github/actions/setup-waddle-build",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Verify the MIDI synthesis path",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 6
+        },
+        {
+          "name": "Verify the bundled-code notices",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Pick this leg's simulator",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Finish deleting the unused simulator runtimes",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Verify the simulator is available",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Run unit tests",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Report runtime unmounts during the tests",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Check the privacy manifest against the binary",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 13
+        },
+        {
+          "name": "Report the runner's memory and load",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14
+        },
+        {
+          "name": "Upload test results",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 15
+        },
+        {
+          "name": "Post Run ./.github/actions/setup-waddle-build",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31
+        }
+      ]
+    },
+    {
+      "id": 158432042345,
+      "run_id": 51270069822,
+      "run_attempt": 3,
+      "name": "Detect app changes",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-23T08:35:32Z",
+      "started_at": "2026-12-23T08:35:32Z",
+      "completed_at": "2026-12-23T06:52:07Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "steps": []
+    },
+    {
+      "id": 158432042935,
+      "run_id": 51270069822,
+      "run_attempt": 3,
+      "name": "Build-script helpers",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-23T08:35:32Z",
+      "started_at": "2026-12-23T06:52:10Z",
+      "completed_at": "2026-12-23T07:04:41Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": 1000011174,
+      "runner_name": "GitHub Actions 1000011174",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Install pinned CLI tools",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Verify the build-script helpers",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Smoke the release-notes assembler on this branch",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Post Install pinned CLI tools",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        }
+      ]
+    },
+    {
+      "id": 158441335148,
+      "run_id": 51270069822,
+      "run_attempt": 3,
+      "name": "testflight",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-23T08:50:25Z",
+      "started_at": "2026-12-23T08:50:25Z",
+      "completed_at": "2026-12-23T08:50:25Z",
+      "labels": [],
+      "runner_id": null,
+      "runner_name": null,
+      "steps": []
+    },
+    {
+      "id": 158441335238,
+      "run_id": 51270069822,
+      "run_attempt": 3,
+      "name": "Revyl current build",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-23T08:50:25Z",
+      "started_at": "2026-12-23T08:50:25Z",
+      "completed_at": "2026-12-23T08:50:25Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "steps": []
+    }
+  ]
+}
