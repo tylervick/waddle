@@ -6,7 +6,7 @@ of a real run of this repository, cut down to the fields a person would read:
 | Directory | Run, attempt | What happened |
 |---|---|---|
 | `never-acquired` | UI Tests 51185919890, 1 | "Build for UI tests" got no runner in 25 minutes |
-| `never-acquired-archive` | CI 50108022596, 1 | the TestFlight archive job got no runner; the gate had said ship |
+| `never-acquired-archive` | CI 50108022596, 1 | the TestFlight archive job got no runner; the gate had said ship (left, not re-run) |
 | `time-limit` | UI Tests 50804582669, 1 | two shards passed 2h15m, two more failed |
 | `concurrency-cancel` | CI 51226471708, 1 | a newer push cancelled the run; three jobs were still queued |
 | `human-cancel` | UI Tests 50711693951, 1 | the owner cancelled the run while its job was queued |

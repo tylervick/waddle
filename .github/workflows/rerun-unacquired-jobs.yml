@@ -34,7 +34,9 @@ on:
     # By NAME, as GitHub matches them: these are the `name:` of ci.yml and
     # ui-tests.yml. Scripts/test-rerun-unacquired-jobs.sh fails if one is
     # renamed and this is not. testflight.yml is not here: on a merge it runs
-    # inside CI's run, and a hand dispatch has a person watching it.
+    # inside CI's run, and a hand dispatch has a person watching it. A CI run
+    # whose lost job is the release's own (the archive) is left by the script
+    # too: its gate's answer would be reused, not asked for again.
     workflows: ["CI", "UI Tests"]
     types: [completed]
 
@@ -91,5 +93,7 @@ jobs:
           echo "$verdict" >> "$GITHUB_STEP_SUMMARY"
           case "$verdict" in
             "rerun - "*) echo "::notice::$verdict" ;;
-            *"automatic re-runs is spent"*) echo "::warning::$verdict" ;;
+            # The two a person has to pick up: the limit, and a lost
+            # TestFlight archive, which is never re-run from here.
+            *"automatic re-runs is spent"*|*"re-run it by hand"*) echo "::warning::$verdict" ;;
           esac

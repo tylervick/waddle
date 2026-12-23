@@ -52,18 +52,18 @@ gh api repos/tylervick/waddle/check-runs/<job id>/annotations --jq '.[].message'
 - **A job that succeeded is not run again; its result and outputs carry
   over.** In CI run 50108022596 the archive job got no runner after the gate
   had answered ship. In attempt 2 the gate job's `started_at` is attempt 1's:
-  it did not run again, and the archive ran once. Nothing of a
-  never-acquired job has run, so nothing can upload twice. When a unit leg
-  was the job lost, the gate had not run yet and answers afresh in the
-  re-run, from the tags as they then are. When the archive was the job lost,
-  the gate's `ship` is the one it gave before the wait, and the archive job
-  does not ask again. On the merge path nothing newer can have shipped
-  meanwhile: a later merge's release waits in the `testflight` group behind
-  this one, so its run is still going when this one ends, and the script
-  leaves a run with a newer one going. A `testflight.yml` dispatched by hand
-  during the wait is not a CI run and is not seen: it would ship first, and
-  the re-run archive would then upload its older commit with a higher build
-  number. The same is true of pressing re-run by hand.
+  it did not run again, so `Scripts/release-due.sh` was not asked again, and
+  the archive job asks nothing of its own. A build that shipped during the
+  wait (a `testflight.yml` dispatched by hand, which is what a person reaches
+  for when a release is stuck, or a later merge's) is therefore not seen:
+  the re-run uploads the same commit a second time, or an older commit as
+  the newest build. So **a run whose lost job is the release's own is never
+  re-run from here** (review of pull request 744). The script knows such a
+  job by the " / " GitHub puts in a called workflow's job names
+  ("testflight / Archive and upload"), not by those names. When a unit or
+  helper leg was the job lost, the release had not started; its gate runs
+  for the first time in the re-run and answers from the tags as they then
+  are.
 - **A `workflow_run` workflow is main's copy, with this repository's token,**
   also for a run a fork's pull request started. It must take nothing from
   that run: no checkout of its commit, no artifact. The script is handed two
@@ -71,6 +71,11 @@ gh api repos/tylervick/waddle/check-runs/<job id>/annotations --jq '.[].message'
 
 ## What is still yours
 
+- A lost TestFlight archive job. Look at the newest `build-*` tag first: if
+  it is at or past the run's commit, there is nothing to re-run. Pressing
+  re-run has the hazard above whoever presses it; a step in `testflight.yml`'s
+  release job that asks `release-due.sh` again would end it, and has not been
+  written.
 - A third loss in a row. The limit is counted in attempts, so a re-run made
   by hand spends it too. The workflow's run carries a warning; re-run by hand.
 - A never-acquired job beside a real failure or a time limit (above).

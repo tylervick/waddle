@@ -135,14 +135,43 @@ run
 expect_rerun "a run whose only unsettled job was never acquired is re-run"
 
 # 1b. CI run 50108022596 on main: every test job green, the gate said ship,
-#     and the archive job never got a runner. Re-run, or the merge ships no
-#     build. Nothing of the archive ran, so nothing can upload twice, and the
-#     gate job succeeded, so `--failed` does not run it again.
+#     and the archive job never got a runner. NOT re-run. The gate job
+#     succeeded, so `--failed` would not run it again: the archive would act
+#     on a `ship` given before the wait, and upload the commit a second time
+#     if a hand-dispatched release shipped it meanwhile, or as the newest
+#     build if a later merge's did (review of pull request 744).
 load never-acquired-archive
 [ "$(jq -r '.jobs[] | select(.name == "testflight / Anything to ship?") | .conclusion' "$CASE/jobs.json")" = success ] \
     || fail "1b: the recording's gate job is not a success; the case no longer shows what it says"
+[ "$(jq -r '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .name] | join(",")' "$CASE/jobs.json")" = "testflight / Archive and upload" ] \
+    || fail "1b: the recording's one unsettled job is not the archive; the case no longer shows what it says"
 run
-expect_rerun "a TestFlight archive job that was never acquired is re-run"
+expect_leave "lost a job of a called workflow (the TestFlight release)" \
+    "a TestFlight archive job that was never acquired is left for a person"
+
+# 1b'. Derived: it is the job's place in a called workflow that decides, not
+#      this workflow's or this job's name, so a renamed caller or archive job
+#      is left as well.
+load never-acquired-archive
+edit jobs.json '(.jobs[] | select(.name == "testflight / Archive and upload")).name = "release / Ship it"'
+run
+expect_leave "lost a job of a called workflow" "a called workflow's job under other names is left too"
+
+# 1b''. Derived: the same run with a unit leg lost instead. The release had
+#       not started (its caller job is skipped, as in the attempt-limit
+#       recording), so the gate runs for the first time in the re-run and
+#       release-due.sh answers from the tags as they then are. Re-run.
+load never-acquired-archive
+edit jobs.json '.jobs |= map(
+    if .name == "Unit tests (iPad)" then .conclusion = "cancelled" | .runner_id = 0 | .runner_name = "" | .steps = []
+    elif (.name | startswith("testflight / ")) then empty
+    else . end)
+  | .jobs += [{id: 1, name: "testflight", status: "completed", conclusion: "skipped", runner_id: null, runner_name: null, steps: []}]
+  | .total_count = (.jobs | length)'
+lost="$(jq -r '.jobs[] | select(.name == "Unit tests (iPad)") | .id' "$CASE/jobs.json")"
+mv "$CASE"/annotations-*.json "$CASE/annotations-$lost.json"
+run
+expect_rerun "a unit leg lost on main, with the release not yet started, is re-run"
 
 # 1c. --dry-run decides and asks GitHub for nothing.
 load never-acquired

@@ -27,6 +27,18 @@
 #     run's failed and cancelled jobs, so beside a real failure, a time limit
 #     or a cancel it would re-run those too. Such a run is red for a reason a
 #     person has to read anyway, and it is left whole for them;
+#   - no never-acquired job belongs to a called workflow, which here means
+#     the TestFlight release (ci.yml's `testflight` job calls testflight.yml,
+#     and GitHub names a called job "<caller> / <job>"). When the archive job
+#     is the one lost, the gate before it has already answered ship, and a
+#     re-run of the failed jobs carries that answer over: release-due.sh is
+#     not asked again, and the archive job asks nothing. If a build shipped
+#     during the wait (a testflight.yml dispatched by hand, or a later
+#     merge's), the re-run would upload the same commit a second time, or an
+#     older commit as the newest build. So that run is left for a person,
+#     who can look at the build-* tags first (review of pull request 744).
+#     A unit or helper job lost is different: the release had not started,
+#     so its gate runs for the first time in the re-run;
 #   - the attempt is one of the first MAX_AUTO_RERUNS, so a run is re-run by
 #     this at most that many times and cannot loop. Attempts are counted, not
 #     this script's own re-runs: one a person made spends the budget too;
@@ -135,9 +147,10 @@ esac
     || err "run $RUN_ID has ${job_counts%% *} jobs and one page held ${job_counts##* }; refusing to judge part of a run"
 
 # Each job that did not succeed and was not skipped, one per line:
-#   <id> <candidate|other> <conclusion>
+#   <id> <candidate|other> <called|own> <conclusion>
 # A candidate is cancelled with no runner and no step; whether it was never
-# acquired is the annotation's to say.
+# acquired is the annotation's to say. `called` is a job of a called
+# workflow, by the " / " GitHub puts between the caller's name and the job's.
 unsettled="$(printf '%s' "$jobs" | jq -r '
     .jobs[]
     | select(.conclusion != "success" and .conclusion != "skipped")
@@ -147,13 +160,15 @@ unsettled="$(printf '%s' "$jobs" | jq -r '
             and ((.runner_name // "") == "")
             and ((.steps // []) | length) == 0
          then "candidate" else "other" end),
+        (if (.name | tostring | contains(" / ")) then "called" else "own" end),
         (.conclusion | tostring)
       ] | join(" ")')"
 
 unacquired=0
+unacquired_called=0
 other=0
 other_example=""
-while read -r job_id shape conclusion; do
+while read -r job_id shape origin_workflow conclusion; do
     if [ -z "$job_id" ]; then continue; fi
     case "$job_id" in *[!0-9]*) err "unreadable job id '$job_id' in run $RUN_ID" ;; esac
     verdict=other
@@ -168,6 +183,7 @@ while read -r job_id shape conclusion; do
     fi
     if [ "$verdict" = unacquired ]; then
         unacquired=$((unacquired + 1))
+        if [ "$origin_workflow" != own ]; then unacquired_called=$((unacquired_called + 1)); fi
     else
         other=$((other + 1))
         if [ -z "$other_example" ]; then other_example="job $job_id ($conclusion)"; fi
@@ -177,6 +193,8 @@ done <<< "$unsettled"
 [ "$unacquired" -gt 0 ] || leave "no job of run $RUN_ID attempt $attempt was never acquired"
 [ "$other" -eq 0 ] \
     || leave "run $RUN_ID attempt $attempt has $unacquired job(s) never acquired beside $other that failed or were cancelled for another reason (first: $other_example); a re-run of the failed jobs would re-run those too"
+[ "$unacquired_called" -eq 0 ] \
+    || leave "run $RUN_ID attempt $attempt lost a job of a called workflow (the TestFlight release), and a re-run would act on the answer its gate gave before the wait; check that no build has shipped since, then re-run it by hand"
 [ "$attempt" -le "$MAX_AUTO_RERUNS" ] \
     || leave "run $RUN_ID attempt $attempt has $unacquired job(s) never acquired, and the limit of $MAX_AUTO_RERUNS automatic re-runs is spent; re-run it by hand"
 
