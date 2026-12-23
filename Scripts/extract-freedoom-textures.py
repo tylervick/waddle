@@ -40,10 +40,11 @@ from freedoom_wad import DEFAULT_WAD, Wad
 ROOT = Path(__file__).resolve().parent.parent
 
 # The light levels WallBackdrop draws. The wall: 9 at the lamp to 21 away from
-# it, 24 for the course edge at the horizon, and each of those up to
-# WALL_MAX_DARKENING whole steps darker. The pool: 0 near to 7 far.
-WALL_MAX_DARKENING = 4
-WALL_LEVELS = range(9, 24 + WALL_MAX_DARKENING + 1)
+# it, 24 for the course edge at the horizon, each of those whole steps darker
+# for a menu that asks (#710, #711: 9 steps), and never past COLORMAP's darkest
+# level, 31, where WallBackdropComposer stops too. The pool: 0 near to 7 far.
+DARKEST_LEVEL = 31
+WALL_LEVELS = range(9, DARKEST_LEVEL + 1)
 POOL_LEVELS = range(0, 8)
 
 WALL = "BRICK9"

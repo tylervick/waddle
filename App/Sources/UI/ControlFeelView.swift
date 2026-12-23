@@ -46,6 +46,7 @@ struct ControlFeelView: View {
             } footer: {
                 Text("Scales stick turning (Classic) and drag-to-turn (Modern).")
             }
+            .waddleRowSurface()
             Section {
                 slider("Stick Dead Zone", value: $stickDeadZone,
                        range: TouchTuning.stickDeadZoneRange,
@@ -53,6 +54,7 @@ struct ControlFeelView: View {
             } footer: {
                 Text("Fraction of the stick radius that ignores small wobbles.")
             }
+            .waddleRowSurface()
             Section {
                 slider("Move Sensitivity", value: $moveSensitivity,
                        range: TouchTuning.moveSensitivityRange,
@@ -60,6 +62,7 @@ struct ControlFeelView: View {
             } footer: {
                 Text("Scales forward/back and strafe output.")
             }
+            .waddleRowSurface()
             Section {
                 // Full-screen, not a sheet: the editor must have the
                 // session's exact bounds for its geometry to be the
@@ -75,6 +78,7 @@ struct ControlFeelView: View {
                      + "and make each one bigger or smaller. "
                      + "Applies when the next session starts.")
             }
+            .waddleRowSurface()
             Section {
                 Button("Reset to Defaults") {
                     turnSpeed = TouchTuning.default.turnSpeed
@@ -86,6 +90,7 @@ struct ControlFeelView: View {
                 Text("Changes apply when the next session starts. Turn on "
                      + "Show Debug Info to see the effective values in-game.")
             }
+            .waddleRowSurface()
         }
         .waddleScrollSurface()
         .navigationTitle("Control Feel")

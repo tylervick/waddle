@@ -15,8 +15,9 @@
 # them (byte order of the class name), and the check refuses any other
 # layout. The classes are not independent: many launch without
 # WADDLE_RESET_STORE and start from whatever store the class before them
-# left. On main LegacySaveLoadTests is always followed by
-# MenuStateAcrossSessionsTests, which resets it; a layout balanced by time
+# left. On main LegacySaveLoadTests is always followed by a class that
+# resets it (MenuRowsTests, and MenuStateAcrossSessionsTests after it, both
+# launch with WADDLE_RESET_STORE); a layout balanced by time
 # alone put OversizedDiskIconTests straight after it, and 29 tests in that
 # shard failed (64 assertion failures) on a shelf with no Freedoom tile (run 47433922913, job
 # 145395486394). In contiguous slices every class follows the same class as
@@ -51,6 +52,7 @@
 1 HalfOpenLayoutTests
 1 HiddenGamesScreenTests
 1 LegacySaveLoadTests
+1 MenuRowsTests
 1 MenuStateAcrossSessionsTests
 1 MusicSettingsTests
 1 OversizedDiskIconTests

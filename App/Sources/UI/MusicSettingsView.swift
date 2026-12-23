@@ -46,10 +46,12 @@ struct MusicSettingsView: View {
                         .accessibilityIdentifier("musicNote")
                 }
             }
+            .waddleRowSurface()
 
             Section {
                 ForEach(soundFonts, id: \.self) { name in
                     row(.soundFont(name), detail: nil)
+                        .waddleRowSurface()
                 }
             } header: {
                 WaddleSectionHeader(Self.soundFontsTitle)
