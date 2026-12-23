@@ -343,6 +343,28 @@ Current patches:
   **Drop this entry when a Woof pin contains `beceb3c6`**: the merge then
   takes upstream's identical lines. The seam and its test can stay.
 
+- `src/deh_text.c`, `src/i_system.h` — issue #741, a backport of upstream
+  `2e06c7fa` ("Fix crash with negative Dehacked Text parameters",
+  fabiangreffrath/woof#3126, 2026-12-18, from
+  chocolate-doom/chocolate-doom#1835), which postdates the pin.
+  `DEH_TextStart` trusted the two lengths on a DeHackEd `Text` line:
+  `Text -1 4` allocated `malloc(0)` and wrote the terminator one byte before
+  it, `Text -5 4` asked for `(size_t)-4` bytes, got `NULL` and wrote through
+  it, and neither result was checked. A negative length is now a parse error
+  ("Parse error on section start", as for a malformed line) and both buffers
+  come from `I_Malloc`, a new one-line macro over `I_Realloc` in
+  `i_system.h`, which ends in `I_Error` instead of returning `NULL`. The
+  whole upstream commit is taken, verbatim and not under `WOOF_IOS`.
+  `PatchTextLengthTests` loads such patches with `-deh` and checks the
+  warning and that the `Misc` section after the bad line still applies
+  (`WoofIOS_DebugDehNow`'s `inithealth=`). It counts warnings through one
+  iOS-only addition, kept under `WOOF_IOS`: `DEH_PrintMessage`
+  (`src/deh_io.c`) counts its `VB_WARNING` calls, `DEH_ResetSession`
+  restarts the count, and `WoofIOS_DebugDehNow` reports it as `dehwarn=`.
+  **Drop this entry when a Woof pin contains `2e06c7fa`**:
+  the merge then takes upstream's identical lines. The warning count and the
+  test can stay.
+
 - `src/r_data.c`, `src/r_data.h`, `src/p_switch.c`, `src/p_spec.h`,
   `src/kf_file.c`, `src/kf_legacy.c`, `src/p_saveg.c` — issue #594: a save
   names every floor, ceiling and wall picture by its number in the flat and

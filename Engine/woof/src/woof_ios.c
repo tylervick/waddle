@@ -213,10 +213,14 @@ const char *WoofIOS_DebugDehNow(void)
     extern int DEH_DebugFileCount(void);
     extern int M_DebugCheatsChanged(void);
     extern int DEH_DebugPartimesChanged(void);
-    static char buf[96];
-    snprintf(buf, sizeof(buf), "now dehtab=%08x dehfiles=%d cheats=%d pars=%d",
+    extern int DEH_DebugWarningCount(void);
+    static char buf[128];
+    snprintf(buf, sizeof(buf),
+             "now dehtab=%08x dehfiles=%d cheats=%d pars=%d dehwarn=%d"
+             " inithealth=%d",
              DEH_DebugTablesHash(), DEH_DebugFileCount(), M_DebugCheatsChanged(),
-             DEH_DebugPartimesChanged());
+             DEH_DebugPartimesChanged(), DEH_DebugWarningCount(),
+             deh_initial_health);
     return buf;
 }
 

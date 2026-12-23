@@ -221,9 +221,11 @@ const char *WoofIOS_DebugSessionEntryState(void);
 const char *WoofIOS_DebugPlayerCheatsNow(void);
 
 // Debug/test telemetry only: the DEHACKED-patched state as it stands right
-// now -- "now dehtab=<hash> dehfiles=<n> cheats=<n> pars=<n>" (fields as in
-// WoofIOS_DebugSessionEntryState). Read after a session that loaded a patch,
-// it shows the patch took (issue #270).
+// now -- "now dehtab=<hash> dehfiles=<n> cheats=<n> pars=<n> dehwarn=<n>
+// inithealth=<n>" (fields as in WoofIOS_DebugSessionEntryState; dehwarn is
+// how many DEH_Warning lines this session's patches drew and inithealth the
+// Misc value "Initial Health", 100 unless a patch set it; issue #741). Read
+// after a session that loaded a patch, it shows the patch took (issue #270).
 const char *WoofIOS_DebugDehNow(void);
 
 // Debug/test telemetry only: "now dirtylv=<n> compres=<0|1>", p_dirty's
