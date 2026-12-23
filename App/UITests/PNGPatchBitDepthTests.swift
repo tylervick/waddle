@@ -11,7 +11,7 @@ import XCTest
 ///
 /// The fixture is built here: a PWAD with two PNG lumps, loaded over Freedoom
 /// Phase 1 through the `WADDLE_TEST_ZIP_<n>` seam. `WADDLE_TEST_PATCH_PROBE`
-/// names them (and `TNT1A0`, a PNG the engine ships in woof.pk3), and at the
+/// names them (and `TNT1A0`, the blank sprite the engine ships in woof.pk3), and at the
 /// start of the session the engine reports the patch it made of each (`WoofIOS_DebugPatchProbe`): size, offsets and every pixel.
 /// The test works out what a correct decode gives and compares exactly, so it
 /// does not rest on heap layout. An out-of-bounds read of a few bytes crashes
@@ -32,7 +32,7 @@ final class PNGPatchBitDepthTests: XCTestCase {
                        "the 4-bit paletted PNG did not decode to its own pixels")
         XCTAssertEqual(patches["BIGIDX"], bigIndex.expected,
                        "the PNG with pixels past its palette did not decode to its own pixels")
-        // The engine's own PNG sprite in woof.pk3, one transparent pixel:
+        // The engine's own blank sprite in woof.pk3, one transparent pixel:
         // the new checks must not refuse what the engine ships.
         XCTAssertEqual(patches["TNT1A0"], "1x1@0,0:--", "woof.pk3's TNT1A0 no longer decodes")
     }
@@ -59,6 +59,47 @@ final class PNGPatchBitDepthTests: XCTestCase {
                        "the 2-bit paletted PNG did not keep its transparent pixels")
         XCTAssertEqual(patches["BLANK1"], "1x1@0,0:--",
                        "a blank 1x1 1-bit PNG is no longer transparent")
+    }
+
+    /// A PNG the engine refuses is replaced by a copy of the blank sprite
+    /// `TNT1A0` (`DummyPatch`). The copy was as long as the `TNT1A0` lump,
+    /// which is the length of a PNG file when that lump is a PNG, and not
+    /// of the 13-byte patch made of it: it read past the patch. Here the
+    /// PWAD brings a `TNT1A0` of its own, a PNG of a hundred bytes or so,
+    /// and two PNGs to refuse. The probe ends a patch with `+<n>` when its
+    /// block of memory is longer than the patch in it.
+    @MainActor
+    func testARefusedPNGBecomesTheBlankSpriteAndNoLongerThanIt() throws {
+        let playpal = try Self.freedoomPlaypal()
+        let blank = try BlankPicture(playpal: playpal, depth: 8)
+        let cut = try LowBitPicture(playpal: playpal).png.dropLast(20)
+        let noWidth = try Self.png(width: 0, height: 1, depth: 8,
+                                   chunks: [("PLTE", Data([1, 2, 3]))], rows: Data([0]))
+        XCTAssertGreaterThan(blank.png.count, 13, "the PNG must be longer than the patch made of it")
+        let pwad = Self.pwad([("SS_START", Data()), ("TNT1A0", blank.png), ("SS_END", Data()),
+                              ("CUTPNG", Data(cut)), ("NOWIDTH", noWidth)])
+
+        let patches = try probe(pwad, names: "TNT1A0,CUTPNG,NOWIDTH")
+        XCTAssertEqual(patches["TNT1A0"], "1x1@0,0:--", "the PWAD's blank PNG sprite did not decode")
+        XCTAssertEqual(patches["CUTPNG"], "1x1@0,0:--",
+                       "a PNG cut short is not the blank sprite, or is longer than it")
+        XCTAssertEqual(patches["NOWIDTH"], "1x1@0,0:--",
+                       "a PNG of no width is not the blank sprite, or is longer than it")
+    }
+
+    /// The blank sprite may itself be a PNG the engine refuses, if a WAD
+    /// brings one. Replacing it by a copy of itself asked for it again,
+    /// without end, and the session died of it.
+    @MainActor
+    func testARefusedBlankSpriteDoesNotAskForItselfForever() throws {
+        let playpal = try Self.freedoomPlaypal()
+        let cut = try LowBitPicture(playpal: playpal).png.dropLast(20)
+        let pwad = Self.pwad([("SS_START", Data()), ("TNT1A0", Data(cut)), ("SS_END", Data()),
+                              ("CUTPNG", Data(cut))])
+
+        let patches = try probe(pwad, names: "TNT1A0,CUTPNG")
+        XCTAssertEqual(patches["TNT1A0"], "1x1@0,0:--", "a refused TNT1A0 is not a blank patch")
+        XCTAssertEqual(patches["CUTPNG"], "1x1@0,0:--", "a refused PNG is not the blank sprite")
     }
 
     /// Launches with `pwad` over Freedoom Phase 1, plays one session and
@@ -157,13 +198,13 @@ final class PNGPatchBitDepthTests: XCTestCase {
     }
 
     /// A blank placeholder as a PNG optimiser leaves it: 1x1 at 1 bit per
-    /// pixel, its one colour transparent and not black.
+    /// pixel (or `depth`), its one colour transparent and not black.
     private struct BlankPicture {
         let png: Data
 
-        init(playpal: [RGB]) throws {
+        init(playpal: [RGB], depth: UInt8 = 1) throws {
             let key = try XCTUnwrap(playpal.last { $0 != playpal[0] }, "PLAYPAL has one colour")
-            png = try PNGPatchBitDepthTests.png(width: 1, height: 1, depth: 1, chunks: [
+            png = try PNGPatchBitDepthTests.png(width: 1, height: 1, depth: depth, chunks: [
                 ("PLTE", Data([key.r, key.g, key.b])), ("tRNS", Data([0])),
             ], rows: Data([0, 0]))
         }

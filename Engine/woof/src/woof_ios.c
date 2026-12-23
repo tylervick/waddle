@@ -1737,11 +1737,16 @@ static void PatchProbeOne(int *len, const char *name)
                             ? (const byte *)lumpcache[lump]
                             : (const byte *)V_CachePatchNum(lump, PU_CACHE);
     const int size = V_LumpSize(lump);
-    if (WeaponPatchLength(patch, size) <= 0)
+    const int patch_length = WeaponPatchLength(patch, size);
+    if (patch_length <= 0)
     {
         PatchProbeAppend(len, "unreadable");
         return;
     }
+    // What the block holds past the patch's last column, for the "+<n>"
+    // that ends the report.
+    extern size_t Z_DebugBlockSize(const void *p); // z_zone.c
+    const int extra = (int)Z_DebugBlockSize(patch) - patch_length;
     const patch_t *header = (const patch_t *)patch;
     const int width = SHORT(header->width), height = SHORT(header->height);
     PatchProbeAppend(len, "%dx%d@%d,%d:", width, height,
@@ -1793,6 +1798,10 @@ static void PatchProbeOne(int *len, const char *name)
             }
             PatchProbeAppend(len, "#%04x%s", sum, c + 1 < width ? "/" : "");
         }
+        if (extra > 0)
+        {
+            PatchProbeAppend(len, "+%d", extra);
+        }
         return;
     }
     short pixels[PATCH_PROBE_MAX * PATCH_PROBE_MAX];
@@ -1827,6 +1836,10 @@ static void PatchProbeOne(int *len, const char *name)
         {
             PatchProbeAppend(len, "%02x", pixels[i]);
         }
+    }
+    if (extra > 0)
+    {
+        PatchProbeAppend(len, "+%d", extra);
     }
 }
 

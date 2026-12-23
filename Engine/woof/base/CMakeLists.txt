@@ -196,7 +196,7 @@ set(BASE_SOURCES
     all-all/sprites/pls2c0.png
     all-all/sprites/pls2d0.png
     all-all/sprites/pls2e0.png
-    all-all/sprites/tnt1a0.png
+    all-all/sprites/tnt1a0.lmp
 
     all-all/animated.lmp
     all-all/amapdef.json

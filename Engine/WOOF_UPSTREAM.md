@@ -384,8 +384,8 @@ Current patches:
   call and chunk data checked, and the `grAb` offsets read with `memcpy`;
   `InitPNG` freeing its context on every failure; and the `PUT*` macros
   wrapped in `do { } while (0)`.
-  **Two places differ from upstream on purpose, each under `WOOF_IOS` with
-  upstream's lines kept in the `#else`** (both flaws are still on upstream
+  **Three places differ from upstream on purpose (the third is below), each under `WOOF_IOS` with
+  upstream's lines kept in the `#else`** (the flaws are still on upstream
   master, 2026-12-23, where `28e36f51` is the last commit to the file):
   1. *The tall-patch conversion in `V_LinearToTransPatch` stays the pinned
      one.* Upstream's rewrite sets `row_off = 255` at row 254 and lets the
@@ -408,22 +408,40 @@ Current patches:
      colour key, so the RGBA branch finds the transparent pixels (alpha
      under 128, as for a true-colour PNG) and picks a key among the game's
      colours.
-  **Left, as none of it is a crash fix:** `base/sprites/tnt1a0` going back
-  from `.png` to `.lmp` (with its `base/CMakeLists.txt` line), the MinGW
-  `PRINTF_ATTR` in `src/doomtype.h`, and two log lines in
-  `src/i_oalsound.c`. The pinned `tnt1a0.png` is 8 bits per pixel, so the
-  new checks pass it, and the test below reads it back as one transparent
-  pixel. `PNGPatchBitDepthTests` loads PWADs holding a 4-bit paletted PNG,
-  one whose pixels run past its palette, a 2x300 PNG, a 2-bit one with
-  `tRNS` and a blank 1x1 1-bit one, and compares the patch the engine made
-  of each through `WoofIOS_DebugPatchProbe` (woof_ios.c, iOS-only, read only
-  when `WADDLE_TEST_PATCH_PROBE` is set); its second case fails on each of
-  the two upstream behaviours above. **When a Woof pin contains
-  `28e36f51`**, take upstream's file and re-apply the two `WOOF_IOS` blocks,
-  unless upstream has by then fixed them (run the test's second case against
-  upstream's lines to find out); the four files left out come with the
-  merge. Drop this entry only once both blocks are gone. The probe and its
-  test can stay.
+  **Also taken: `tnt1a0` going back from `.png` to `.lmp`**, upstream's
+  13-byte file as it is, at the pinned tree's path
+  (`base/all-all/sprites/`, with its `base/CMakeLists.txt` line). It is a
+  crash-class fix, though upstream's message does not say so: `DummyPatch`,
+  which stands a copy of `TNT1A0` in for every PNG `V_CachePatchNum`
+  refuses, copies `W_LumpLength(TNT1A0)` bytes, the length of the lump as
+  stored, out of the patch made of it. With the pinned 1136-byte PNG that
+  read 1123 bytes past a 13-byte block for every refused PNG (cut short,
+  no width, over 16384), and this backport sends more files that way. With
+  the `.lmp` the two lengths are equal.
+  3. *`DummyPatch` differs from upstream too* (under `WOOF_IOS`, upstream's
+     lines in the `#else`), because the `.lmp` covers woof.pk3's `TNT1A0`
+     only and a WAD may bring its own as a PNG. It copies `V_LumpSize()`
+     bytes, the size of the patch, and records that as the refused lump's
+     size; and when the lump being refused is `TNT1A0` itself it builds
+     the blank 1x1 patch instead of asking for `TNT1A0` again, which
+     upstream does without end until the stack runs out. Both are still so
+     on upstream master, 2026-12-23.
+  **Left, as neither is a crash fix:** the MinGW `PRINTF_ATTR` in
+  `src/doomtype.h` and two log lines in `src/i_oalsound.c`.
+  `PNGPatchBitDepthTests` loads PWADs holding a 4-bit paletted PNG, one
+  whose pixels run past its palette, a 2x300 PNG, a 2-bit one with `tRNS`,
+  a blank 1x1 1-bit one, refused PNGs beside a PNG `TNT1A0`, and a refused
+  `TNT1A0`, and compares the patch the engine made of each through
+  `WoofIOS_DebugPatchProbe` (woof_ios.c, iOS-only, read only when
+  `WADDLE_TEST_PATCH_PROBE` is set; `Z_DebugBlockSize` in z_zone.c lets it
+  say when a patch's block is longer than the patch). Its second case
+  fails on each of upstream's behaviours 1 and 2, its third and fourth on
+  3. **When a Woof pin contains `28e36f51`**, take upstream's files
+  (`tnt1a0.lmp` then arrives at upstream's own path) and re-apply the three
+  `WOOF_IOS` blocks, unless upstream has by then fixed them (run the
+  test's last three cases against upstream's lines to find out); the two
+  files left out come with the merge. Drop this entry only once the
+  blocks are gone. The probe and its test can stay.
 
 - `src/r_data.c`, `src/r_data.h`, `src/p_switch.c`, `src/p_spec.h`,
   `src/kf_file.c`, `src/kf_legacy.c`, `src/p_saveg.c` — issue #594: a save

@@ -205,7 +205,8 @@ const char *WoofIOS_DebugSurfaceState(void);
 //   "tall:<column>/<column>..." for its pixels, a column being its runs of
 // rows "<top>+<count>" joined by "." and then "#<sum>", four hex digits of
 // the sum of (row + 1) * palette index over its pixels; rows are placed as
-// the renderer places them, tall-patch posts included. "none" when the
+// the renderer places them, tall-patch posts included. "+<n>" ends a patch whose
+// block of memory is n bytes longer than the patch in it. "none" when the
 // variable is unset, which is every session outside a test; nothing is read
 // then.
 const char *WoofIOS_DebugPatchProbe(void);

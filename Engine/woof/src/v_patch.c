@@ -291,8 +291,28 @@ patch_t *V_LinearToTransPatch(const byte *data, int width, int height,
 static patch_t *DummyPatch(int lump, pu_tag tag)
 {
     int num = (W_CheckNumForName)("TNT1A0", ns_sprites);
+#ifdef WOOF_IOS
+    // Waddle (issue #704). A WAD may bring its own TNT1A0. If that one is
+    // the PNG being refused, asking for it again would come straight back
+    // here without end; make the blank 1x1 patch instead.
+    if (lump == num)
+    {
+        const byte pixel = 0;
+        return V_LinearToTransPatch(&pixel, 1, 1, &lumpinfo[lump].fmt_size, 0,
+                                    tag, &lumpcache[lump]);
+    }
+    // And if it is a PNG, W_LumpLength() is the length of the PNG file,
+    // not of the patch made of it, which is what gets copied: with the
+    // pinned 1136-byte tnt1a0.png that read 1123 bytes past a 13-byte
+    // block. V_LumpSize() is the patch's size once it is cached. It is
+    // this lump's size from here on, too. See Engine/WOOF_UPSTREAM.md.
+    patch_t *dummy = V_CachePatchNum(num, PU_CACHE);
+    int len = V_LumpSize(num);
+    lumpinfo[lump].fmt_size = len;
+#else
     int len = W_LumpLength(num);
     patch_t *dummy = V_CachePatchNum(num, PU_CACHE);
+#endif
 
     Z_Malloc(len, tag, &lumpcache[lump]);
     memcpy(lumpcache[lump], dummy, len);
