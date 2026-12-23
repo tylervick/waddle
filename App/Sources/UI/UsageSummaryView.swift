@@ -25,12 +25,14 @@ struct UsageSummaryView: View {
             } footer: {
                 Text("Counted only on this device. These counts are included in the diagnostics file when you export it, and go nowhere otherwise.")
             }
+            .waddleRowSurface()
             Section {
                 Button("Reset Usage Counts", role: .destructive) {
                     shown.confirmUsageReset = true
                 }
                 .accessibilityIdentifier("resetUsageCountsButton")
             }
+            .waddleRowSurface()
         }
         .waddleScrollSurface()
         .navigationTitle("Usage Summary")

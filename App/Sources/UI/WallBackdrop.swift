@@ -34,9 +34,17 @@ struct WallBackdrop: View {
 
     var ground: Ground = .wallAndPool
     /// Whole light levels added to the whole wall (not the pool), from 0 to
-    /// `WallBackdropComposer.maxDarkening`: a sheet or settings screen sits a
-    /// few steps darker than the shelf.
+    /// `WallBackdropComposer.maxDarkening`: the game page and Settings sit
+    /// `menuDarkening` steps darker than the shelf.
     var darkening: Int = 0
+
+    /// How much darker than the shelf the menus' wall is: the game page,
+    /// Settings and every screen under it (#710, #711; the owner's pick on
+    /// 2026-12-22). Their headers and footers stand straight on it, with no
+    /// bed behind them, so the lightest texel this wall has, the lamp's at
+    /// level 18, is what they are held to: `AppSecondaryText` reaches 4.97:1
+    /// there and the system's secondary label 5.1:1 (`MenuWallTests`).
+    nonisolated static let menuDarkening = 9
     /// Where the pool starts, in points below the backdrop's top, moved down
     /// to the next whole brick course. Nil is the bottom third. Read only with
     /// `.wallAndPool`: the shelf puts the pool below its first tile row.
@@ -257,7 +265,7 @@ struct WallBackdropTexture {
     let texels: [UInt32]
 
     static let wallFirstLevel = 9
-    static let wallLevelCount = 20   // 9...28
+    static let wallLevelCount = 23   // 9...31
     static let poolFirstLevel = 0
     static let poolLevelCount = 8    // 0...7
 
@@ -332,7 +340,11 @@ enum WallBackdropComposer {
     static let darkestWallLevel = 21
     /// The one row above the horizon, the wall's foot in shadow.
     static let horizonEdgeLevel = 24
-    static let maxDarkening = 4
+    /// As dark as the caller may ask for: the menus' `WallBackdrop.menuDarkening`.
+    static let maxDarkening = WallBackdrop.menuDarkening
+    /// COLORMAP's darkest level. Darkening never goes past it: the far
+    /// courses of a menu's wall and the horizon's edge stop here.
+    static let darkestLevel = 31
     static let nearPoolLevel = 0
     static let farPoolLevel = 7
     /// Half-widths, in texels, of the three bands either side of the lamp.
@@ -425,12 +437,14 @@ enum WallBackdropComposer {
     /// these up once a row, not once a texel.
     static func rowLevels(y: Int, layout: Layout) -> [Int] {
         if y == layout.horizon - 1 && layout.ground == .wallAndPool {
-            return Array(repeating: horizonEdgeLevel + layout.darkening, count: lampBands.count + 1)
+            return Array(repeating: min(darkestLevel, horizonEdgeLevel + layout.darkening),
+                         count: lampBands.count + 1)
         }
         let lit = courseLevel(row: y, layout: layout)
         let away = min(darkestWallLevel, lit + 6)
         return (0...lampBands.count).map { band in
-            (band == lampBands.count ? away : lit + band * (away - lit) / lampBands.count) + layout.darkening
+            min(darkestLevel,
+                (band == lampBands.count ? away : lit + band * (away - lit) / lampBands.count) + layout.darkening)
         }
     }
 

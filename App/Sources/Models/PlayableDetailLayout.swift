@@ -27,8 +27,8 @@ enum PlayableDetailLayout {
     /// the rendered hierarchy: a 402 pt form holds its rows at x = 16, width
     /// 370. The hero row adds no inset of its own (design-system spec §4), so
     /// its art and caption sit flush with the cards below, the way the
-    /// shelf's hero shares an edge with its grid, and the blurred backdrop
-    /// is what bleeds.
+    /// shelf's hero shares an edge with its grid, and the wall behind the
+    /// page is what shows round it.
     static let rowHorizontalInset: CGFloat = 16
 
     /// The hero's leading and trailing row insets.
