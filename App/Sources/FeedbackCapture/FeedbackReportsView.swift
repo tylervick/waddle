@@ -261,6 +261,7 @@ struct FeedbackReportDetailView: View {
             } else if loaded {
                 Text("This report can't be read by this build. It can still be deleted from the list.")
                     .foregroundStyle(Color.appSecondaryText)
+                    .waddleRowSurface()
             }
         }
         .waddleScrollSurface()

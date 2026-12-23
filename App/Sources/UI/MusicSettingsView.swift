@@ -51,6 +51,7 @@ struct MusicSettingsView: View {
             Section {
                 ForEach(soundFonts, id: \.self) { name in
                     row(.soundFont(name), detail: nil)
+                        .waddleRowSurface()
                 }
             } header: {
                 WaddleSectionHeader(Self.soundFontsTitle)
@@ -60,7 +61,6 @@ struct MusicSettingsView: View {
                     .foregroundStyle(Color.appSecondaryText)
                     .accessibilityIdentifier("soundFontsHint")
             }
-            .waddleRowSurface()
         }
         .waddleScrollSurface()
         .accessibilityIdentifier("musicScreen")

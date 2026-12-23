@@ -60,8 +60,8 @@ struct HiddenGamesView: View {
                     .buttonStyle(.borderless)
                     .accessibilityIdentifier("restore-\(game.id)")
                 }
+                .waddleRowSurface()
             }
-            .waddleRowSurface()
         }
         .waddleScrollSurface()
         .accessibilityIdentifier("hiddenGamesScreen")
