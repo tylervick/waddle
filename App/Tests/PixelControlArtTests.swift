@@ -689,18 +689,21 @@ final class PixelControlArtTests: XCTestCase {
     /// #745, rule 5: 12 blocks round FIRE and 8 round any other control,
     /// each 4 by 4 cells of yellow on a black block 6 by 6, the first
     /// straight above the centre and the rest evenly spaced, their middles
-    /// `max(radius + 5 cells, 46 pt)` out. At 2 pt and at 3 pt.
+    /// `max(radius + 5 cells, 46 pt)` out, the 46 pt rounded up to whole
+    /// cells so that it is a floor. At 2 pt and at 3 pt.
     func testTheRingsBlocksAreSolidStillAndPastAThumb() throws {
         let yellow = bytes(0xFFE74B), black = bytes(0x000000)
         // Diameter, pixel, and how far out in cells: FIRE's 5 past its edge,
-        // and a weapon button's 46 pt, which at 3 pt rounds to 15 cells.
+        // and a weapon button's 46 pt, which at 3 pt is 16 cells (48 pt):
+        // 15 would be 45 pt, a point short.
         let cases: [(PixelControlArt.Icon, CGFloat, CGFloat, Int)] =
             [(.fire, 72.08, 2, 23), (.fire, 84, 2, 26), (.previous, 41.2, 2, 23), (.use, 64, 2, 23),
-             (.fire, 129.5, 3, 27), (.map, 48, 3, 15), (.menu, 75.5, 3, 18), (.yes, 100, 3, 22)]
+             (.fire, 129.5, 3, 27), (.map, 48, 3, 16), (.map, 61, 3, 16), (.menu, 75.5, 3, 18), (.yes, 100, 3, 22)]
         for (icon, diameter, pixel, distance) in cases {
             let radius = PixelControlArt.radiusCells(diameter: diameter, pixel: pixel)
             XCTAssertEqual(PixelControlArt.ringDistance(radius: radius, pixel: pixel), distance, "\(icon) \(diameter)")
-            XCTAssertEqual(distance, max(radius + 5, Int((46 / pixel).rounded())))
+            XCTAssertEqual(distance, max(radius + 5, Int((46 / pixel).rounded(.up))))
+            XCTAssertGreaterThanOrEqual(CGFloat(distance) * pixel, 46, "\(icon): the blocks stand nearer than 46 pt")
             let count = icon == .fire ? 12 : 8
             XCTAssertEqual(icon.ringBlocks, count)
 
@@ -735,46 +738,100 @@ final class PixelControlArtTests: XCTestCase {
         }
     }
 
-    /// #745, rule 7: the full icon is used when it fits the disc's bounding
-    /// square, so every control has it at its default size on every device.
-    /// The issue's own rule also asked for room for the outline, which gave
-    /// MAP and the weapon buttons the simple icon on a closed iPhone Duo on
-    /// its side, where their discs are 8 cells in radius.
-    func testEveryControlHasItsFullIconAtItsDefaultSize() throws {
+    /// From the centre to the furthest corner of any cell of an icon, in
+    /// cells, worked out here from where the icon is drawn.
+    private func reach(of mask: PixelControlArt.Mask) -> Double {
+        var furthest = 0.0
+        for y in 0..<mask.height {
+            for x in 0..<mask.width where mask[x, y] != .empty {
+                let left = Double(x - mask.width / 2), top = Double(y - mask.height / 2)
+                furthest = max(furthest, hypot(max(abs(left), abs(left + 1)), max(abs(top), abs(top + 1))))
+            }
+        }
+        return furthest
+    }
+
+    /// #745, rule 7: every control has the full icon at its default size,
+    /// but MAP and the menu on a closed iPhone Duo on its side. Their discs
+    /// are 8 cells in radius there, and the full map's corners would stand
+    /// 2.6 cells (5 pt) past the edge of the circle a touch has to land in.
+    /// No icon anywhere stands further out than MAP does on a closed Duo
+    /// held upright, 1.6 cells, which the issue's own rule allowed.
+    func testEveryControlHasItsFullIconAtItsDefaultSizeButOnAClosedDuoOnItsSide() throws {
         let windows = Self.phoneWindows
             + [("13-inch iPad, 3 pt", CGSize(width: 1376, height: 1032), Self.sessionInsets),
                ("13-inch iPad upright, 3 pt", CGSize(width: 1032, height: 1376), Self.sessionInsets),
                ("iPad mini, 3 pt", CGSize(width: 744, height: 1133), Self.sessionInsets),
                ("768 by 1024 iPad, 2 pt", CGSize(width: 1024, height: 768), Self.sessionInsets),
                ("768 by 1024 iPad upright, 2 pt", CGSize(width: 768, height: 1024), Self.sessionInsets)]
+        var furthestPast = 0.0
         for (name, size, insets) in windows {
             let layout = layout(size, insets: insets)
             for control in TouchOverlayControl.allCases {
                 let icon = try icon(of: control)
                 let radius = PixelControlArt.radiusCells(diameter: layout.iconDiameter(for: control),
                                                          pixel: layout.pixelSize)
-                let mask = PixelControlArt.mask(for: icon, radius: radius), full = PixelControlIcons.full(icon)
-                XCTAssertEqual([mask.width, mask.height], [full[0].count, full.count],
+                let mask = PixelControlArt.mask(for: icon, radius: radius)
+                let simple = name == "closed iPhone Duo on its side" && [.automap, .menu].contains(control)
+                let rows = simple ? PixelControlIcons.small(icon) : PixelControlIcons.full(icon)
+                XCTAssertEqual([mask.width, mask.height], [rows[0].count, rows.count],
                                "\(name): \(control.rawValue) at \(radius) cells")
+                let past = reach(of: mask) - Double(radius)
+                XCTAssertLessThanOrEqual(past, 1.75, "\(name): \(control.rawValue) stands \(past) cells past its disc")
+                furthestPast = max(furthestPast, past)
             }
         }
+        XCTAssertEqual(furthestPast, 1.63, accuracy: 0.01, "MAP at 9 cells")
         // The closed Duo is where it is tightest.
         let closed = layout(CGSize(width: 466, height: 678), insets: Self.phoneWindows[6].insets)
         XCTAssertEqual(closed.scale, 0.776, accuracy: 0.001)
         XCTAssertEqual(PixelControlArt.radiusCells(diameter: closed.iconDiameter(for: .automap), pixel: 2), 9)
         let sideways = layout(CGSize(width: 678, height: 466), insets: Self.phoneWindows[7].insets)
         XCTAssertEqual(PixelControlArt.radiusCells(diameter: sideways.iconDiameter(for: .automap), pixel: 2), 8)
+        // The full map there is what the rule is for: bigger than its disc.
+        XCTAssertGreaterThan(reach(of: PixelControlArt.Mask(PixelControlIcons.full(.map))), 8 + 2.5)
     }
 
-    /// The rule itself, at its edge: a disc one cell too small each way for
-    /// the full icon has the simple one.
+    /// The rule itself, at its edge: the smallest disc, in cells of radius,
+    /// that has each full icon, and the simple one a cell under that.
     func testAControlTooSmallForTheFullIconHasTheSimpleOne() {
+        let smallest: [PixelControlArt.Icon: Int] = [.fire: 13, .use: 10, .previous: 8, .next: 8, .map: 9, .menu: 9,
+                                                     .yes: 9, .no: 7]
         for icon in PixelControlArt.Icon.allCases {
             let full = PixelControlIcons.full(icon), small = PixelControlIcons.small(icon)
-            let fits = (max(full[0].count, full.count) + 1) / 2
+            let fits = smallest[icon]!
             XCTAssertEqual(PixelControlArt.mask(for: icon, radius: fits).width, full[0].count, "\(icon)")
             XCTAssertEqual(PixelControlArt.mask(for: icon, radius: fits - 1).width, small[0].count, "\(icon)")
             XCTAssertLessThan(small[0].count, full[0].count)
+        }
+    }
+
+    /// The burst's dots go out from midway between the blocks, as many as
+    /// there are blocks, and none of them is ever under one: the ring is
+    /// drawn over the burst, and with eight dots round FIRE's twelve blocks
+    /// 96 of the first frame's 128 pixels were hidden.
+    func testNoneOfTheBurstIsHiddenUnderABlock() throws {
+        let cases: [(PixelControlArt.Icon, CGFloat, CGFloat)] =
+            [(.fire, 72.08, 2), (.fire, 84, 2), (.fire, 57, 2), (.use, 64, 2), (.previous, 41.2, 2), (.map, 33, 2),
+             (.fire, 129.5, 3), (.map, 61, 3), (.yes, 100, 3)]
+        for (icon, diameter, pixel) in cases {
+            let ring = PixelControlArt.sprite(.ring(leftOut: 0), of: icon, diameter: diameter, pixel: pixel)
+            let blocks = try ArtPixels(ring.image)
+            for step in 0..<PixelControlArt.burstSteps {
+                let burst = PixelControlArt.sprite(.burst(step: step), of: icon, diameter: diameter, pixel: pixel)
+                let dots = try ArtPixels(burst.image)
+                XCTAssertEqual(dots.drawn, icon.ringBlocks * 4 * Int(pixel * pixel), "\(icon), step \(step)")
+                // Both are centred on the control.
+                let shift = (dots.side - blocks.side) / 2
+                var hidden = 0
+                for y in 0..<blocks.side {
+                    for x in 0..<blocks.side where blocks.alpha(x, y) > 0 {
+                        let (bx, by) = (x + shift, y + shift)
+                        if (0..<dots.side).contains(bx), (0..<dots.side).contains(by), dots.alpha(bx, by) > 0 { hidden += 1 }
+                    }
+                }
+                XCTAssertEqual(hidden, 0, "\(icon) at \(diameter) pt, step \(step)")
+            }
         }
     }
 

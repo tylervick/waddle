@@ -69,6 +69,9 @@ enum PixelControlArt {
     }
 
     static let burstSteps = 4
+    /// How far, in cells, a full icon's furthest cell may stand past its
+    /// disc's edge (`mask(for:radius:)`).
+    static let iconOverhang = 1.75
     static let discStrength = 0.3
     static let discEdgeStrength = 0.5
     static let heldDiscStrength = 0.92
@@ -82,8 +85,11 @@ enum PixelControlArt {
     static let ringReach: CGFloat = 46
 
     /// From the control's centre to the middle of its blocks, in cells.
+    /// `ringReach` is rounded up to whole cells, so that it is a floor at
+    /// every pixel size: 23 cells of 2 pt, and 16 of 3 pt (48 pt), where
+    /// rounding to the nearest gave 15 (45 pt).
     static func ringDistance(radius: Int, pixel: CGFloat) -> Int {
-        max(radius + ringClearance, Int((ringReach / pixel).rounded()))
+        max(radius + ringClearance, Int((ringReach / pixel).rounded(.up)))
     }
 
     /// The top left cell of block `index`'s coloured square, from the
@@ -218,12 +224,14 @@ enum PixelControlArt {
             }
             return canvas
         case .burst(let step):
-            // Out from between the blocks, in their yellow.
+            // Out from between the blocks, in their yellow: one dot midway
+            // between each two, so that none starts under a block (the ring
+            // is drawn over the burst).
             let reach = Double(distance + step * 3)
             var canvas = Canvas(half: distance + (burstSteps - 1) * 3 + 2)
             let color = Color(Palette.blockYellow, alpha: 1 - Double(step) / Double(burstSteps))
-            for block in 0..<8 {
-                let angle = Double(block) * .pi / 4 + .pi / 8
+            for block in 0..<icon.ringBlocks {
+                let angle = (Double(block) + 0.5) * 2 * .pi / Double(icon.ringBlocks) - .pi / 2
                 let x = Int((cos(angle) * reach).rounded()), y = Int((sin(angle) * reach).rounded())
                 canvas.fill(x: x - 1, y: y - 1, side: 2, color)
             }
@@ -272,17 +280,17 @@ enum PixelControlArt {
     /// The icon's cells for a disc this size. The pixel never changes size,
     /// so a control made bigger gets an icon of more pixels (doubled, with
     /// its slopes smoothed) and one too small for the full icon a simpler,
-    /// smaller one. The full icon is used when it fits the disc's bounding
-    /// square. Its outline and its corners may then stand a cell or two
-    /// past the round edge, as MAP's do on a closed iPhone Duo (9 cells in
-    /// radius upright, 8 on its side), and it reads as well there as on any
-    /// phone: the icon is the same size, on a smaller disc. On screen the
-    /// radius is from
+    /// smaller one. The full icon is used when no cell of it stands more
+    /// than `iconOverhang` cells past the disc's round edge. That keeps all
+    /// six full on a closed iPhone Duo held upright (9 cells in radius, and
+    /// MAP's corners 1.6 cells past) and gives MAP the simple icon on its
+    /// side (8 cells, 2.6 past), where the full one was bigger than the
+    /// circle a touch has to land in. On screen the radius is from
     /// `TouchOverlayLayout.iconDiameter(for:)`, so that the layout editor and
     /// a session choose the same icon.
     static func mask(for icon: Icon, radius: Int) -> Mask {
         let full = Mask(PixelControlIcons.full(icon))
-        if max(full.width, full.height) > 2 * radius {
+        if full.reach > Double(radius) + iconOverhang {
             return Mask(PixelControlIcons.small(icon))
         }
         var result = full
@@ -435,6 +443,19 @@ enum PixelControlArt {
         subscript(x: Int, y: Int) -> Part {
             guard x >= 0, x < width, y >= 0, y < height else { return .empty }
             return parts[y * width + x]
+        }
+
+        /// From the control's centre to the furthest corner of any cell of
+        /// the icon, in cells, placed as `drawIcon` places it.
+        var reach: Double {
+            var furthest = 0.0
+            for y in 0..<height {
+                for x in 0..<width where self[x, y] != .empty {
+                    let left = Double(x - width / 2), top = Double(y - height / 2)
+                    furthest = max(furthest, hypot(max(abs(left), abs(left + 1)), max(abs(top), abs(top + 1))))
+                }
+            }
+            return furthest
         }
 
         /// Twice the cells each way (the Scale2x rule): a slope keeps
