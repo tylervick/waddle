@@ -925,6 +925,14 @@ final class TouchOverlayView: UIView {
         for button in [promptNoButton, promptYesButton] { button.pixelSize = layout.pixelSize }
         promptNoButton.frame = prompt.no
         promptYesButton.frame = prompt.yes
+        // A held control's blocks give way to its neighbours' icons. The
+        // prompt's two answers are there only for a moment, so the controls
+        // do not make room for them, and they do for the controls.
+        let controls = buttons.filter { $0.alpha > 0 }
+        for button in buttons { button.spareIcons(of: controls) }
+        for button in [promptNoButton, promptYesButton] {
+            button.spareIcons(of: controls + [promptNoButton, promptYesButton])
+        }
         layoutWeaponSelector()
     }
 
@@ -1671,6 +1679,20 @@ final class OverlayButton: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         placeArt()
+    }
+
+    /// Leaves out of this button's ring the blocks that would land on one
+    /// of `others`' icons (issue #745). Called once every button is placed.
+    func spareIcons(of others: [OverlayButton]) {
+        guard let icon = art.icon else { return }
+        let neighbours = others.compactMap { other -> PixelControlArt.Neighbour? in
+            guard other !== self, let icon = other.art.icon else { return nil }
+            return .init(icon: icon, centre: CGPoint(x: other.frame.midX, y: other.frame.midY),
+                         iconDiameter: other.iconDiameter ?? min(other.bounds.width, other.bounds.height))
+        }
+        art.ringLeftOut = PixelControlArt.ringBlocksLeftOut(
+            of: icon, at: CGPoint(x: frame.midX, y: frame.midY), diameter: min(bounds.width, bounds.height),
+            pixel: pixelSize, near: neighbours)
     }
 
     /// The art follows the frame, not the constructor's `size`:

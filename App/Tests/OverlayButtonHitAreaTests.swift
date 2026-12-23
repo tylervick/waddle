@@ -106,7 +106,7 @@ final class OverlayButtonResizeTests: XCTestCase {
         for (x, y) in [(0, 0), (last, 0), (0, last), (last, last)] {
             XCTAssertEqual(pixels.alpha(x, y), 0, "corner \(x), \(y) is drawn", file: file, line: line)
         }
-        // Either of two neighbouring cells: every other one is empty.
+        // Within a cell of the middle of each side.
         let cell = Int(button.pixelSize)
         for (x, y, dx, dy) in [(0, middle, 0, cell), (last, middle, 0, cell),
                                (middle, 0, cell, 0), (middle, last, cell, 0)] {

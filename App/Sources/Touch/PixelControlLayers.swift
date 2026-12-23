@@ -4,9 +4,10 @@ import UIKit
 /// contents of a few layers, centred on `root`'s own origin, so whoever
 /// owns it only says where the centre is.
 ///
-/// Nothing is drawn while a control is held. The march and the burst are
-/// discrete keyframes over images that exist already, and the press steps
-/// in quarters, as a sprite would, instead of fading.
+/// Nothing is drawn while a control is held. The blocks round it stand
+/// still (issue #745), the burst as it goes down is discrete keyframes over
+/// images that exist already, and the press steps in quarters, as a sprite
+/// would, instead of fading.
 @MainActor
 final class PixelControlLayers {
     /// The two settings the art answers to.
@@ -20,18 +21,24 @@ final class PixelControlLayers {
         }
     }
 
-    static let marchKey = "march"
     static let burstKey = "burst"
     static let stepsKey = "steps"
-    static let marchFrame: CFTimeInterval = 1.0 / 12
     static let burstDuration: CFTimeInterval = 0.25
 
-    private let icon: PixelControlArt.Icon?
+    let icon: PixelControlArt.Icon?
     private var diameter: CGFloat = 0
     private var iconDiameter: CGFloat = 0
     private var pixel: CGFloat = 2
     private var steps = PixelPressSteps()
-    private var heldSince: CFTimeInterval = 0
+
+    /// The blocks left out of the ring so that they do not land on a
+    /// neighbour's icon (`PixelControlArt.ringBlocksLeftOut`).
+    var ringLeftOut: UInt16 = 0 {
+        didSet {
+            guard ringLeftOut != oldValue, isHeld else { return }
+            still { show(.ring(leftOut: ringLeftOut), in: ring) }
+        }
+    }
 
     let root = CALayer()
     // Back to front. `lit` is the icon held: one pixel lower, lit up.
@@ -49,7 +56,6 @@ final class PixelControlLayers {
             guard accommodations != oldValue else { return }
             still {
                 show(.shadow(opaque: accommodations.reduceTransparency), in: shadow)
-                if isHeld { startMoving() }
                 if accommodations.reduceMotion { burst.removeAnimation(forKey: Self.burstKey) }
             }
         }
@@ -103,10 +109,7 @@ final class PixelControlLayers {
             show(.icon(lit: false), in: idleIcon)
             // The rest is asked for when the control is first held; until
             // then the layout editor's slider costs two small images a size.
-            if isHeld {
-                showHeldArt(icon)
-                startMoving()
-            }
+            if isHeld { showHeldArt(icon) }
         }
     }
 
@@ -123,7 +126,7 @@ final class PixelControlLayers {
     private func showHeldArt(_ icon: PixelControlArt.Icon) {
         show(.heldDisc, in: heldDisc)
         show(.icon(lit: true), in: litIcon, down: pixel)
-        show(.ring(phase: 0), in: ring)
+        show(.ring(leftOut: ringLeftOut), in: ring)
         show(.burst(step: 0), in: burst)
     }
 
@@ -132,18 +135,11 @@ final class PixelControlLayers {
     var isHeld = false {
         didSet {
             guard isHeld != oldValue, let icon, diameter > 0 else { return }
-            let now = CACurrentMediaTime()
-            let levels = steps.turn(held: isHeld, at: now)
+            let levels = steps.turn(held: isHeld, at: CACurrentMediaTime())
             still {
                 if isHeld {
                     showHeldArt(icon)
-                    heldSince = now
-                    startMoving()
-                } else if !accommodations.reduceMotion {
-                    // Stops where it is and steps away.
-                    let phase = Int((now - heldSince) / Self.marchFrame) % PixelControlArt.ringPhases
-                    show(.ring(phase: phase), in: ring)
-                    ring.removeAnimation(forKey: Self.marchKey)
+                    startBurst(icon)
                 }
                 step(through: levels)
             }
@@ -172,26 +168,15 @@ final class PixelControlLayers {
         set(litIcon) { share($0) < 0.5 ? 0 : 1 }
     }
 
-    /// The march and, when the press is new, the burst. Neither under
-    /// Reduce Motion: the ring then stands in one phase.
-    private func startMoving() {
-        guard let icon else { return }
-        ring.removeAnimation(forKey: Self.marchKey)
-        guard !accommodations.reduceMotion else {
-            burst.removeAnimation(forKey: Self.burstKey)
-            return
+    /// The short burst as a control goes down: the one thing round a held
+    /// control that moves, and not under Reduce Motion.
+    private func startBurst(_ icon: PixelControlArt.Icon) {
+        burst.removeAnimation(forKey: Self.burstKey)
+        guard !accommodations.reduceMotion else { return }
+        let images = (0..<PixelControlArt.burstSteps).map {
+            PixelControlArt.sprite(.burst(step: $0), of: icon, diameter: diameter, pixel: pixel).image
         }
-        func images(_ pieces: [PixelControlArt.Piece]) -> [CGImage] {
-            pieces.map { PixelControlArt.sprite($0, of: icon, diameter: diameter, pixel: pixel).image }
-        }
-        let march = Self.frames(images((0..<PixelControlArt.ringPhases).map { .ring(phase: $0) }),
-                                duration: Self.marchFrame * Double(PixelControlArt.ringPhases))
-        march.repeatCount = .infinity
-        ring.add(march, forKey: Self.marchKey)
-
-        guard CACurrentMediaTime() - heldSince < Self.marchFrame else { return }
-        let blocks = Self.frames(images((0..<PixelControlArt.burstSteps).map { .burst(step: $0) }),
-                                 duration: Self.burstDuration)
+        let blocks = Self.frames(images, duration: Self.burstDuration)
         // The layer itself is invisible; it is shown for as long as this runs.
         let shown = CABasicAnimation(keyPath: "opacity")
         (shown.fromValue, shown.toValue) = (1, 1)

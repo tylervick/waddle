@@ -1,8 +1,9 @@
 import CoreGraphics
 import Foundation
 
-/// The in-game buttons' art (issue #712): bevelled pixel icons on a dithered
-/// shadow disc, and what a held control adds round the thumb.
+/// The in-game buttons' art (issues #712 and #745): bevelled pixel icons in
+/// Doom's own colours on a plain dark disc, and what a held control adds
+/// round the thumb.
 ///
 /// Everything is drawn in *cells*, the art's own pixels, on a grid whose
 /// origin is the control's centre: the cell (0, 0) is the one just right of
@@ -43,17 +44,21 @@ enum PixelControlArt {
             }
         }
 
-        /// Blocks in the ring round it while it is held.
-        var ringBlocks: Int { self == .map || self == .menu ? 12 : 18 }
+        /// Blocks standing round it while it is held.
+        var ringBlocks: Int { self == .fire ? 12 : 8 }
     }
 
     enum Piece: Hashable {
-        /// The idle shadow: every other cell black.
+        /// The idle disc: black, a little stronger at its edge. It only
+        /// says where the button is.
         case shadow(opaque: Bool)
         /// The disc while the control is held.
         case heldDisc
         case icon(lit: Bool)
-        case ring(phase: Int)
+        /// The blocks round a held control. They do not move. Bit `n` of
+        /// `leftOut` leaves out block `n`, counted clockwise from the one
+        /// straight above the centre (`ringBlocksLeftOut`).
+        case ring(leftOut: UInt16)
         case burst(step: Int)
     }
 
@@ -63,12 +68,77 @@ enum PixelControlArt {
         let size: CGFloat
     }
 
-    static let ringPhases = 4
     static let burstSteps = 4
-    static let shadowStrength = 0.6
-    /// From the disc's edge to the middle of the ring's blocks: far enough
-    /// to show round a thumb.
-    static let ringGap = 7
+    static let discStrength = 0.3
+    static let discEdgeStrength = 0.5
+    static let heldDiscStrength = 0.92
+    /// A block round a held control: this many cells square, on a black
+    /// block one cell bigger all round.
+    static let ringBlockCells = 4
+    /// The blocks' middles are this many cells past the disc's edge, and
+    /// never nearer the centre than `ringReach` points: past a thumb pad
+    /// about 66 pt wide, even round a 48 pt button.
+    static let ringClearance = 5
+    static let ringReach: CGFloat = 46
+
+    /// From the control's centre to the middle of its blocks, in cells.
+    static func ringDistance(radius: Int, pixel: CGFloat) -> Int {
+        max(radius + ringClearance, Int((ringReach / pixel).rounded()))
+    }
+
+    /// The top left cell of block `index`'s coloured square, from the
+    /// control's centre. Block 0 is straight above it and the rest follow
+    /// clockwise, evenly spaced.
+    static func ringBlockOrigin(_ index: Int, of count: Int, distance: Int) -> (x: Int, y: Int) {
+        let angle = Double(index) * 2 * .pi / Double(count) - .pi / 2
+        let half = Double(ringBlockCells) / 2
+        return (Int((cos(angle) * Double(distance) - half).rounded()),
+                Int((sin(angle) * Double(distance) - half).rounded()))
+    }
+
+    /// Another control near a held one: what it shows and where.
+    struct Neighbour {
+        let icon: Icon
+        let centre: CGPoint
+        let iconDiameter: CGFloat
+    }
+
+    /// The blocks of a held control's ring that would land on a neighbour's
+    /// icon, as `Piece.ring(leftOut:)` takes them: those that, with their
+    /// black block, would cover any part of a cell of it. The ring gives
+    /// way, the neighbour's icon does not. On a phone the blocks stand 46 pt
+    /// out and the two weapon buttons are about that far apart, so one
+    /// would otherwise sit on the other arrow; on an iPad none is left out.
+    static func ringBlocksLeftOut(of icon: Icon, at centre: CGPoint, diameter: CGFloat, pixel: CGFloat,
+                                  near neighbours: [Neighbour]) -> UInt16 {
+        let distance = ringDistance(radius: radiusCells(diameter: diameter, pixel: pixel), pixel: pixel)
+        var leftOut: UInt16 = 0
+        for index in 0..<icon.ringBlocks {
+            let origin = ringBlockOrigin(index, of: icon.ringBlocks, distance: distance)
+            // With its black block.
+            let block = CGRect(x: centre.x + CGFloat(origin.x - 1) * pixel, y: centre.y + CGFloat(origin.y - 1) * pixel,
+                               width: CGFloat(ringBlockCells + 2) * pixel, height: CGFloat(ringBlockCells + 2) * pixel)
+            let lands = neighbours.contains { neighbour in
+                let mask = mask(for: neighbour.icon,
+                                radius: radiusCells(diameter: neighbour.iconDiameter, pixel: pixel))
+                let left = neighbour.centre.x - CGFloat(mask.width / 2) * pixel
+                let top = neighbour.centre.y - CGFloat(mask.height / 2) * pixel
+                let whole = CGRect(x: left, y: top, width: CGFloat(mask.width) * pixel,
+                                   height: CGFloat(mask.height) * pixel)
+                guard whole.intersects(block) else { return false }
+                for y in 0..<mask.height {
+                    for x in 0..<mask.width where mask[x, y] != .empty {
+                        let cell = CGRect(x: left + CGFloat(x) * pixel, y: top + CGFloat(y) * pixel,
+                                          width: pixel, height: pixel)
+                        if cell.intersects(block) { return true }
+                    }
+                }
+                return false
+            }
+            if lands { leftOut |= 1 << UInt16(index) }
+        }
+        return leftOut
+    }
 
     /// The disc's radius in whole cells, for a control `diameter` points
     /// across: the hit circle, rounded.
@@ -112,7 +182,7 @@ enum PixelControlArt {
         let radius = radiusCells(diameter: diameter, pixel: pixel)
         let key = Key(icon: icon, piece: piece, radius: radius, pixel: Int(pixel))
         if let entry = cache.object(forKey: key) { return entry.sprite }
-        let canvas = draw(piece, of: icon, radius: radius)
+        let canvas = draw(piece, of: icon, radius: radius, pixel: pixel)
         let sprite = Sprite(image: canvas.image(pixel: Int(pixel)),
                             size: CGFloat(canvas.half * 2) * pixel)
         cache.setObject(Entry(sprite), forKey: key, cost: sprite.image.bytesPerRow * sprite.image.height)
@@ -121,50 +191,43 @@ enum PixelControlArt {
 
     // MARK: Drawing
 
-    private static func draw(_ piece: Piece, of icon: Icon, radius: Int) -> Canvas {
+    private static func draw(_ piece: Piece, of icon: Icon, radius: Int, pixel: CGFloat) -> Canvas {
+        let distance = ringDistance(radius: radius, pixel: pixel)
         switch piece {
         case .shadow(let opaque):
             var canvas = Canvas(half: radius)
-            let black = Color(0x000000, alpha: opaque ? 1 : shadowStrength)
-            canvas.fillDisc(radius: radius) { x, y in (x + y).isMultiple(of: 2) ? black : nil }
+            let inside = Color(Palette.black, alpha: opaque ? 1 : discStrength)
+            let edge = Color(Palette.black, alpha: opaque ? 1 : discEdgeStrength)
+            canvas.fillDisc(radius: radius) { _, _, onEdge in onEdge ? edge : inside }
             return canvas
         case .heldDisc:
             var canvas = Canvas(half: radius)
-            let tint = icon == .fire ? Color(0x781804, alpha: 0.85) : Color(0x3C2E06, alpha: 0.85)
-            canvas.fillDisc(radius: radius) { _, _ in tint }
+            let flood = Color(icon == .fire ? Palette.red : Palette.amber, alpha: heldDiscStrength)
+            let edge = Color(icon == .fire ? Palette.blockYellow : Palette.yellow)
+            canvas.fillDisc(radius: radius) { _, _, onEdge in onEdge ? edge : flood }
             return canvas
         case .icon(let lit):
             return drawIcon(icon, lit: lit, radius: radius)
-        case .ring(let phase):
-            let middle = Double(radius + ringGap)
-            var canvas = Canvas(half: radius + ringGap + 4)
-            for block in 0..<icon.ringBlocks where (block + phase) % ringPhases != ringPhases - 1 {
-                let angle = Double(block) * 2 * .pi / Double(icon.ringBlocks)
-                let (x, y) = cell(angle: angle, distance: middle)
-                canvas.fill(x: x - 2, y: y - 2, side: 5, Color(0x000000))
-                canvas.fill(x: x - 1, y: y - 1, side: 3, blockColor(icon))
+        case .ring(let leftOut):
+            var canvas = Canvas(half: distance + ringBlockCells)
+            for block in 0..<icon.ringBlocks where leftOut & (1 << UInt16(block)) == 0 {
+                let (x, y) = ringBlockOrigin(block, of: icon.ringBlocks, distance: distance)
+                canvas.fill(x: x - 1, y: y - 1, side: ringBlockCells + 2, Color(Palette.black))
+                canvas.fill(x: x, y: y, side: ringBlockCells, Color(Palette.blockYellow))
             }
             return canvas
         case .burst(let step):
-            let distance = Double(radius + 6 + step * 3)
-            var canvas = Canvas(half: radius + 6 + (burstSteps - 1) * 3 + 2)
-            let color = blockColor(icon, alpha: 1 - Double(step) / Double(burstSteps))
+            // Out from between the blocks, in their yellow.
+            let reach = Double(distance + step * 3)
+            var canvas = Canvas(half: distance + (burstSteps - 1) * 3 + 2)
+            let color = Color(Palette.blockYellow, alpha: 1 - Double(step) / Double(burstSteps))
             for block in 0..<8 {
                 let angle = Double(block) * .pi / 4 + .pi / 8
-                let x = Int((cos(angle) * distance).rounded()), y = Int((sin(angle) * distance).rounded())
+                let x = Int((cos(angle) * reach).rounded()), y = Int((sin(angle) * reach).rounded())
                 canvas.fill(x: x - 1, y: y - 1, side: 2, color)
             }
             return canvas
         }
-    }
-
-    private static func blockColor(_ icon: Icon, alpha: Double = 1) -> Color {
-        Color(icon == .fire ? 0xFFCF4A : 0xFFFFFF, alpha: alpha)
-    }
-
-    /// The cell whose middle is nearest to a point round the centre.
-    private static func cell(angle: Double, distance: Double) -> (Int, Int) {
-        (Int((cos(angle) * distance - 0.5).rounded()), Int((sin(angle) * distance - 0.5).rounded()))
     }
 
     /// Light from above and to the left: a cell whose upper or left
@@ -176,13 +239,13 @@ enum PixelControlArt {
         let left = -(mask.width / 2), top = -(mask.height / 2)
         // Room for the outline, and for the shadow one right and two down.
         var canvas = Canvas(half: max(mask.width, mask.height) / 2 + 4)
-        let black = Color(0x000000)
+        let black = Color(Palette.black)
         func each(_ body: (_ x: Int, _ y: Int, _ on: Bool) -> Void) {
             for y in -1...mask.height { for x in -1...mask.width { body(x, y, mask[x, y] != .empty) } }
         }
         if !lit {
             each { x, y, on in
-                if on { canvas.set(x: left + x + 1, y: top + y + 2, Color(0x000000, alpha: 0.55)) }
+                if on { canvas.set(x: left + x + 1, y: top + y + 2, Color(Palette.black, alpha: 0.55)) }
             }
         }
         each { x, y, on in
@@ -193,12 +256,14 @@ enum PixelControlArt {
         each { x, y, on in
             guard on else { return }
             let part = mask[x, y]
-            guard part != .groove else { return canvas.set(x: left + x, y: top + y, black) }
+            if let flat = Tones.flat(icon, part, lit: lit) {
+                return canvas.set(x: left + x, y: top + y, Color(flat))
+            }
             let bright = mask[x, y - 1] == .empty || mask[x - 1, y] == .empty
             let dark = mask[x, y + 1] == .empty || mask[x + 1, y] == .empty
             let tones = lit ? Tones.lit : Tones.of(icon, part)
             canvas.set(x: left + x, y: top + y,
-                       bright == dark ? tones.body : bright ? tones.light : tones.shade)
+                       Color(bright == dark ? tones.body : bright ? tones.light : tones.shade))
         }
         return canvas
     }
@@ -206,12 +271,17 @@ enum PixelControlArt {
     /// The icon's cells for a disc this size. The pixel never changes size,
     /// so a control made bigger gets an icon of more pixels (doubled, with
     /// its slopes smoothed) and one too small for the full icon a simpler,
-    /// smaller one. On screen the radius is from
+    /// smaller one. The full icon is used when it fits the disc's bounding
+    /// square. Its outline and its corners may then stand a cell or two
+    /// past the round edge, as MAP's do on a closed iPhone Duo (9 cells in
+    /// radius upright, 8 on its side), and it reads as well there as on any
+    /// phone: the icon is the same size, on a smaller disc. On screen the
+    /// radius is from
     /// `TouchOverlayLayout.iconDiameter(for:)`, so that the layout editor and
     /// a session choose the same icon.
     static func mask(for icon: Icon, radius: Int) -> Mask {
         let full = Mask(PixelControlIcons.full(icon))
-        if hypot(Double(full.width), Double(full.height)) / 2 > Double(radius) + 0.5 {
+        if max(full.width, full.height) > 2 * radius {
             return Mask(PixelControlIcons.small(icon))
         }
         var result = full
@@ -225,27 +295,56 @@ enum PixelControlArt {
 
     // MARK: Colours
 
+    /// Every colour the art uses is an entry of Doom's palette, measured in
+    /// the `PLAYPAL` of Freedoom 0.13's `freedoom1.wad`. The comment is the
+    /// entry's number.
+    enum Palette {
+        static let black: UInt32 = 0x000000        // 0
+        static let sheet: UInt32 = 0x1B1B1B        // 5
+        static let copperLight: UInt32 = 0xFFB383  // 56
+        static let grey: UInt32 = 0xC7C7C7         // 86
+        static let greyShade: UInt32 = 0x777777    // 98
+        static let yellow: UInt32 = 0xFFFF73       // 160
+        static let brass: UInt32 = 0xD7BB43        // 162
+        static let brassShade: UInt32 = 0xAF7B1F   // 164
+        static let amber: UInt32 = 0x874307        // 166
+        static let red: UInt32 = 0xBF0000          // 181
+        static let copper: UInt32 = 0xCB5707       // 220
+        static let white: UInt32 = 0xFFFFFF        // 224
+        static let copperShade: UInt32 = 0x932F00  // 234
+        static let blockYellow: UInt32 = 0xFFE74B  // 249
+
+        static let all = [black, sheet, copperLight, grey, greyShade, yellow, brass, brassShade, amber, red,
+                          copper, white, copperShade, blockYellow]
+    }
+
     private struct Tones {
-        let light: Color, body: Color, shade: Color
-        init(_ light: UInt32, _ body: UInt32, _ shade: UInt32) {
-            (self.light, self.body, self.shade) = (Color(light), Color(body), Color(shade))
-        }
+        let light: UInt32, body: UInt32, shade: UInt32
 
-        static let lit = Tones(0xFFFFFF, 0xFFF6C8, 0xFFCF4A)
-        static let brass = Tones(0xFFE6A8, 0xE8B440, 0x9A6A10)
-        static let copper = Tones(0xFFB08A, 0xD2582A, 0x7A2208)
-        static let yellow = Tones(0xFFF2A0, 0xFFD23A, 0xA07808)
-        static let pale = Tones(0xFFFFFF, 0xD8D2C4, 0x847C6C)
-        /// The map's middle panel, folded away from the light.
-        static let fold = Tones(0xD8D2C4, 0xA9A294, 0x6C6558)
+        static let lit = Tones(light: Palette.white, body: Palette.yellow, shade: Palette.brass)
+        static let brass = Tones(light: Palette.yellow, body: Palette.brass, shade: Palette.brassShade)
+        static let copper = Tones(light: Palette.copperLight, body: Palette.copper, shade: Palette.copperShade)
+        static let pale = Tones(light: Palette.white, body: Palette.grey, shade: Palette.greyShade)
 
+        /// The bevelled materials. Everything but FIRE is pale.
         static func of(_ icon: Icon, _ part: Mask.Part) -> Tones {
             switch (icon, part) {
             case (.fire, .second): return copper
             case (.fire, _): return brass
-            case (.use, _): return yellow
-            case (.map, .second): return fold
             default: return pale
+            }
+        }
+
+        /// The parts with one colour and no bevel: a groove, and what is
+        /// drawn on the map. A lit map keeps its parts apart.
+        static func flat(_ icon: Icon, _ part: Mask.Part, lit: Bool) -> UInt32? {
+            switch (icon, part) {
+            case (.map, .groove): return lit ? Palette.amber : Palette.sheet
+            case (.map, .second): return lit ? Palette.brass : Palette.red
+            case (_, .arrow): return lit ? Palette.white : Palette.yellow
+            case (_, .fold): return lit ? Palette.brass : Palette.greyShade
+            case (_, .groove): return Palette.black
+            default: return nil
             }
         }
     }
@@ -283,11 +382,16 @@ enum PixelControlArt {
         }
 
         /// A disc with a stepped edge, the same on all four sides.
-        mutating func fillDisc(radius: Int, _ color: (Int, Int) -> Color?) {
+        /// `onEdge` is its outermost ring of cells: the first and last
+        /// cell of every row, and the top and bottom rows.
+        mutating func fillDisc(radius: Int, _ color: (_ x: Int, _ y: Int, _ onEdge: Bool) -> Color) {
             for y in -radius..<radius {
                 let off = Double(y) + 0.5
                 let reach = Int((Double(radius * radius) - off * off).squareRoot().rounded())
-                for x in -reach..<reach { if let color = color(x, y) { set(x: x, y: y, color) } }
+                for x in -reach..<reach {
+                    let onEdge = x == -reach || x == reach - 1 || y == -radius || y == radius - 1
+                    set(x: x, y: y, color(x, y, onEdge))
+                }
             }
         }
 
@@ -313,7 +417,9 @@ enum PixelControlArt {
 
     /// An icon's shape: which cells it covers and what each is made of.
     struct Mask {
-        enum Part: Character { case empty = ".", first = "#", second = "+", groove = "-" }
+        enum Part: Character {
+            case empty = ".", first = "#", second = "+", groove = "-", arrow = "*", fold = "="
+        }
         let width: Int
         let height: Int
         private var parts: [Part]
@@ -351,93 +457,110 @@ enum PixelControlArt {
     }
 }
 
-/// The icons, drawn by hand. `#` is the icon's material, `+` its second one
-/// (the shell's copper, the map's middle panel), `-` a black groove, `.`
-/// nothing. The outline, the bevel and the shadow are added by the renderer.
-private enum PixelControlIcons {
+/// The icons, drawn by hand (issue #745's grids, cell for cell). `#` is the
+/// icon's material, `+` its second one (the shell's copper, the map's
+/// walls), `-` a groove or the map's sheet, `*` the map's arrow, `=` the
+/// simple map's folded panel, `.` nothing. The outline, the bevel and the
+/// shadow are added by the renderer.
+enum PixelControlIcons {
     static func full(_ icon: PixelControlArt.Icon) -> [String] {
         switch icon {
         case .fire: return [
-            "....++....",
-            "...++++...",
-            "...++++...",
-            "..++++++..",
-            "..++++++..",
-            ".++++++++.",
-            ".++++++++.",
-            ".++++++++.",
-            ".--------.",
-            ".########.",
-            ".########.",
-            ".########.",
-            ".########.",
-            ".########.",
-            ".########.",
-            ".########.",
-            ".########.",
-            ".########.",
-            "##########",
-            "##########",
+            "......++......",
+            ".....++++.....",
+            ".....++++.....",
+            "....++++++....",
+            "....++++++....",
+            "...++++++++...",
+            "...++++++++...",
+            "...++++++++...",
+            "...++++++++...",
+            "...--------...",
+            "...########...",
+            "...########...",
+            "...########...",
+            "...########...",
+            "...########...",
+            "...########...",
+            "...########...",
+            "...########...",
+            "...########...",
+            "...########...",
+            "...########...",
+            "...########...",
+            "...--------...",
+            "..##########..",
+            "..##########..",
+            "..##########..",
         ]
         case .use: return [
-            "......##......",
-            "...##.##.##...",
-            "...##.##.##...",
-            "...##.##.##.##",
-            "...##.##.##.##",
-            "...##.##.##.##",
-            "...##.##.##.##",
-            "##.###########",
-            "###.##########",
-            ".#############",
-            "..############",
-            "...###########",
-            "....#########.",
-            ".....#######..",
+            "........###........",
+            "....###.###.###....",
+            "....###.###.###....",
+            "....###.###.###.###",
+            "....###.###.###.###",
+            "....###.###.###.###",
+            "....###.###.###.###",
+            "....###.###.###.###",
+            "....###.###.###.###",
+            "###.###############",
+            "####.##############",
+            ".##################",
+            "..#################",
+            "...################",
+            "....###############",
+            ".....#############.",
+            "......###########..",
+            ".......#########...",
         ]
         case .previous: return [
-            ".......#",
-            "......##",
-            ".....###",
-            "....####",
-            "...#####",
-            "..######",
-            ".#######",
-            "########",
-            ".#######",
-            "..######",
-            "...#####",
-            "....####",
-            ".....###",
-            "......##",
-            ".......#",
+            ".......##",
+            "......###",
+            ".....####",
+            "....####.",
+            "...####..",
+            "..####...",
+            ".####....",
+            "####.....",
+            ".####....",
+            "..####...",
+            "...####..",
+            "....####.",
+            ".....####",
+            "......###",
+            ".......##",
         ]
         case .next: return full(.previous).map { String($0.reversed()) }
         case .map: return [
-            "##..........##",
-            "###..++++..###",
-            "####++++++####",
-            "####++++++####",
-            "####++++++####",
-            "####++++++####",
-            "####++++++####",
-            "####++++++####",
-            "####++++++####",
-            "####++++++####",
-            ".###++++++###.",
-            "....++++++....",
+            "################",
+            "#--------------#",
+            "#-+++++++------#",
+            "#-+-----+------#",
+            "#-+-----+++++--#",
+            "#-+---------+--#",
+            "#-+++---*---+--#",
+            "#---+--***--+--#",
+            "#---+-*-*-*-+--#",
+            "#---+---*---+--#",
+            "#---+---*---+--#",
+            "#---+++++++++--#",
+            "#--------------#",
+            "################",
         ]
         case .menu: return [
-            "############",
-            "############",
-            "............",
-            "............",
-            "############",
-            "############",
-            "............",
-            "............",
-            "############",
-            "############",
+            "##############",
+            "##############",
+            "##############",
+            "..............",
+            "..............",
+            "##############",
+            "##############",
+            "##############",
+            "..............",
+            "..............",
+            "##############",
+            "##############",
+            "##############",
         ]
         case .yes: return [
             "##..##............",
@@ -464,6 +587,7 @@ private enum PixelControlIcons {
         }
     }
 
+    /// For a control too small for the full icon: #712's shapes.
     static func small(_ icon: PixelControlArt.Icon) -> [String] {
         switch icon {
         case .fire: return [
@@ -500,11 +624,11 @@ private enum PixelControlIcons {
         case .next: return small(.previous).map { String($0.reversed()) }
         case .map: return [
             "##....##",
-            "###++###",
-            "###++###",
-            "###++###",
-            "###++###",
-            ".##++##.",
+            "###==###",
+            "###==###",
+            "###==###",
+            "###==###",
+            ".##==##.",
         ]
         case .menu: return [
             "########",
