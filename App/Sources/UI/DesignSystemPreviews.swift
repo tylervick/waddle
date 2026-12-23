@@ -88,9 +88,10 @@ private struct ComponentSheet: View {
         .dynamicTypeSize(.accessibility3)
 }
 
-// The menus' backdrop alone (#707), at the sizes it will stand behind, in
-// points: an iPhone 18 Pro, an open iPhone Duo held wide and a 13-inch iPad,
-// CI's three devices. No screen uses it yet; these are where its review looks.
+// The backdrop alone (#707), at the sizes it stands behind, in points: an
+// iPhone 18 Pro, an open iPhone Duo held wide and a 13-inch iPad, CI's three
+// devices. The shelf stands on the wall and pool; the game page and Settings
+// on `MenuWall`, the wall alone and darker (#710, #711).
 #Preview("Backdrop, iPhone", traits: .fixedLayout(width: 402, height: 874)) {
     WallBackdrop(ground: .wallAndPool)
 }
@@ -99,8 +100,8 @@ private struct ComponentSheet: View {
     WallBackdrop(ground: .wall)
 }
 
-#Preview("Backdrop, iPhone, 3 steps darker", traits: .fixedLayout(width: 402, height: 874)) {
-    WallBackdrop(ground: .wallAndPool, darkening: 3)
+#Preview("Backdrop, iPhone, the menus' wall", traits: .fixedLayout(width: 402, height: 874)) {
+    MenuWall()
 }
 
 #Preview("Backdrop, iPhone Duo open", traits: .fixedLayout(width: 951, height: 669)) {

@@ -49,6 +49,7 @@ struct AboutView: View {
                 LabeledContent("Build", value: "\(BuildInfo.commit) (\(BuildInfo.branch))")
                 LabeledContent("Engine", value: "Woof! (GPL-2.0)")
             }
+            .waddleRowSurface()
             Section {
                 Link("Source code on GitHub", destination: sourceURL)
                 Text("Waddle is free software under the GNU GPL v3. It plays your own WAD files, and offers Freedoom as a free download; the app itself includes no game data.")
@@ -57,6 +58,7 @@ struct AboutView: View {
             } header: {
                 WaddleSectionHeader("Open source")
             }
+            .waddleRowSurface()
             // Both rows hand off to something the user sends themselves, after
             // seeing what it carries; the app makes no connection (issue #484,
             // PRIVACY.md). The caption sits below the row it describes, as
@@ -72,6 +74,7 @@ struct AboutView: View {
             } header: {
                 WaddleSectionHeader("Feedback")
             }
+            .waddleRowSurface()
             Section {
                 Button("Export Diagnostics") { exportDiagnostics() }
                     .accessibilityIdentifier("exportDiagnosticsButton")
@@ -96,6 +99,7 @@ struct AboutView: View {
             } header: {
                 WaddleSectionHeader("Diagnostics")
             }
+            .waddleRowSurface()
             Section {
                 ForEach(licenseFiles, id: \.0) { name, file in
                     // A value, where the stack this is in keeps its path
@@ -111,6 +115,7 @@ struct AboutView: View {
             } header: {
                 WaddleSectionHeader("Licenses")
             }
+            .waddleRowSurface()
         }
         .waddleScrollSurface()
         .navigationTitle("About")
@@ -239,7 +244,9 @@ struct LicenseTextView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Theme.Spacing.base)
         }
-        .background(Color.appBackground)
+        // The menus' wall, as `waddleScrollSurface()` draws it for the screen
+        // this is pushed from (#711).
+        .background { MenuWall() }
         .navigationTitle(title)
     }
 

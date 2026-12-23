@@ -46,7 +46,7 @@ from PIL import Image
 drawn, committed = map(Path, sys.argv[1:])
 # name: (texture width, height, light levels); WallBackdrop.swift slices the
 # strips by the same numbers.
-sets = {"BRICK9": (64, 128, 20), "NUKAGE1": (64, 64, 8), "NUKAGE2": (64, 64, 8), "NUKAGE3": (64, 64, 8)}
+sets = {"BRICK9": (64, 128, 23), "NUKAGE1": (64, 64, 8), "NUKAGE2": (64, 64, 8), "NUKAGE3": (64, 64, 8)}
 found = sorted(p.name for p in committed.glob("Backdrop*.imageset"))
 if found != sorted(f"Backdrop{n}.imageset" for n in sets):
     sys.exit(f"FAIL: the catalogue's Backdrop image sets are {found}, expected one for each of {sorted(sets)}")

@@ -60,9 +60,10 @@ final class ArtOfADeletedGameTests: XCTestCase {
         XCTAssertNil(WADArtwork.candidates(for: game, library: service))
     }
 
-    /// Both art views drawn, the tile's and the page's backdrop; the game is
-    /// deleted under them and they are drawn again, which restarts their
-    /// loads. Reaching the end is the assertion.
+    /// The art view drawn, the one the tiles and the game page's hero share
+    /// (the page's art backdrop is gone, #710); the game is deleted under it
+    /// and it is drawn again, which restarts its load. Reaching the end is
+    /// the assertion.
     func testDeletingAGameWhileItsArtIsOnScreenDoesNotReadIt() throws {
         let game = try mapSetGame()
         let library = try XCTUnwrap(service)
@@ -75,7 +76,6 @@ final class ArtOfADeletedGameTests: XCTestCase {
             var body: some View {
                 VStack {
                     TitleArtView(game: game, library: library)
-                    ArtBackdropView(game: game, library: library)
                     Text("\(redraw.count)")
                 }
             }
