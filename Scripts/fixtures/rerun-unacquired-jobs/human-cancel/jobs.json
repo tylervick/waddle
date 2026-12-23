@@ -1,0 +1,105 @@
+{
+  "total_count": 3,
+  "jobs": [
+    {
+      "id": 156483416662,
+      "run_id": 50711693951,
+      "run_attempt": 1,
+      "name": "Plan UI test jobs",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-21T02:04:35Z",
+      "started_at": "2026-12-21T02:04:37Z",
+      "completed_at": "2026-12-21T02:04:46Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": 1000010711,
+      "runner_name": "GitHub Actions 1000010711",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Check every UI test class is in one shard",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "List the UI test files this pull request changes",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 4
+        },
+        {
+          "name": "Decide whether this push needs the UI tests",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 5
+        },
+        {
+          "name": "Plan the jobs",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        }
+      ]
+    },
+    {
+      "id": 156483483971,
+      "run_id": 50711693951,
+      "run_attempt": 1,
+      "name": "UI tests (iPad)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "created_at": "2026-12-21T02:04:46Z",
+      "started_at": "2026-12-21T02:04:46Z",
+      "completed_at": "2026-12-21T02:23:00Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 156483484976,
+      "run_id": 50711693951,
+      "run_attempt": 1,
+      "name": "Build for UI tests",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-21T02:04:47Z",
+      "started_at": "2026-12-21T02:04:47Z",
+      "completed_at": "2026-12-21T02:04:46Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "steps": []
+    }
+  ]
+}
