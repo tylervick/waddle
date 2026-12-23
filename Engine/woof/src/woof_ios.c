@@ -1746,9 +1746,53 @@ static void PatchProbeOne(int *len, const char *name)
     const int width = SHORT(header->width), height = SHORT(header->height);
     PatchProbeAppend(len, "%dx%d@%d,%d:", width, height,
                      SHORT(header->leftoffset), SHORT(header->topoffset));
-    if (width > PATCH_PROBE_MAX || height <= 0 || height > PATCH_PROBE_MAX)
+    if (width > PATCH_PROBE_MAX || height <= 0)
     {
         PatchProbeAppend(len, "big");
+        return;
+    }
+    if (height > PATCH_PROBE_MAX)
+    {
+        // Too tall to list: each column as its runs of rows and a sum of
+        // its pixels weighted by row. Posts are placed as R_DrawMaskedColumn
+        // places them (r_things.c): a topdelta no greater than the last
+        // post's top is added to it, which is how a patch reaches past row
+        // 254.
+        PatchProbeAppend(len, "tall:");
+        for (int c = 0; c < width; c++)
+        {
+            int32_t raw_ofs;
+            memcpy(&raw_ofs, patch + 8 + 4 * c, sizeof(raw_ofs));
+            int top = -1, run_top = -1, run_len = 0, runs = 0;
+            unsigned sum = 0;
+            for (int ofs = LONG(raw_ofs); patch[ofs] != 0xff; ofs += patch[ofs + 1] + 4)
+            {
+                const int count = patch[ofs + 1];
+                top = patch[ofs] <= top ? top + patch[ofs] : patch[ofs];
+                for (int i = 0; i < count; i++)
+                {
+                    sum = (sum + (unsigned)(top + i + 1) * patch[ofs + 3 + i]) & 0xffff;
+                }
+                if (count && run_len && top == run_top + run_len)
+                {
+                    run_len += count;
+                }
+                else if (count)
+                {
+                    if (run_len)
+                    {
+                        PatchProbeAppend(len, "%s%d+%d", runs++ ? "." : "", run_top, run_len);
+                    }
+                    run_top = top;
+                    run_len = count;
+                }
+            }
+            if (run_len)
+            {
+                PatchProbeAppend(len, "%s%d+%d", runs++ ? "." : "", run_top, run_len);
+            }
+            PatchProbeAppend(len, "#%04x%s", sum, c + 1 < width ? "/" : "");
+        }
         return;
     }
     short pixels[PATCH_PROBE_MAX * PATCH_PROBE_MAX];

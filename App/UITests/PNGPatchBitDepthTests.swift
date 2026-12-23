@@ -27,6 +27,44 @@ final class PNGPatchBitDepthTests: XCTestCase {
         let lowBits = try LowBitPicture(playpal: playpal)
         let bigIndex = try BigIndexPicture(playpal: playpal)
         let pwad = Self.pwad([("LOWBITS", lowBits.png), ("BIGIDX", bigIndex.png)])
+        let patches = try probe(pwad, names: "LOWBITS,BIGIDX,TNT1A0")
+        XCTAssertEqual(patches["LOWBITS"], lowBits.expected,
+                       "the 4-bit paletted PNG did not decode to its own pixels")
+        XCTAssertEqual(patches["BIGIDX"], bigIndex.expected,
+                       "the PNG with pixels past its palette did not decode to its own pixels")
+        // The engine's own PNG sprite in woof.pk3, one transparent pixel:
+        // the new checks must not refuse what the engine ships.
+        XCTAssertEqual(patches["TNT1A0"], "1x1@0,0:--", "woof.pk3's TNT1A0 no longer decodes")
+    }
+
+    /// Two things Waddle does not take from upstream `28e36f51` as it stands
+    /// (`Engine/WOOF_UPSTREAM.md`). Its rewrite of the tall-patch conversion
+    /// starts the post of an opaque pixel at row 254 with the byte that ends
+    /// a column, so a PNG 255 or more pixels tall lost every row from 254
+    /// down, and a later post landed a row early; Waddle keeps the pinned
+    /// conversion. And its low-bit-depth decode dropped the `tRNS` chunk,
+    /// so such a picture came out opaque; Waddle asks libspng to apply it.
+    @MainActor
+    func testATallPNGKeepsEveryRowAndALowBitDepthPNGItsTransparency() throws {
+        let playpal = try Self.freedoomPlaypal()
+        let tall = try TallPicture(playpal: playpal)
+        let lowTransparent = try LowBitTransparentPicture(playpal: playpal)
+        let blank = try BlankPicture(playpal: playpal)
+        let pwad = Self.pwad([("TALL", tall.png), ("LOWTRNS", lowTransparent.png), ("BLANK1", blank.png)])
+
+        let patches = try probe(pwad, names: "TALL,LOWTRNS,BLANK1")
+        XCTAssertEqual(patches["TALL"], tall.expected,
+                       "the 300-pixel-tall PNG did not keep every row where it belongs")
+        XCTAssertEqual(patches["LOWTRNS"], lowTransparent.expected,
+                       "the 2-bit paletted PNG did not keep its transparent pixels")
+        XCTAssertEqual(patches["BLANK1"], "1x1@0,0:--",
+                       "a blank 1x1 1-bit PNG is no longer transparent")
+    }
+
+    /// Launches with `pwad` over Freedoom Phase 1, plays one session and
+    /// returns what the engine reported of the lumps `names` lists.
+    @MainActor
+    private func probe(_ pwad: Data, names: String) throws -> [String: String] {
         let zip = SessionStartStateTests.storedZip(name: "png-patches.wad", data: pwad).base64EncodedString()
 
         let app = XCUIApplication()
@@ -34,7 +72,7 @@ final class PNGPatchBitDepthTests: XCTestCase {
         app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "\(Int(autoquitSeconds))"
         app.launchEnvironment["WADDLE_DEBUG_SESSION_START"] = "1"
         app.launchEnvironment["WADDLE_TEST_NOGUI"] = "1"
-        app.launchEnvironment["WADDLE_TEST_PATCH_PROBE"] = "LOWBITS,BIGIDX,TNT1A0"
+        app.launchEnvironment["WADDLE_TEST_PATCH_PROBE"] = names
         app.launchEnvironment["WADDLE_TEST_ZIP_1"] = zip
         app.launch()
         XCTAssertTrue(app.navigationBars["Waddle"].waitForExistence(timeout: 90),
@@ -45,24 +83,97 @@ final class PNGPatchBitDepthTests: XCTestCase {
         play(app, name: "png-patches")
         let probe = try XCTUnwrap(label(app, "patchProbeLabel", name: "png-patches"),
                                   "the session reported no patch probe")
-        let patches = SessionStartStateTests.fields(probe)
-        XCTAssertEqual(patches["LOWBITS"], lowBits.expected,
-                       "the 4-bit paletted PNG did not decode to its own pixels")
-        XCTAssertEqual(patches["BIGIDX"], bigIndex.expected,
-                       "the PNG with pixels past its palette did not decode to its own pixels")
-        // The engine's own PNG sprite in woof.pk3, one transparent pixel:
-        // the new checks must not refuse what the engine ships.
-        XCTAssertEqual(patches["TNT1A0"], "1x1@0,0:--", "woof.pk3's TNT1A0 no longer decodes")
+        return SessionStartStateTests.fields(probe)
     }
 
     // MARK: - Fixtures
 
+    /// A 2x300 paletted PNG at 8 bits per pixel whose palette is the game's
+    /// own, with colour 0 transparent. The left column is opaque from top to
+    /// bottom, so a post is open when the conversion reaches row 254. The
+    /// right one has ten pixels near the top and forty from row 260, so a
+    /// post starts after the tall-patch boundary. Each pixel's colour
+    /// follows its row, so a row that moved shows in the column's sum.
+    private struct TallPicture {
+        static let height = 300
+        let png: Data
+        let expected: String
+
+        init(playpal: [RGB]) throws {
+            let left = { (y: Int) in 1 + y % 200 }
+            let right = { (y: Int) in (10..<20).contains(y) || y >= 260 ? 201 + y % 50 : 0 }
+            var rows = Data()
+            for y in 0..<Self.height {
+                rows.append(contentsOf: [0, UInt8(left(y)), UInt8(right(y))]) // filter: none
+            }
+            var palette = Data()
+            for colour in playpal { palette.append(contentsOf: [colour.r, colour.g, colour.b]) }
+            png = try PNGPatchBitDepthTests.png(width: 2, height: Self.height, depth: 8, chunks: [
+                ("PLTE", palette), ("tRNS", Data([0])),
+            ], rows: rows)
+
+            let sum = { (colour: (Int) -> Int) in
+                (0..<Self.height).reduce(0) { ($0 + ($1 + 1) * colour($1)) & 0xFFFF }
+            }
+            expected = "2x\(Self.height)@0,0:tall:"
+                + String(format: "0+300#%04x/10+10.260+40#%04x", sum(left), sum(right))
+        }
+    }
+
+    /// A 5x3 paletted PNG at 2 bits per pixel with a `tRNS` chunk that
+    /// leaves colour 0 opaque and makes colour 1 transparent.
+    private struct LowBitTransparentPicture {
+        static let width = 5, height = 3
+        let png: Data
+        let expected: String
+
+        init(playpal: [RGB]) throws {
+            let colours = [playpal[1], playpal[40], playpal[120], playpal[200]]
+            let index = { (x: Int, y: Int) in (x + y) % 4 }
+            var rows = Data()
+            for y in 0..<Self.height {
+                rows.append(0) // filter: none
+                for x in stride(from: 0, to: Self.width, by: 4) {
+                    var packed = 0
+                    for i in 0..<4 { packed = packed << 2 | (x + i < Self.width ? index(x + i, y) : 0) }
+                    rows.append(UInt8(packed))
+                }
+            }
+            var palette = Data()
+            for colour in colours { palette.append(contentsOf: [colour.r, colour.g, colour.b]) }
+            png = try PNGPatchBitDepthTests.png(width: Self.width, height: Self.height, depth: 2, chunks: [
+                ("PLTE", palette), ("tRNS", Data([255, 0])),
+            ], rows: rows)
+
+            let mapped = colours.map { PNGPatchBitDepthTests.nearest(to: $0.quantized, in: playpal) }
+            var pixels = ""
+            for y in 0..<Self.height {
+                for x in 0..<Self.width {
+                    pixels += index(x, y) == 1 ? "--" : String(format: "%02x", mapped[index(x, y)])
+                }
+            }
+            expected = "\(Self.width)x\(Self.height)@0,0:\(pixels)"
+        }
+    }
+
+    /// A blank placeholder as a PNG optimiser leaves it: 1x1 at 1 bit per
+    /// pixel, its one colour transparent and not black.
+    private struct BlankPicture {
+        let png: Data
+
+        init(playpal: [RGB]) throws {
+            let key = try XCTUnwrap(playpal.last { $0 != playpal[0] }, "PLAYPAL has one colour")
+            png = try PNGPatchBitDepthTests.png(width: 1, height: 1, depth: 1, chunks: [
+                ("PLTE", Data([key.r, key.g, key.b])), ("tRNS", Data([0])),
+            ], rows: Data([0, 0]))
+        }
+    }
+
     /// A 7x5 paletted PNG at 4 bits per pixel: an odd width, so each packed
     /// row ends in a padding nibble. Its sixteen colours are colours of the
     /// game's own palette. A `grAb` chunk gives it offsets, which the engine
-    /// reads from the unknown chunks. It has no `tRNS` chunk: upstream's fix
-    /// does not carry a low-bit-depth picture's transparency over, and this
-    /// test does not pin that (`Engine/WOOF_UPSTREAM.md`).
+    /// reads from the unknown chunks. It has no `tRNS` chunk;
+    /// `LowBitTransparentPicture` has one.
     private struct LowBitPicture {
         static let width = 7, height = 5, left = 3, top = 2
         let png: Data

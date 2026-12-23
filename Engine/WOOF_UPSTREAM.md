@@ -376,36 +376,54 @@ Current patches:
   read a `grAb` chunk's data without checking it; and the RGB and RGBA sizes
   were `image_size / 3` and `/ 4`, never compared with the dimensions.
   **Taken: upstream's whole `src/v_patch.c` diff**, verbatim and not under
-  `WOOF_IOS` (the file carries no iOS patch, and the diff applies to the
-  pinned file unchanged): paletted images under 8 bits decoded as RGBA
-  through libspng; a decoded size that is not
-  `width * height * bytes_per_pixel` refused; dimensions of 0 or over 16384
-  and unknown colour types refused; `translate` sized `PLAYPAL_SIZE` and
-  identity-filled, the palette capped at 256 entries; the unknown-chunk call
-  and chunk data checked, and the `grAb` offsets read with `memcpy`;
-  `InitPNG` freeing its context on every failure; and, not crash fixes but
-  in the same hunks, the tall-patch (DeePsea, height over 254) conversion in
-  `V_LinearToTransPatch` and the `PUT*` macros wrapped in `do { } while (0)`.
+  `WOOF_IOS` (the diff applies to the pinned file unchanged): paletted
+  images under 8 bits decoded as RGBA through libspng; a decoded size that
+  is not `width * height * bytes_per_pixel` refused; dimensions of 0 or over
+  16384 and unknown colour types refused; `translate` sized `PLAYPAL_SIZE`
+  and identity-filled, the palette capped at 256 entries; the unknown-chunk
+  call and chunk data checked, and the `grAb` offsets read with `memcpy`;
+  `InitPNG` freeing its context on every failure; and the `PUT*` macros
+  wrapped in `do { } while (0)`.
+  **Two places differ from upstream on purpose, each under `WOOF_IOS` with
+  upstream's lines kept in the `#else`** (both flaws are still on upstream
+  master, 2026-12-23, where `28e36f51` is the last commit to the file):
+  1. *The tall-patch conversion in `V_LinearToTransPatch` stays the pinned
+     one.* Upstream's rewrite sets `row_off = 255` at row 254 and lets the
+     post of an opaque pixel there take it as its topdelta; 255 is the byte
+     that ends a column, so every reader stops and a PNG 255 or more pixels
+     tall with an opaque pixel at row 254 loses every row from 254 down
+     (2x256 loses two rows, 2x512 loses 258). Where row 254 is transparent
+     the counter wraps a row late, so a post that starts further down lands
+     one row early for each 254 rows above it. The pinned loop converts
+     these correctly, and it is not a crash fix either way.
+  2. *A paletted PNG under 8 bits keeps its `tRNS` transparency.* Upstream
+     asks libspng for RGBA without `SPNG_DECODE_TRNS`, so every pixel
+     arrives opaque, while `V_CachePatchNum` has already taken the
+     transparent PNG palette index as the colour key and the pixels that map
+     to that number in the game's palette are the ones left out. Before
+     `28e36f51` such a picture was garbage, with one exception that made
+     this a regression: a 1-pixel-wide picture whose pixels are all index 0,
+     transparent (a blank 1x1 placeholder), packs to zero bytes and was read
+     correctly. Waddle passes `SPNG_DECODE_TRNS` for these and clears the
+     colour key, so the RGBA branch finds the transparent pixels (alpha
+     under 128, as for a true-colour PNG) and picks a key among the game's
+     colours.
   **Left, as none of it is a crash fix:** `base/sprites/tnt1a0` going back
   from `.png` to `.lmp` (with its `base/CMakeLists.txt` line), the MinGW
   `PRINTF_ATTR` in `src/doomtype.h`, and two log lines in
   `src/i_oalsound.c`. The pinned `tnt1a0.png` is 8 bits per pixel, so the
   new checks pass it, and the test below reads it back as one transparent
-  pixel. **One flaw comes with the fix, as upstream has it** (still so on
-  upstream master, 2026-12-22): a paletted PNG under 8 bits with a `tRNS`
-  chunk loses its transparency. libspng is asked for RGBA without
-  `SPNG_DECODE_TRNS`, so every pixel arrives opaque, while
-  `V_CachePatchNum` has already taken the transparent PNG palette index as
-  the colour key, and the pixels that map to that number in the game's
-  palette are the ones left out. It draws the wrong pixels; it reads nothing
-  out of bounds, and before the fix such a picture was garbage. Not patched
-  here, to keep the file upstream's. `PNGPatchBitDepthTests` loads a PWAD
-  holding a 4-bit paletted PNG (no `tRNS`) and one whose pixels run past its
-  palette, and compares the patch the engine made of each, pixel by pixel,
-  through `WoofIOS_DebugPatchProbe` (woof_ios.c, iOS-only, read only when
-  `WADDLE_TEST_PATCH_PROBE` is set). **Drop this entry when a Woof pin
-  contains `28e36f51`**: the merge then takes upstream's identical file,
-  and the four files left out come with it. The probe and its test can stay.
+  pixel. `PNGPatchBitDepthTests` loads PWADs holding a 4-bit paletted PNG,
+  one whose pixels run past its palette, a 2x300 PNG, a 2-bit one with
+  `tRNS` and a blank 1x1 1-bit one, and compares the patch the engine made
+  of each through `WoofIOS_DebugPatchProbe` (woof_ios.c, iOS-only, read only
+  when `WADDLE_TEST_PATCH_PROBE` is set); its second case fails on each of
+  the two upstream behaviours above. **When a Woof pin contains
+  `28e36f51`**, take upstream's file and re-apply the two `WOOF_IOS` blocks,
+  unless upstream has by then fixed them (run the test's second case against
+  upstream's lines to find out); the four files left out come with the
+  merge. Drop this entry only once both blocks are gone. The probe and its
+  test can stay.
 
 - `src/r_data.c`, `src/r_data.h`, `src/p_switch.c`, `src/p_spec.h`,
   `src/kf_file.c`, `src/kf_legacy.c`, `src/p_saveg.c` — issue #594: a save

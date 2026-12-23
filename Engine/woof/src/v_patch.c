@@ -95,6 +95,39 @@ patch_t *V_LinearToTransPatch(const byte *data, int width, int height,
         byte row_off = 0;
         for (int r = 0; r < height; r++)
         {
+#ifdef WOOF_IOS
+            // Waddle (issue #704) keeps the pinned handling of row 254 and
+            // does not take upstream 28e36f51's rewrite of it, below. That
+            // one starts the post of an opaque pixel at row 254 with a
+            // topdelta of 255, which is the byte that ends a column, so a
+            // PNG 255 or more pixels tall lost every row from 254 down; and
+            // a post that starts later lands a row early for each 254 rows
+            // above it. See Engine/WOOF_UPSTREAM.md.
+            //
+            // if we're at offset 254, create a dummy post for tall doom gfx
+            // support
+            if (row_off == 254)
+            {
+                // Finish current post if any
+                if (ispost)
+                {
+                    array_push(col.posts, post);
+                    post.pixels = NULL;
+                    ispost = false;
+                }
+
+                // Begin relative offsets
+                first_254 = false;
+
+                // Create dummy post
+                post.row_off = 254;
+                array_push(col.posts, post);
+
+                // Clear post
+                row_off = 0;
+                ispost = false;
+            }
+#else
             // At offset 254, either split an active post or insert a dummy
             // post to advance Y in DeePsea tall-patch format
             if (row_off == 254)
@@ -121,6 +154,7 @@ patch_t *V_LinearToTransPatch(const byte *data, int width, int height,
                 // Wraps to 0 on `++row_off` at the bottom of the loop
                 row_off = 255;
             }
+#endif
 
             // If the current pixel is not transparent, add it to the current
             // post
@@ -433,6 +467,9 @@ static boolean DecodePNG(png_t *png)
     const size_t pixels = (size_t)png->width * png->height;
 
     int fmt;
+#ifdef WOOF_IOS
+    int decode_flags = 0;
+#endif
     switch (ihdr.color_type)
     {
         case SPNG_COLOR_TYPE_INDEXED:
@@ -445,6 +482,16 @@ static boolean DecodePNG(png_t *png)
                          "DecodePNG: unsupported indexed bit depth %d\n",
                          ihdr.bit_depth);
                 fmt = SPNG_FMT_RGBA8;
+#ifdef WOOF_IOS
+                // Waddle (issue #704): have libspng put the tRNS chunk's
+                // alpha into the RGBA pixels, so the RGBA branch below
+                // finds the transparent ones and picks a colour key among
+                // the game's colours. The key V_CachePatchNum() took from
+                // tRNS is an index into the PNG's palette, and the pixels
+                // are no longer those. See Engine/WOOF_UPSTREAM.md.
+                decode_flags = SPNG_DECODE_TRNS;
+                png->color_key = NO_COLOR_KEY;
+#endif
                 break;
             }
             fmt = SPNG_FMT_PNG;
@@ -502,7 +549,11 @@ static boolean DecodePNG(png_t *png)
 
     byte *image = malloc(image_size);
 
+#ifdef WOOF_IOS
+    ret = spng_decode_image(png->ctx, image, image_size, fmt, decode_flags);
+#else
     ret = spng_decode_image(png->ctx, image, image_size, fmt, 0);
+#endif
 
     if (ret)
     {
