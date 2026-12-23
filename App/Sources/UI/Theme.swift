@@ -239,9 +239,16 @@ extension View {
             .background { MenuWall() }
     }
 
-    /// The fill of a menu's rows, `appSurface` and opaque: put on each
-    /// `Section` (and on each row a list holds outside one) of a list that
-    /// stands on `waddleScrollSurface()`.
+    /// The fill of a menu's rows, `appSurface` and opaque, for a list that
+    /// stands on `waddleScrollSurface()`: on each `Section` whose rows are
+    /// fixed while it is shown, and on each row itself where rows come and
+    /// go (a `ForEach` with `onDelete`, an empty state that gives way to a
+    /// list) and outside a section.
+    ///
+    /// Not on such a section: on iOS 27.2, deleting a row from a section that
+    /// carries the trait crashed the app in UIKit's "invalid number of items
+    /// in section" check (Files' swipe to delete, 7 of 9 runs; 0 of 12 with
+    /// the trait on the rows).
     ///
     /// It has to be said per section. `listRowBackground` is a trait of the
     /// row, and put on the `List` it reached the rows of some hosts and not

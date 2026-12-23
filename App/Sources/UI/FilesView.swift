@@ -190,6 +190,7 @@ struct FilesView: View {
                 Section {
                     ForEach(group.wads, id: \.id) { wad in
                         row(for: wad)
+                            .waddleRowSurface()
                     }
                     .onDelete { offsets in
                         delete(offsets.map { group.wads[$0] })
@@ -197,13 +198,13 @@ struct FilesView: View {
                 } header: {
                     WaddleSectionHeader(group.title)
                 }
-                .waddleRowSurface()
             }
             // Absent with none imported, as every other role's group is.
             if !soundFonts.isEmpty {
                 Section {
                     ForEach(soundFonts) { entry in
                         soundFontRow(entry)
+                            .waddleRowSurface()
                     }
                     .onDelete { offsets in
                         deleteSoundFonts(offsets.map { soundFonts[$0].filename })
@@ -216,7 +217,6 @@ struct FilesView: View {
                         .foregroundStyle(Color.appSecondaryText)
                         .accessibilityIdentifier("soundFontsFooter")
                 }
-                .waddleRowSurface()
             }
         }
         .waddleScrollSurface()

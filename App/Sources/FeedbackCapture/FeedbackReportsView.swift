@@ -80,6 +80,7 @@ struct FeedbackReportsView: View {
                         FeedbackReportRow(entry: entry)
                     }
                     .accessibilityIdentifier("feedbackReportRow")
+                    .waddleRowSurface()
                 }
                 .onDelete { offsets in
                     reports.delete(ids: offsets.map { reports.entries[$0].id })
@@ -89,7 +90,6 @@ struct FeedbackReportsView: View {
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Color.appSecondaryText)
             }
-            .waddleRowSurface()
             Section {
                 Button("Delete All Reports", role: .destructive) { confirmDeleteAll = true }
                     .accessibilityIdentifier("feedbackDeleteAllButton")

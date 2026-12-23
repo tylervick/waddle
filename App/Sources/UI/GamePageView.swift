@@ -651,6 +651,7 @@ struct GamePageView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("fileRow-\(file.displayName)")
+                .waddleRowSurface()
             }
             .onMove { from, to in
                 var ids = files.map(\.id)
@@ -668,12 +669,12 @@ struct GamePageView: View {
                 Label("Add…", systemImage: "plus")
             }
             .accessibilityIdentifier("addFileButton")
+            .waddleRowSurface()
         } header: {
             WaddleSectionHeader("Maps & Add-ons")
         } footer: {
             Text("Load order, top to bottom.")
         }
-        .waddleRowSurface()
     }
 
     private var settingsSection: some View {
@@ -713,11 +714,13 @@ struct GamePageView: View {
         Section {
             if saves.isEmpty {
                 EmptyStateView(systemImage: "clock.arrow.circlepath", title: "No saves yet")
+                    .waddleRowSurface()
             } else {
                 ForEach(saves) { slot in
                     LabeledContent(slot.id,
                                    value: slot.modified.formatted(date: .abbreviated, time: .shortened))
                         .accessibilityIdentifier("saveRow-\(slot.id)")
+                        .waddleRowSurface()
                 }
                 .onDelete { offsets in
                     for index in offsets { library.deleteSave(saves[index], forKey: game.id) }
@@ -728,7 +731,6 @@ struct GamePageView: View {
         } header: {
             WaddleSectionHeader(saves.isEmpty ? "Saves" : "Saves · \(saves.count)")
         }
-        .waddleRowSurface()
     }
 
     @ViewBuilder
@@ -934,11 +936,9 @@ struct AddFilePicker: View {
             }
             if !mapSets.isEmpty {
                 Section { rows(mapSets) } header: { WaddleSectionHeader("Map sets") }
-                .waddleRowSurface()
             }
             if !addOns.isEmpty {
                 Section { rows(addOns) } header: { WaddleSectionHeader("Add-ons") }
-                .waddleRowSurface()
             }
         }
         .waddleScrollSurface()
@@ -960,6 +960,7 @@ struct AddFilePicker: View {
                 }
             }
             .accessibilityIdentifier("addFile-\(file.displayName)")
+            .waddleRowSurface()
         }
     }
 }
