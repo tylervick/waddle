@@ -108,7 +108,8 @@ enum PixelControlArt {
     /// black block, would cover any part of a cell of it. The ring gives
     /// way, the neighbour's icon does not. On a phone the blocks stand 46 pt
     /// out and the two weapon buttons are about that far apart, so one
-    /// would otherwise sit on the other arrow; on an iPad none is left out.
+    /// would otherwise sit on the other arrow; on an iPad the buttons stand
+    /// further apart than that and next to none is left out.
     static func ringBlocksLeftOut(of icon: Icon, at centre: CGPoint, diameter: CGFloat, pixel: CGFloat,
                                   near neighbours: [Neighbour]) -> UInt16 {
         let distance = ringDistance(radius: radiusCells(diameter: diameter, pixel: pixel), pixel: pixel)
