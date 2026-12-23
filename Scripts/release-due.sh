@@ -88,6 +88,10 @@ NON_BINARY_PATHS=(
     ':(exclude)Scripts/ui-test-shards.sh'
     ':(exclude)Scripts/ui-test-step-budget.sh'
     ':(exclude)Scripts/ui-test-watchdog.sh'
+    # Re-runs a CI or UI Tests run whose job GitHub never gave a runner.
+    # rerun-unacquired-jobs.yml is its only caller, on Ubuntu, after a run has
+    # ended; nothing that builds or archives the app reads it.
+    ':(exclude)Scripts/rerun-unacquired-jobs.sh'
     # The mise config for tools that never reach the binary (uv). Only this
     # one file: mise.toml stays IN, and so does any other mise config, which
     # could pin a build tool.

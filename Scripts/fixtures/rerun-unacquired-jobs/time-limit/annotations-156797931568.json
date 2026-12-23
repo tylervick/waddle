@@ -1,0 +1,47 @@
+[
+  {
+    "path": ".github",
+    "start_line": 20,
+    "end_line": 20,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "The action 'Upload test results' has timed out after 3 minutes.",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "start_line": 37,
+    "end_line": 37,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "The action 'Describe the runner after a cancel' has timed out after 2 minutes.",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "start_line": 192,
+    "end_line": 192,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "The action 'Run UI tests' has timed out after 77 minutes.",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "start_line": 191,
+    "end_line": 191,
+    "annotation_level": "failure",
+    "title": "UI tests stopped",
+    "message": "The UI tests were stopped because their time was up. The test that was running is the last one started in this log, and is marked failed in the result bundle.",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "start_line": 17,
+    "end_line": 17,
+    "annotation_level": "warning",
+    "title": "",
+    "message": "WADDLE_SIMULATOR_NOT_SETTLED reason=timeout -- no line from PosterBoard ending the gallery renders 921s after boot (log stream running, last log show from boot unfinished after 1 pass(es), simulator 'Booted', booted again 0 time(s)). The tests run anyway; if a launch fails, read it as issues 386/396.",
+    "raw_details": ""
+  }
+]
