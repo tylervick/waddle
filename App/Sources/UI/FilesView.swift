@@ -190,6 +190,7 @@ struct FilesView: View {
                 Section {
                     ForEach(group.wads, id: \.id) { wad in
                         row(for: wad)
+                            .waddleRowSurface()
                     }
                     .onDelete { offsets in
                         delete(offsets.map { group.wads[$0] })
@@ -203,6 +204,7 @@ struct FilesView: View {
                 Section {
                     ForEach(soundFonts) { entry in
                         soundFontRow(entry)
+                            .waddleRowSurface()
                     }
                     .onDelete { offsets in
                         deleteSoundFonts(offsets.map { soundFonts[$0].filename })

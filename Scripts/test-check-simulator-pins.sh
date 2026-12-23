@@ -29,7 +29,7 @@ make_fixture() { # dir
 env:
   XCODE_VERSION: "27.1"
   # SIMULATOR_OS: "26.2" was the pin before the bump.
-  SIMULATOR_OS: "27.0"
+  SIMULATOR_OS: "27.2"
   SIMULATOR_DEVICE: "iPhone 18 Pro"
   SIMULATOR_DEVICE_IPAD: "iPad Pro 13-inch (M4)"
   SIMULATOR_DEVICE_DUO: "iPhone Duo"
@@ -53,13 +53,13 @@ on:
         required: false
         default: ""
 env:
-  SIMULATOR_OS: "27.0"
+  SIMULATOR_OS: "27.2"
   SIMULATOR_DEVICE: "iPhone 18 Pro"
 UI
     cat > "$1/check-red-green.sh" <<'RG'
 #!/bin/bash
 # Overridable so the hermetic suite never needs a real simulator.
-RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0}"
+RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2}"
 RG
     cat > "$1/mise.toml" <<'MISE'
 run = """
@@ -132,7 +132,7 @@ expect_refusal() { # dir needle label
 make_fixture "$TMP/good"
 out="$(check "$TMP/good" 2>&1)" || fail "refused a consistent tree; got: $out"
 case "$out" in
-    *'"iPhone 18 Pro" (iOS 27.0)'*) ;;
+    *'"iPhone 18 Pro" (iOS 27.2)'*) ;;
     *) fail "did not report the pin it read; got: $out" ;;
 esac
 pass "a tree where every file names ci.yml's simulator is accepted"
@@ -219,7 +219,7 @@ pass "a red-green default on another phone is refused"
 #     not exist on every runtime, so a device-only comparison would pass a
 #     destination xcodebuild cannot resolve.
 make_fixture "$TMP/rgos"
-sed 's/OS=27.0}/OS=26.2}/' "$TMP/rgos/check-red-green.sh" > "$TMP/rgos/rg.new"
+sed 's/OS=27.2}/OS=27.0}/' "$TMP/rgos/check-red-green.sh" > "$TMP/rgos/rg.new"
 mv "$TMP/rgos/rg.new" "$TMP/rgos/check-red-green.sh"
 expect_refusal "$TMP/rgos" "check-red-green.sh does not default" "stale red-green OS"
 pass "a red-green default on another OS is refused"
@@ -227,7 +227,7 @@ pass "a red-green default on another OS is refused"
 # 5c. The right destination only in a comment, the live default stale: what a
 #     half-finished edit leaves behind.
 make_fixture "$TMP/rgcomment"; leave_behind "$TMP/rgcomment/check-red-green.sh"
-echo '# was: RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0}"' \
+echo '# was: RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2}"' \
     >> "$TMP/rgcomment/check-red-green.sh"
 expect_refusal "$TMP/rgcomment" "check-red-green.sh does not default" "red-green default in a comment"
 pass "the right default in a comment does not satisfy the check"
@@ -246,9 +246,9 @@ make_fixture "$TMP/uidev"
 edit "$TMP/uidev/ui-tests.yml" '/^  SIMULATOR_DEVICE: /s/iPhone 18 Pro/iPhone 17 Pro/'
 expect_refusal "$TMP/uidev" 'ui-tests.yml pins SIMULATOR_DEVICE "iPhone 17 Pro"' "stale ui-tests device"
 make_fixture "$TMP/uios"
-sed 's/SIMULATOR_OS: "27.0"/SIMULATOR_OS: "26.2"/' "$TMP/uios/ui-tests.yml" > "$TMP/uios/ui.new"
+sed 's/SIMULATOR_OS: "27.2"/SIMULATOR_OS: "27.0"/' "$TMP/uios/ui-tests.yml" > "$TMP/uios/ui.new"
 mv "$TMP/uios/ui.new" "$TMP/uios/ui-tests.yml"
-expect_refusal "$TMP/uios" 'ui-tests.yml pins SIMULATOR_OS "26.2"' "stale ui-tests OS"
+expect_refusal "$TMP/uios" 'ui-tests.yml pins SIMULATOR_OS "27.0", but ci.yml pins "27.2"' "stale ui-tests OS"
 pass "ui-tests.yml on another device or OS is refused"
 
 # 6b. The workflow_dispatch `device` default left behind with the env pin
@@ -291,6 +291,30 @@ case "$out" in
     *) fail "expected all seven dependents reported after a ci.yml bump; got: $out" ;;
 esac
 pass "a ci.yml bump nothing followed reports every dependent"
+
+# 7b. ci.yml's runtime alone moves and nothing follows. From 2026-12-20 to
+#     12-21 the unit tests were on 27.2 and the UI tests on 27.0, on purpose
+#     and under a second pin; with one pin again that state is a defect. The
+#     UI workflow and the red-green default are both named, and nothing that
+#     carries only the device is.
+make_fixture "$TMP/osbump"
+edit "$TMP/osbump/ci.yml" '/^  SIMULATOR_OS: /s/27\.2/27.3/'
+if out="$(check "$TMP/osbump" 2>&1)"; then
+    fail "accepted a SIMULATOR_OS bump nothing followed; got: $out"
+fi
+case "$out" in
+    *'ui-tests.yml pins SIMULATOR_OS "27.2", but ci.yml pins "27.3"'*) ;;
+    *) fail "expected ui-tests.yml named after a SIMULATOR_OS bump; got: $out" ;;
+esac
+case "$out" in
+    *"check-red-green.sh does not default"*) ;;
+    *) fail "expected check-red-green.sh named after a SIMULATOR_OS bump; got: $out" ;;
+esac
+case "$out" in
+    *"check-simulator-pins: 2 problem(s)"*) ;;
+    *) fail "expected exactly the two places that carry the OS after a SIMULATOR_OS bump; got: $out" ;;
+esac
+pass "a SIMULATOR_OS bump nothing followed reports the UI workflow and the red-green default"
 
 # 8. ci.yml with no SIMULATOR_DEVICE pin (renamed, or moved into a matrix)
 #    fails closed. The iPad and Duo pins are still there and must not be read

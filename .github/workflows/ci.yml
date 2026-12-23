@@ -37,10 +37,21 @@ env:
   # Deliberately NOT the same number as XCODE_VERSION. The iOS 27.1 simulator
   # runtime Xcode 27.1 downloads supports exactly one device type, iPhone Duo
   # (actions/runner-images#15000: every other type is "Incompatible device"),
-  # so the pre-Duo devices this suite runs on live on the 27.0 runtime. The
+  # so the pre-Duo devices this suite runs on live on another runtime. The
   # binary is still built against the 27.1 SDK; only the simulator OS differs.
   # The Duo leg pins 27.1 on its own, in SIMULATOR_OS_DUO below.
-  SIMULATOR_OS: "27.0"
+  #
+  # 27.2, not 27.0, since 2026-12-20: on runner image 20261216.0451 a booted
+  # 27.0 simulator can keep the runner too busy to work for an hour, or lose
+  # it, and the image's maintainers advise 27.2 meanwhile
+  # (actions/runner-images#15374, #15553). The measurements, and what the
+  # move gives up -- nothing in CI runs on the 27.0 runtime any more -- are
+  # in docs/learnings/a-silent-unit-leg-is-the-runner-not-a-test.md.
+  #
+  # The UI tests run on this runtime too: ui-tests.yml pins its own
+  # SIMULATOR_OS, and Scripts/check-simulator-pins.sh holds that pin and
+  # Scripts/check-red-green.sh's default to this one.
+  SIMULATOR_OS: "27.2"
   # The xcode-27 image pre-creates the iPhone 18 lineup and no iPhone 17 Pro.
   # The two have the same screen -- a simulator screenshot of each is
   # 1206x2622 px, measured 2026-11-09 on the iOS 27.0 runtime -- so the
@@ -123,6 +134,10 @@ jobs:
           Scripts/test-prepare-ui-test-simulator.sh
           Scripts/test-ui-test-launch-report.sh
           Scripts/test-report-runtime-unmounts.sh
+          # Hermetic: date, sleep, sysctl and ps are stubs. The line the
+          # unit-test legs print every 30 s beside xcodebuild, and its
+          # marker for a line that came late (job 154015413894).
+          Scripts/test-runner-heartbeat.sh
           Scripts/test-delete-unused-simulator-runtimes.sh
           Scripts/test-ensure-ipad-simulator.sh
           Scripts/test-check-red-green.sh
@@ -181,6 +196,13 @@ jobs:
           # failing to launch or terminate the app, never on an assertion
           # (the red iPad shard on main at aedfbc7, run 47576578430).
           Scripts/test-ui-test-infra-retry.sh
+          # Hermetic, plus a live case: refuses a ui-tests.yml whose test step
+          # could outlive its job, or whose later steps have no limit, either
+          # of which loses the evidence (the nightly run 50492237245).
+          Scripts/test-ui-test-step-budget.sh
+          # Stand-ins for xcodebuild: refuses a watchdog that leaves it
+          # running, or that does not let it close its bundle (job 154506585700).
+          Scripts/test-ui-test-watchdog.sh
           # Hermetic fixtures plus one live case: refuses testflight.yml
           # pushing with the job token, which cannot create a tag once main's
           # workflow files have moved past the tagged commit (build 277).
@@ -198,6 +220,10 @@ jobs:
           # would run after a failed or cancelled one. The gate is a list of
           # jobs now, where it used to be the one job everything ran in.
           Scripts/test-check-release-gate.sh
+          # The real ci.yml, then broken copies of it: refuses a matrix in
+          # which HeroCaptionFitTests runs on no leg, or on more than one, or
+          # in which any other class is skipped.
+          Scripts/test-check-unit-leg-skips.sh
           # Hermetic fixtures behind a ninja stub, plus one live case: the real
           # manifest against the real notices file, so a pull request that
           # deletes a notice section or a row fails here, where the engine is
@@ -507,8 +533,21 @@ jobs:
         include:
           # The names are the ones the "Pick this leg's simulator" step
           # switches on; `slug` only names the uploaded result bundle.
+          #
+          # `skip-testing` is what a leg leaves out, and only
+          # HeroCaptionFitTests may be there: it is 11 to 14 minutes of a
+          # leg, and lays out windows of fixed sizes whatever the device, so
+          # the owner has it run on one leg (2026-12-19). The Duo was
+          # picked: the window the class was written for is the Duo's, it
+          # draws at the phones' 3x, and on the current runner image it is
+          # the one leg that has not stalled (issue #415). Not covered any
+          # more: the iPad's 2x scale and the other two legs' runtime (iOS
+          # 27.0 then, SIMULATOR_OS now).
+          # Scripts/check-unit-leg-skips.sh refuses a matrix in which the
+          # class runs nowhere, or another one is skipped.
           - leg: iPhone
             slug: iphone
+            skip-testing: WaddleTests/HeroCaptionFitTests
           # The second destination, because the app ships universal and iPad
           # is the device it is built for. Until this leg, every test path in
           # the repository was pinned to one phone and the only thing that
@@ -516,6 +555,7 @@ jobs:
           # asserts nothing (issue #131).
           - leg: iPad
             slug: ipad
+            skip-testing: WaddleTests/HeroCaptionFitTests
           # The third destination: an iPhone Duo, closed (issue #359).
           - leg: iPhone Duo
             slug: duo
@@ -737,14 +777,28 @@ jobs:
       - name: Run unit tests
         env:
           DESTINATION: platform=iOS Simulator,name=${{ env.LEG_DEVICE }},OS=${{ env.LEG_OS }}
+          # Empty on the leg that runs everything.
+          SKIP_TESTING: ${{ matrix.skip-testing }}
         run: |
           # The start of the window the next step reads.
           echo "TEST_STEP_START=$(date -u +%s)" >> "$GITHUB_ENV"
+          # One line about the machine every 30 s, in among xcodebuild's
+          # output. Since the runner image 20261216.0451.1 an iPhone or iPad
+          # leg can print nothing for up to 71 minutes and then carry on, or
+          # lose its runner, and nothing in the log said what the machine
+          # was doing meanwhile. A measurement: it decides nothing. See
+          # docs/learnings/a-silent-unit-leg-is-the-runner-not-a-test.md.
+          Scripts/runner-heartbeat.sh 30 &
+          heartbeat=$!
+          status=0
           xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
             -destination "$DESTINATION" \
             -only-testing:WaddleTests \
+            ${SKIP_TESTING:+"-skip-testing:$SKIP_TESTING"} \
             -resultBundlePath TestResults.xcresult \
-            test
+            test || status=$?
+          kill "$heartbeat" 2>/dev/null || true
+          exit "$status"
 
       # Issue 641: the runner's simulator disk-image daemon force-unmounts
       # runtimes it registered twice, about ten minutes after the runner

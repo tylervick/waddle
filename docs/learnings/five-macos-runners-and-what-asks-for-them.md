@@ -25,7 +25,7 @@ runner, 13,300 runner-minutes):
   simulator's first boot, 17 to 23 of tests, of which `HeroCaptionFitTests`
   is 12 to 18 on each of the three devices.
 
-What was done about it, none of it by dropping a test:
+What was done about it:
 
 - `ci.yml`'s `helper-suites-linux` runs, on Ubuntu, the suites whose scripts
   workflows run on Ubuntu. Four of them left the macOS job; six stay in it
@@ -41,14 +41,17 @@ What was done about it, none of it by dropping a test:
   [a concurrency group holds one pending run](a-concurrency-group-holds-one-pending-run.md)).
 - A pull request's unit legs start two at a time (`max-parallel`), so its
   third queues behind a merge that arrived meanwhile.
+- `HeroCaptionFitTests` runs on the Duo leg only (2026-12-19; one leg was the
+  owner's decision, because it does trade coverage: of the iPad's 2x scale
+  and the other two legs' runtime, iOS 27.0 then and 27.2 since 2026-12-20). `Scripts/check-unit-leg-skips.sh` refuses a
+  matrix in which it runs nowhere or another class is skipped.
 
 **Before adding a macOS job, or a leg to a matrix, count it against five.**
 If its script runs on Ubuntu and on no Mac, a runner's or a person's, put it
 there; grep the README, `docs/` and `.claude/skills` for the script first. A job that only decides
 something (a plan, a gate) never belongs on macOS.
 
-Not done, because each trades coverage or needs the owner: running
-`HeroCaptionFitTests` on one device instead of three; skipping a pull
+Not done, because each trades coverage or needs the owner: skipping a pull
 request's unit legs when it changes nothing they read (the release gate
 refuses an `if:` on a job `testflight` needs,
 `Scripts/check-release-gate.sh` rule 5); `rebaseWhen: conflicted` for

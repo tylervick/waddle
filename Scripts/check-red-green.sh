@@ -28,7 +28,7 @@ TMPDIR_RG="$(mktemp -d)"
 # Scripts/check-simulator-pins.sh refuses a tree where it differs from those
 # two pins; the stubbed simulator list in Scripts/test-check-red-green.sh
 # moves with it.
-RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0}"
+RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2}"
 
 BASE_REF="${1:-origin/main}"
 

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Decides whether a failed UI test run may retry its failed tests once,
-# because every failure in it is the simulator failing to terminate the app
-# or to grant it a background assertion, and never an assertion; then says,
-# test by test, how that one retry went.
+# because every failure in it is the simulator failing to terminate the app,
+# to grant it a background assertion or to say which apps are active, and
+# never an assertion; then says, test by test, how that one retry went.
 #
 # Why it exists: on 2026-12-05 main went red at aedfbc7 (UI Tests run
 # 47576578430, "UI tests (iPad, shard 2 of 2)") for one line:
@@ -58,8 +58,13 @@ set -euo pipefail
 # "XCTAssert... failed", so one that merely quotes a signature in its
 # description can never match. Add a line only with a run that shows the
 # failure is the simulator's, and a row in the learning file above.
+#
+# The third (issue 724) is a question XCTest puts to SpringBoard, not to the
+# app: 1102 is the attribute asked for, not a pid. It carries no wildcard, so
+# the same timeout from any other question stays red.
 SIGNATURES='Failed to terminate com.tylervick.waddle:*
-Failed to get background assertion for target app with pid *: Timed out while acquiring background assertion*'
+Failed to get background assertion for target app with pid *: Timed out while acquiring background assertion*
+Failed to get list of active applications: Accessibility error kAXErrorIPCTimeout from AXUIElementCopyMultipleAttributeValues for 1102'
 
 MAX="${UI_TEST_INFRA_RETRY_MAX:-3}"
 

@@ -17,9 +17,14 @@ then ran the tests on. A review caught it after the merge; a grep for the old na
 also appears in dozens of comments that are correct history, so the grep is
 not something anyone reads to the end.
 
-**The check:** `Scripts/check-simulator-pins.sh` reads the two pins from
+**The check:** `Scripts/check-simulator-pins.sh` reads the pins from
 `ci.yml` and refuses a tree where `ui-tests.yml` or any of those four places
-says something else. It also holds the `workflow_dispatch` `device` default in
+says something else. For a day, from 2026-12-20, `ci.yml` named two runtimes,
+`SIMULATOR_OS` for the unit tests and `SIMULATOR_OS_UI` for the UI tests,
+while two UI tests failed on the runtime the unit tests had moved to
+([why](a-silent-unit-leg-is-the-runner-not-a-test.md)); with those fixed it
+is one pin again, and a UI workflow on another runtime than `ci.yml`'s is
+refused. It also holds the `workflow_dispatch` `device` default in
 `ui-tests.yml`, and the README's statement of it, to the same phone: a manual
 dispatch runs on that default, not on the `env` pin (issue #416). Its header
 lists exactly what is compared. A new hand-run

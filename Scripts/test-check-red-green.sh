@@ -93,7 +93,7 @@ STUB
 }
 
 # A stubbed xcrun that enumerates RG_DESTINATION's hermetic default (iPhone
-# 18 Pro / iOS 27.0) as available, so cases that reach test-without-building
+# 18 Pro / iOS 27.2) as available, so cases that reach test-without-building
 # but are not specifically testing the simulator-availability guard don't
 # trip it.
 stub_xcrun_available() { # dir
@@ -103,7 +103,7 @@ stub_xcrun_available() { # dir
 if [ "$1" = "simctl" ] && [ "$2" = "list" ]; then
 cat <<'EOF'
 == Devices ==
--- iOS 27.0 --
+-- iOS 27.2 --
     iPhone 18 Pro (AAAA1111-2222-3333-4444-555566667777) (Shutdown)
 -- tvOS 17.2 --
 EOF
@@ -124,7 +124,7 @@ stub_xcrun_unavailable() { # dir
 if [ "$1" = "simctl" ] && [ "$2" = "list" ]; then
 cat <<'EOF'
 == Devices ==
--- iOS 27.0 --
+-- iOS 27.2 --
 -- tvOS 17.2 --
 EOF
 exit 0
