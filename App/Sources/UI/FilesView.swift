@@ -197,6 +197,7 @@ struct FilesView: View {
                 } header: {
                     WaddleSectionHeader(group.title)
                 }
+                .waddleRowSurface()
             }
             // Absent with none imported, as every other role's group is.
             if !soundFonts.isEmpty {
@@ -215,6 +216,7 @@ struct FilesView: View {
                         .foregroundStyle(Color.appSecondaryText)
                         .accessibilityIdentifier("soundFontsFooter")
                 }
+                .waddleRowSurface()
             }
         }
         .waddleScrollSurface()

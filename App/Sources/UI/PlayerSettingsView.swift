@@ -81,6 +81,7 @@ struct PlayerSettingsView: View {
                 } header: {
                     WaddleSectionHeader("Controls")
                 }
+                .waddleRowSurface()
 
                 // The music synth (#611). The row says what plays now, read
                 // from woof.cfg each time Settings shows.
@@ -101,6 +102,7 @@ struct PlayerSettingsView: View {
                 } header: {
                     WaddleSectionHeader("Sound")
                 }
+                .waddleRowSurface()
 
                 Section {
                     NavigationLink(value: SettingsPresentation.Route.files) {
@@ -115,6 +117,7 @@ struct PlayerSettingsView: View {
                 } header: {
                     WaddleSectionHeader("Library")
                 }
+                .waddleRowSurface()
 
                 Section {
                     Toggle("Show Debug Info", isOn: $debugHUD)
@@ -129,6 +132,7 @@ struct PlayerSettingsView: View {
                     }
                     .accessibilityIdentifier("aboutButton")
                 }
+                .waddleRowSurface()
             }
             .labelStyle(WaddleRowLabelStyle())
             .onAppear(perform: refreshMusic)

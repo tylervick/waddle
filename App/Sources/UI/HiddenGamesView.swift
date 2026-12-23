@@ -15,6 +15,7 @@ struct HiddenGamesView: View {
                 EmptyStateView(systemImage: "eye.slash",
                                title: "Nothing is hidden.",
                                hint: "Long-press a tile on the shelf to hide it.")
+                    .waddleRowSurface()
             }
             if listsGetFreedoom {
                 // Laid out as a game's row is, below; it is the offer of a
@@ -32,6 +33,7 @@ struct HiddenGamesView: View {
                     .accessibilityLabel("Restore Get Freedoom")
                     .accessibilityIdentifier("restore-getFreedoom")
                 }
+                .waddleRowSurface()
             }
             ForEach(hidden, id: \.id) { game in
                 // No identifier on this stack itself: a container identifier
@@ -59,6 +61,7 @@ struct HiddenGamesView: View {
                     .accessibilityIdentifier("restore-\(game.id)")
                 }
             }
+            .waddleRowSurface()
         }
         .waddleScrollSurface()
         .accessibilityIdentifier("hiddenGamesScreen")

@@ -89,11 +89,13 @@ struct FeedbackReportsView: View {
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Color.appSecondaryText)
             }
+            .waddleRowSurface()
             Section {
                 Button("Delete All Reports", role: .destructive) { confirmDeleteAll = true }
                     .accessibilityIdentifier("feedbackDeleteAllButton")
                     .selectionDisabled()
             }
+            .waddleRowSurface()
         }
         .waddleScrollSurface()
         .navigationTitle("Feedback Reports")
@@ -249,11 +251,13 @@ struct FeedbackReportDetailView: View {
                 } header: {
                     WaddleSectionHeader("Note")
                 }
+                .waddleRowSurface()
                 Section {
                     state(stored)
                 } header: {
                     WaddleSectionHeader("Saved state")
                 }
+                .waddleRowSurface()
             } else if loaded {
                 Text("This report can't be read by this build. It can still be deleted from the list.")
                     .foregroundStyle(Color.appSecondaryText)

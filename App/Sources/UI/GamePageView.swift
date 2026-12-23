@@ -199,12 +199,9 @@ struct GamePageView: View {
         .onChange(of: measurements, initial: true) { _, measured in
             measurementsReport?(measured)
         }
-        .scrollContentBackground(.hidden)
-        // The backdrop stands in for `waddleScrollSurface`'s flat background:
-        // it paints `appBackground` itself and the art over that, so the page
-        // is the same two tones everywhere the art has faded out.
-        .background { ArtBackdropView(game: game, library: library) }
-        .listRowBackground(Color.appSurface)
+        // The menus' wall, as Settings has it (#710): the title art is shown
+        // once, sharp, in the hero, and not again behind the page.
+        .waddleScrollSurface()
         .accessibilityIdentifier("gamePage")
         .navigationTitle(game.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -372,7 +369,7 @@ struct GamePageView: View {
     }
 
     /// The hero row: art, title, actions. A clear row background so it is
-    /// drawn on the backdrop rather than in a grouped cell. Its only
+    /// drawn on the menus' wall rather than in a grouped cell (#710). Its only
     /// horizontal insets are the form's own row margins (`formRowInsets`),
     /// given as the row's insets on a section with no margin (see below).
     /// `PlayableDetailLayout.arrangement` decides whether the art sits above
@@ -631,6 +628,7 @@ struct GamePageView: View {
                     baseHeaderSpan = $0
                 }
         }
+        .waddleRowSurface()
     }
 
     private var baseSelectionName: String {
@@ -675,6 +673,7 @@ struct GamePageView: View {
         } footer: {
             Text("Load order, top to bottom.")
         }
+        .waddleRowSurface()
     }
 
     private var settingsSection: some View {
@@ -702,6 +701,7 @@ struct GamePageView: View {
                 onChanged()
             }
         }
+        .waddleRowSurface()
     }
 
     private var defaultSchemeLabel: String {
@@ -728,6 +728,7 @@ struct GamePageView: View {
         } header: {
             WaddleSectionHeader(saves.isEmpty ? "Saves" : "Saves · \(saves.count)")
         }
+        .waddleRowSurface()
     }
 
     @ViewBuilder
@@ -759,6 +760,7 @@ struct GamePageView: View {
                 .accessibilityIdentifier("deleteGameButton")
             }
         }
+        .waddleRowSurface()
     }
 
     // MARK: Edits
@@ -928,12 +930,15 @@ struct AddFilePicker: View {
             if candidates.isEmpty {
                 EmptyStateView(systemImage: "tray",
                                title: "Every file you've imported is already in this game.")
+                    .waddleRowSurface()
             }
             if !mapSets.isEmpty {
                 Section { rows(mapSets) } header: { WaddleSectionHeader("Map sets") }
+                .waddleRowSurface()
             }
             if !addOns.isEmpty {
                 Section { rows(addOns) } header: { WaddleSectionHeader("Add-ons") }
+                .waddleRowSurface()
             }
         }
         .waddleScrollSurface()

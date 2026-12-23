@@ -224,18 +224,34 @@ extension Color {
 }
 
 extension View {
-    /// The shared treatment for the shell's scrolling containers — the sheets
-    /// and Manage (spec §5's "standard sheets", themed rather than replaced).
+    /// The shared treatment for the shell's scrolling containers — Settings
+    /// and every screen under it, and the game page (spec §5's "standard
+    /// sheets", themed rather than replaced).
     ///
     /// `List`/`Form` paint their own grouped background and row fills, both of
     /// which follow the system appearance; hiding the former and naming the
-    /// latter is what puts these screens on the same two semantic tones as the
-    /// shelf. `listRowBackground` applied to the container propagates to its
-    /// rows, so each screen needs one call rather than one per row.
+    /// latter is what puts these screens on the shelf's tones. The background
+    /// is the menus' wall (#711): BRICK9 `WallBackdrop.menuDarkening` steps
+    /// darker than the shelf's, fixed while the list scrolls over it, with no
+    /// pool. The rows are not named here: see `waddleRowSurface()`.
     func waddleScrollSurface() -> some View {
         scrollContentBackground(.hidden)
-            .background(Color.appBackground)
-            .listRowBackground(Color.appSurface)
+            .background { MenuWall() }
+    }
+
+    /// The fill of a menu's rows, `appSurface` and opaque: put on each
+    /// `Section` (and on each row a list holds outside one) of a list that
+    /// stands on `waddleScrollSurface()`.
+    ///
+    /// It has to be said per section. `listRowBackground` is a trait of the
+    /// row, and put on the `List` it reached the rows of some hosts and not
+    /// others: the iPhone's pushed game page took it, Settings' sheet kept
+    /// the system's grey, and the iPad's panel (the open iPhone Duo's too)
+    /// kept the system's glass, which let the wall through behind the rows'
+    /// text (#710, #711; `MenuRowsTests`,
+    /// `docs/learnings/list-row-background-is-a-row-trait.md`).
+    func waddleRowSurface() -> some View {
+        listRowBackground(Color.appSurface)
     }
 
     /// A card: the elevated surface, the shared radius, and the hairline that
@@ -280,6 +296,15 @@ extension View {
 /// role in the secondary tone, and the text as written rather than the
 /// uppercase transform grouped lists apply by default — the copy is already
 /// capitalised the way the spec wrote it.
+/// The menus' wall: what `waddleScrollSurface()` and the game page stand on
+/// (#710, #711). The wall only, `WallBackdrop.menuDarkening` steps darker
+/// than the shelf's, so the headers and footers on it read without a bed.
+struct MenuWall: View {
+    var body: some View {
+        WallBackdrop(ground: .wall, darkening: WallBackdrop.menuDarkening)
+    }
+}
+
 struct WaddleSectionHeader: View {
     let title: String
 
