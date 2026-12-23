@@ -9,6 +9,7 @@
 #include <setjmp.h>
 #include <stdatomic.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
@@ -1694,8 +1695,139 @@ static char session_start_state[256];
 static int session_start_zone_kb;
 static int session_start_lumps_kb;
 
+// --- Patch probe (issue #704; woof_ios.h) ---
+static char patch_probe[1024] = "none";
+
+static void PatchProbeAppend(int *len, const char *fmt, ...) PRINTF_ATTR(2, 3);
+static void PatchProbeAppend(int *len, const char *fmt, ...)
+{
+    if (*len >= (int)sizeof(patch_probe) - 1)
+    {
+        return;
+    }
+    va_list args;
+    va_start(args, fmt);
+    const int n = vsnprintf(patch_probe + *len, sizeof(patch_probe) - *len, fmt, args);
+    va_end(args);
+    *len = (n < 0 || *len + n >= (int)sizeof(patch_probe))
+               ? (int)sizeof(patch_probe) - 1
+               : *len + n;
+}
+
+#define PATCH_PROBE_MAX 16 // a probed patch is at most this wide and tall
+
+// One lump, as "<name>=<w>x<h>@<leftoffset>,<topoffset>:<pixels>".
+static void PatchProbeOne(int *len, const char *name)
+{
+    PatchProbeAppend(len, "%s%s=", *len ? " " : "", name);
+    int lump = W_CheckNumForName(name);
+    if (lump < 0)
+    {
+        lump = (W_CheckNumForName)(name, ns_sprites);
+    }
+    if (lump < 0)
+    {
+        PatchProbeAppend(len, "missing");
+        return;
+    }
+    // The engine's cached patch, so a PNG arrives converted to Doom picture
+    // format (or as the stand-in V_CachePatchNum gives for one it refused).
+    // Read in place when already cached, as WoofIOS_CopyWeaponSprite does.
+    const byte *patch = lumpcache[lump]
+                            ? (const byte *)lumpcache[lump]
+                            : (const byte *)V_CachePatchNum(lump, PU_CACHE);
+    const int size = V_LumpSize(lump);
+    if (WeaponPatchLength(patch, size) <= 0)
+    {
+        PatchProbeAppend(len, "unreadable");
+        return;
+    }
+    const patch_t *header = (const patch_t *)patch;
+    const int width = SHORT(header->width), height = SHORT(header->height);
+    PatchProbeAppend(len, "%dx%d@%d,%d:", width, height,
+                     SHORT(header->leftoffset), SHORT(header->topoffset));
+    if (width > PATCH_PROBE_MAX || height <= 0 || height > PATCH_PROBE_MAX)
+    {
+        PatchProbeAppend(len, "big");
+        return;
+    }
+    short pixels[PATCH_PROBE_MAX * PATCH_PROBE_MAX];
+    for (int i = 0; i < width * height; i++)
+    {
+        pixels[i] = -1;
+    }
+    for (int c = 0; c < width; c++)
+    {
+        int32_t raw_ofs;
+        memcpy(&raw_ofs, patch + 8 + 4 * c, sizeof(raw_ofs));
+        // WeaponPatchLength walked every post of every column inside `size`.
+        for (int ofs = LONG(raw_ofs); patch[ofs] != 0xff; ofs += patch[ofs + 1] + 4)
+        {
+            for (int i = 0; i < patch[ofs + 1]; i++)
+            {
+                const int row = patch[ofs] + i;
+                if (row < height)
+                {
+                    pixels[row * width + c] = patch[ofs + 3 + i];
+                }
+            }
+        }
+    }
+    for (int i = 0; i < width * height; i++)
+    {
+        if (pixels[i] < 0)
+        {
+            PatchProbeAppend(len, "--");
+        }
+        else
+        {
+            PatchProbeAppend(len, "%02x", pixels[i]);
+        }
+    }
+}
+
+// Runs at the session-start checkpoint: every lump and the palette are
+// loaded, and nothing has been drawn yet.
+static void PatchProbeCheckpoint(void)
+{
+    snprintf(patch_probe, sizeof(patch_probe), "none");
+    const char *names = getenv("WADDLE_TEST_PATCH_PROBE");
+    if (!names || !*names)
+    {
+        return;
+    }
+    int len = 0;
+    patch_probe[0] = '\0';
+    while (*names)
+    {
+        char name[9] = {0};
+        int n = 0;
+        for (; *names && *names != ','; ++names)
+        {
+            if (n < 8)
+            {
+                name[n++] = *names;
+            }
+        }
+        if (*names == ',')
+        {
+            ++names;
+        }
+        if (n)
+        {
+            PatchProbeOne(&len, name);
+        }
+    }
+}
+
+const char *WoofIOS_DebugPatchProbe(void)
+{
+    return patch_probe;
+}
+
 void WoofIOS_DebugSessionStartCheckpoint(void)
 {
+    PatchProbeCheckpoint();
     extern const char *D_DebugSessionState(void);
     extern int DEH_DebugColorCount(void);
     extern int ST_DebugFaceCount(void);

@@ -54,6 +54,7 @@
 1 MenuStateAcrossSessionsTests
 1 MusicSettingsTests
 1 OversizedDiskIconTests
+1 PNGPatchBitDepthTests
 1 PatchTextLengthTests
 1 PlayTabTests
 
