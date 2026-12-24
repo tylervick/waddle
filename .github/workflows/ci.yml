@@ -116,7 +116,7 @@ jobs:
       # neither an engine-cache key nor, to Scripts/release-due.sh, a change to
       # what ships.
       - name: Install pinned CLI tools
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5
 
       # They guard the value both cache keys depend on, the check that stops
       # a stale engine from being shipped, and the release path.
