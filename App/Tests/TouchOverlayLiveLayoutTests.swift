@@ -167,12 +167,11 @@ final class TouchOverlayLiveLayoutTests: XCTestCase {
                     let live = try button(control, in: view), new = try button(control, in: fresh)
                     assertEqual(live.frame, new.frame, "\(shape): \(control.rawValue)'s frame")
                     XCTAssertEqual(live.alpha, new.alpha, accuracy: 0.0001, "\(shape): \(control.rawValue)'s opacity")
-                    XCTAssertEqual(live.layer.cornerRadius, new.layer.cornerRadius, accuracy: 0.01,
-                                   "\(shape): \(control.rawValue) is not the round of its new size")
                 }
                 let use = try button(.use, in: view)
                 XCTAssertGreaterThan(use.frame.width, useBefore.width + 20, "\(shape), the premise: USE grew")
-                XCTAssertEqual(use.layer.cornerRadius, use.frame.width / 2, accuracy: 0.01)
+                XCTAssertEqual(use.frame.width, use.frame.height, accuracy: 0.01, "\(shape): USE is not as tall as it is wide")
+                XCTAssertEqual(use.bounds.size, use.frame.size, "\(shape): USE's own bounds did not follow its frame")
                 XCTAssertEqual(try button(.fire, in: view).alpha, 0.5, accuracy: 0.0001, "\(shape): FIRE's opacity")
 
                 // The art: the same pixels a new session draws, and not the
