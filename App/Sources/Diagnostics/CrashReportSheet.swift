@@ -24,6 +24,8 @@ struct CrashReportSheet: View {
 
     private enum Field { case name, note }
     @FocusState private var focus: Field?
+    /// Send succeeded while this sheet was up.
+    @State private var sentHere = false
 
     private var fieldsAreLocked: Bool { model.isSending || model.status == .sent }
 
@@ -138,12 +140,17 @@ struct CrashReportSheet: View {
             }
             model.fieldsChanged()
         }
+        // Only a report sent from this sheet closes it: one already sent,
+        // opened again from About, stays to be read. The wait is the view's
+        // own task, so a sheet closed by hand in the meantime takes it along
+        // and it cannot close the next sheet.
         .onChange(of: model.status) { _, status in
-            guard status == .sent else { return }
-            Task {
-                try? await Task.sleep(for: Self.sentLinger)
-                close()
-            }
+            if status == .sent { sentHere = true }
+        }
+        .task(id: sentHere) {
+            guard sentHere else { return }
+            try? await Task.sleep(for: Self.sentLinger)
+            if !Task.isCancelled { close() }
         }
     }
 }
