@@ -925,14 +925,6 @@ final class TouchOverlayView: UIView {
         for button in [promptNoButton, promptYesButton] { button.pixelSize = layout.pixelSize }
         promptNoButton.frame = prompt.no
         promptYesButton.frame = prompt.yes
-        // A held control's blocks give way to its neighbours' icons. The
-        // prompt's two answers are there only for a moment, so the controls
-        // do not make room for them, and they do for the controls.
-        let controls = buttons.filter { $0.alpha > 0 }
-        for button in buttons { button.spareIcons(of: controls) }
-        for button in [promptNoButton, promptYesButton] {
-            button.spareIcons(of: controls + [promptNoButton, promptYesButton])
-        }
         layoutWeaponSelector()
     }
 
@@ -1651,22 +1643,22 @@ final class OverlayButton: UIView {
         layer.addSublayer(art.root)
         NotificationCenter.default.addObserver(
             self, selector: #selector(readAccommodations),
-            name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(readAccommodations),
             name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+        // The glyph is drawn at the screen's scale, which a button has only
+        // once it is in a window.
+        registerForTraitChanges([UITraitDisplayScale.self]) { (button: OverlayButton, _) in button.placeArt() }
         placeArt()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// The size of the art's pixel on this device, from the layout that
+    /// The size of the disc's pixel on this device, from the layout that
     /// sized the button (`TouchOverlayLayout.pixelSize`).
     var pixelSize: CGFloat = 2 {
         didSet { if pixelSize != oldValue { placeArt() } }
     }
 
-    /// The diameter the icon is chosen for, from the same layout
+    /// The diameter the glyph is sized for, from the same layout
     /// (`TouchOverlayLayout.iconDiameter(for:)`). Nil is the button's own.
     var iconDiameter: CGFloat? {
         didSet { if iconDiameter != oldValue { placeArt() } }
@@ -1681,30 +1673,17 @@ final class OverlayButton: UIView {
         placeArt()
     }
 
-    /// Leaves out of this button's ring the blocks that would land on one
-    /// of `others`' icons (issue #745). Called once every button is placed.
-    func spareIcons(of others: [OverlayButton]) {
-        guard let icon = art.icon else { return }
-        let neighbours = others.compactMap { other -> PixelControlArt.Neighbour? in
-            guard other !== self, let icon = other.art.icon else { return nil }
-            return .init(icon: icon, centre: CGPoint(x: other.frame.midX, y: other.frame.midY),
-                         iconDiameter: other.iconDiameter ?? min(other.bounds.width, other.bounds.height))
-        }
-        art.ringLeftOut = PixelControlArt.ringBlocksLeftOut(
-            of: icon, at: CGPoint(x: frame.midX, y: frame.midY), diameter: min(bounds.width, bounds.height),
-            pixel: pixelSize, near: neighbours)
-    }
-
     /// The art follows the frame, not the constructor's `size`:
     /// TouchOverlayLayout resizes every button per device. Centred on the
-    /// hit circle, to the nearest pixel of the screen, so that the art's
-    /// pixels all cover the same number of the screen's.
+    /// hit circle, to the nearest pixel of the screen, so that the disc's
+    /// pixels all cover the same number of the screen's and the glyph's
+    /// fall on them.
     private func placeArt() {
         // min(): the same inscribed-circle rule `point(inside:)` uses, so the
         // drawn shape and the hit area cannot disagree on a non-square frame.
         let diameter = min(bounds.width, bounds.height)
-        art.update(diameter: diameter, iconDiameter: iconDiameter ?? diameter, pixel: pixelSize)
         let scale = max(traitCollection.displayScale, 1)
+        art.update(diameter: diameter, iconDiameter: iconDiameter ?? diameter, pixel: pixelSize, scale: scale)
         func snapped(_ origin: CGFloat, _ middle: CGFloat) -> CGFloat {
             ((origin + middle) * scale).rounded() / scale - origin
         }
@@ -1750,11 +1729,6 @@ final class OverlayButton: UIView {
         didSet {
             guard isPressed != oldValue else { return }
             art.isHeld = isPressed
-            // Over its neighbours while held: FIRE's ring reaches the weapon
-            // buttons, which are drawn on top of it, and the part above the
-            // thumb is the part that shows. Drawing only; a touch still goes
-            // by the order of the subviews.
-            layer.zPosition = isPressed ? 1 : 0
         }
     }
     /// A finger is physically on the button, from its touch-down to its lift

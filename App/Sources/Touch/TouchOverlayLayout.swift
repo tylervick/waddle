@@ -84,10 +84,10 @@ struct TouchOverlayLayout {
     /// small iPadOS window.
     let scale: CGFloat
 
-    /// How many points one pixel of the controls' art covers (issue #712):
+    /// How many points one pixel of the controls' discs covers (issue #712):
     /// 3 in a window with the room for it, which every full-screen iPad but
     /// the 768 by 1024 ones has, and 2 in anything smaller.
-    /// One size for all the art, and a whole number of points, so it is a
+    /// One size for every disc, and a whole number of points, so it is a
     /// whole number of the screen's own pixels too. See `PixelControlArt`.
     ///
     /// From the whole window and not from `scale`, which leaves out the safe
@@ -95,12 +95,9 @@ struct TouchOverlayLayout {
     /// hides it, so their scales differ by a few percent, and rounding those
     /// gave an upright iPad mini 2 in the editor and 3 in play.
     ///
-    /// The ring round a held control stands a fixed number of pixels out, so
-    /// at 3 pt it covers the neighbour's icon where the buttons are close
-    /// together. `roomyWindowRatio` is the middle of a gap between the two,
-    /// measured as `scale` is but over the whole window: a 768 by 1024 iPad
-    /// is at 1.17 and half of a 13" iPad at 1.18, where up to 29% of the
-    /// other weapon button's arrow was covered, and a 10.2" iPad is at 1.24.
+    /// `roomyWindowRatio` is the middle of a gap between the two, measured
+    /// as `scale` is but over the whole window: a 768 by 1024 iPad is at
+    /// 1.17 and half of a 13" iPad at 1.18, and a 10.2" iPad is at 1.24.
     var pixelSize: CGFloat {
         let short = Swift.min(windowSize.width, windowSize.height)
         let long = Swift.max(windowSize.width, windowSize.height)
@@ -113,8 +110,7 @@ struct TouchOverlayLayout {
 
     /// `scale` as it would be with no status bar in the window: the same in
     /// the layout editor, which keeps the bar, as in a session, which hides
-    /// it. For choices that step (`iconDiameter(for:)`), not for placing
-    /// anything.
+    /// it. For `iconDiameter(for:)`, not for placing anything.
     private let scaleWithoutStatusBar: CGFloat
 
     /// A bigger inset at the top is a phone's sensor housing, which is there
@@ -359,11 +355,9 @@ struct TouchOverlayLayout {
         return room > 0 ? Swift.min(wanted, room) : wanted
     }
 
-    /// The diameter `control`'s icon is chosen for (`PixelControlArt.mask`):
-    /// `diameter(for:)`, but by `scaleWithoutStatusBar`. The icon comes in
-    /// a few sizes, each twice the one before, so chosen by the diameter
-    /// itself a resized control on an upright iPad could get one size in
-    /// the editor and the next in play.
+    /// The diameter `control`'s glyph is sized for (`PixelControlArt`):
+    /// `diameter(for:)`, but by `scaleWithoutStatusBar`, so that a control
+    /// on an upright iPad has the same glyph in the editor as in play.
     func iconDiameter(for control: TouchOverlayControl) -> CGFloat {
         let base = control.baseDiameter * scaleWithoutStatusBar
         guard let chosen = overrides.diameter(for: control) else { return base }

@@ -99,7 +99,7 @@ final class OverlayButtonResizeTests: XCTestCase {
     /// reaches the middle of each side and leaves the corners empty.
     private func assertDisc(of button: OverlayButton, isAcross diameter: CGFloat,
                             file: StaticString = #filePath, line: UInt = #line) throws {
-        let disc = button.art.shadow
+        let disc = button.art.disc
         XCTAssertEqual(disc.bounds.size, CGSize(width: diameter, height: diameter), file: file, line: line)
         let pixels = try ArtPixels(of: disc)
         let last = pixels.side - 1, middle = pixels.side / 2
@@ -133,12 +133,11 @@ final class OverlayButtonResizeTests: XCTestCase {
                      "corner of the grown button was still delivered")
     }
 
-    /// The art's pixel stays one size, so a bigger button has an icon of
-    /// more pixels.
+    /// A bigger button has a bigger glyph.
     func testTheIconsPixelCountFollowsTheDiameter() throws {
-        let small = try ArtPixels(of: resized(to: 44).art.idleIcon).drawn
-        let usual = try ArtPixels(of: resized(to: 84).art.idleIcon).drawn
-        let large = try ArtPixels(of: resized(to: 132).art.idleIcon).drawn
+        let small = try ArtPixels(of: resized(to: 44).art.glyph).drawn
+        let usual = try ArtPixels(of: resized(to: 84).art.glyph).drawn
+        let large = try ArtPixels(of: resized(to: 132).art.glyph).drawn
         XCTAssertGreaterThan(small, 0)
         XCTAssertGreaterThanOrEqual(usual, small)
         XCTAssertGreaterThan(large, usual, "the grown button kept a phone-sized icon")

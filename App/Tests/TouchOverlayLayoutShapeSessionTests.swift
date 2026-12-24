@@ -206,7 +206,7 @@ final class TouchOverlayLayoutShapeSessionTests: XCTestCase {
                 })
                 let played = try XCTUnwrap(button(control, in: overlay) as? OverlayButton)
                 XCTAssertLessThan(edited.frame.width, played.frame.width, "the premise: the two scales differ")
-                XCTAssertEqual(edited.art.idleIcon.bounds, played.art.idleIcon.bounds,
+                XCTAssertEqual(edited.art.glyph.bounds, played.art.glyph.bounds,
                                "\(size), \(control.rawValue) at \(diameter)")
             }
         }

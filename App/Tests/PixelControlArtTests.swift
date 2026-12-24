@@ -36,18 +36,17 @@ struct ArtPixels {
     }
 }
 
-/// The in-game buttons' art (issue #712), numbered as its definition of
-/// done, and what issue #745 (K1) changed in what it draws.
+
+/// The in-game buttons' art: a system symbol on a plain dark disc (issues
+/// #712 and #745), and the same button pushed in while it is held.
 @MainActor
 final class PixelControlArtTests: XCTestCase {
     /// A button is sized to a fraction of a point on nearly every device:
     /// FIRE on an iPhone 18 Pro on its side, and on a 13" iPad.
     private static let sizes: [(diameter: CGFloat, pixel: CGFloat)] = [(72.08, 2), (129.5, 3)]
 
-    private static let pieces: [PixelControlArt.Piece] =
-        [.shadow(opaque: false), .shadow(opaque: true), .heldDisc, .icon(lit: false), .icon(lit: true),
-         .ring(leftOut: 0), .ring(leftOut: 0b100)]
-        + (0..<PixelControlArt.burstSteps).map { .burst(step: $0) }
+    private static let discs: [PixelControlArt.Piece] = [.disc(opaque: false), .disc(opaque: true), .pressedDisc]
+    private static let scale: CGFloat = 3
 
     private func button(_ title: String = "FIRE", diameter: CGFloat = 84, pixel: CGFloat = 2,
                         accommodations: @escaping @MainActor () -> PixelControlLayers.Accommodations = { .init() })
@@ -62,65 +61,101 @@ final class PixelControlArtTests: XCTestCase {
 
     private func image(_ layer: CALayer) -> AnyObject? { layer.contents as AnyObject? }
 
-    /// What moves the ring's contents: nothing may (issue #745, rule 4).
-    private func contentsAnimations(_ layer: CALayer) -> [String] {
-        (layer.animationKeys() ?? []).filter { (layer.animation(forKey: $0) as? CAPropertyAnimation)?.keyPath == "contents" }
+    private func glyph(_ icon: PixelControlArt.Icon, shadowed: Bool, diameter: CGFloat = 84, pixel: CGFloat = 2,
+                       scale: CGFloat = PixelControlArtTests.scale) throws -> ArtPixels {
+        try ArtPixels(PixelControlArt.sprite(.icon(shadowed: shadowed), of: icon, diameter: diameter, pixel: pixel,
+                                             scale: scale).image)
     }
 
-    // MARK: 1. Drawn once
+    /// The pixels of a glyph that are the glyph itself and not its shadow's
+    /// soft edge: left, top, right and bottom, in pixels.
+    private func ink(_ pixels: ArtPixels) throws -> (left: Int, top: Int, right: Int, bottom: Int) {
+        var left = pixels.side, top = pixels.side, right = -1, bottom = -1
+        for y in 0..<pixels.side {
+            for x in 0..<pixels.side where pixels.color(x, y)[0] > 110 {
+                left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y)
+            }
+        }
+        XCTAssertGreaterThanOrEqual(right, left, "nothing is drawn")
+        return (left, top, right, bottom)
+    }
+
+    // MARK: Drawn once
 
     func testASecondControlOfTheSameSizeAndStateReusesTheImages() throws {
         for size in Self.sizes {
             let first = button(diameter: size.diameter, pixel: size.pixel)
             let second = button(diameter: size.diameter, pixel: size.pixel)
-            press(first)
-            press(second)
-            for part in [\PixelControlLayers.shadow, \.heldDisc, \.burst, \.ring, \.idleIcon, \.litIcon] {
-                let one = try XCTUnwrap(image(first.art[keyPath: part]))
-                XCTAssertTrue(one === image(second.art[keyPath: part]), "\(part) was drawn twice")
-            }
-        }
-    }
-
-    /// The blocks round a held control stand still: one image, and nothing
-    /// that changes it. The burst shows images, one after another, and
-    /// nothing in between.
-    func testTheRingStandsStillAndTheBurstIsDiscreteImageKeyframes() throws {
-        let fire = button()
-        press(fire)
-        XCTAssertNotNil(fire.art.ring.contents)
-        XCTAssertEqual(contentsAnimations(fire.art.ring), [], "the ring's blocks move")
-        XCTAssertEqual(fire.art.ring.animationKeys(), [PixelControlLayers.stepsKey], "only the press's own steps")
-        let group = try XCTUnwrap(fire.art.burst.animation(forKey: PixelControlLayers.burstKey) as? CAAnimationGroup)
-        XCTAssertEqual(group.duration, 0.25)
-        let burst = try XCTUnwrap(group.animations?.first as? CAKeyframeAnimation)
-        XCTAssertEqual(burst.keyPath, "contents")
-        XCTAssertEqual(burst.calculationMode, .discrete)
-        XCTAssertEqual(burst.values?.count, 4)
-    }
-
-    // MARK: 2. Whole pixels
-
-    func testEveryEdgeIsAWholeNumberOfPixelsFromTheCentre() throws {
-        for size in Self.sizes {
-            let cell = Int(size.pixel)
-            for icon in PixelControlArt.Icon.allCases {
-                for piece in Self.pieces {
-                    let sprite = PixelControlArt.sprite(piece, of: icon, diameter: size.diameter, pixel: size.pixel)
-                    let pixels = try ArtPixels(sprite.image)
-                    XCTAssertEqual(CGFloat(pixels.side), sprite.size, "one image pixel to the point")
-                    XCTAssertEqual(pixels.side % (2 * cell), 0, "\(icon) \(piece): the centre is not on the grid")
-                    XCTAssertGreaterThan(pixels.drawn, 0, "\(icon) \(piece) is empty")
-                    // With the centre on the grid, so is every multiple of
-                    // a cell from the corner: each cell must be one colour.
-                    let uneven = (0..<pixels.side * pixels.side).first { at in
-                        let x = at % pixels.side, y = at / pixels.side
-                        return pixels.color(x, y) != pixels.color(x - x % cell, y - y % cell)
-                    }
-                    XCTAssertNil(uneven, "\(icon) \(piece) has an edge inside a \(cell) pt pixel")
+            for held in [false, true] {
+                if held { [first, second].forEach(press) }
+                for part in [\PixelControlLayers.disc, \.glyph] + (held ? [\.pressedDisc] : []) {
+                    let one = try XCTUnwrap(image(first.art[keyPath: part]))
+                    XCTAssertTrue(one === image(second.art[keyPath: part]), "\(part) was drawn twice, held: \(held)")
                 }
             }
         }
+    }
+
+    /// A disc is the same on every control, so one image serves them all.
+    func testEveryControlOfOneSizeSharesItsDiscs() {
+        for piece in Self.discs {
+            let images = PixelControlArt.Icon.allCases.map {
+                PixelControlArt.sprite(piece, of: $0, diameter: 48, pixel: 2, scale: Self.scale).image
+            }
+            XCTAssertTrue(images.allSatisfy { $0 === images[0] }, "\(piece)")
+        }
+    }
+
+    /// What a control is held with is not drawn until it is first held.
+    func testAnUntouchedControlHasNoPressedDisc() {
+        let fire = button()
+        XCTAssertNil(fire.art.pressedDisc.contents)
+        press(fire)
+        XCTAssertNotNil(fire.art.pressedDisc.contents)
+    }
+
+    // MARK: Whole pixels
+
+    func testEveryEdgeOfADiscIsAWholeNumberOfPixelsFromTheCentre() throws {
+        for size in Self.sizes {
+            let cell = Int(size.pixel)
+            for piece in Self.discs {
+                let sprite = PixelControlArt.sprite(piece, of: .fire, diameter: size.diameter, pixel: size.pixel,
+                                                    scale: Self.scale)
+                let pixels = try ArtPixels(sprite.image)
+                XCTAssertEqual(CGFloat(pixels.side), sprite.size, "one image pixel to the point")
+                XCTAssertEqual(pixels.side % (2 * cell), 0, "\(piece): the centre is not on the grid")
+                XCTAssertGreaterThan(pixels.drawn, 0, "\(piece) is empty")
+                // With the centre on the grid, so is every multiple of
+                // a cell from the corner: each cell must be one colour.
+                let uneven = (0..<pixels.side * pixels.side).first { at in
+                    let x = at % pixels.side, y = at / pixels.side
+                    return pixels.color(x, y) != pixels.color(x - x % cell, y - y % cell)
+                }
+                XCTAssertNil(uneven, "\(piece) has an edge inside a \(cell) pt pixel")
+            }
+        }
+    }
+
+    /// The glyph is not cells: it is drawn at the screen's own scale, one
+    /// image pixel to the screen's, over the same square as its disc.
+    func testTheGlyphIsDrawnAtTheScreensScale() throws {
+        for size in Self.sizes {
+            for scale in [CGFloat(2), 3] {
+                for shadowed in [true, false] {
+                    let sprite = PixelControlArt.sprite(.icon(shadowed: shadowed), of: .map, diameter: size.diameter,
+                                                        pixel: size.pixel, scale: scale)
+                    let disc = PixelControlArt.sprite(.disc(opaque: false), of: .map, diameter: size.diameter,
+                                                      pixel: size.pixel, scale: scale)
+                    XCTAssertEqual(sprite.size, disc.size)
+                    XCTAssertEqual(CGFloat(sprite.image.width), sprite.size * scale)
+                    XCTAssertEqual(CGFloat(sprite.image.height), sprite.size * scale)
+                }
+            }
+        }
+        let fire = button()
+        XCTAssertEqual(CGFloat(try ArtPixels(of: fire.art.glyph).side),
+                       fire.art.glyph.bounds.width * fire.traitCollection.displayScale)
     }
 
     /// The grid is put on the screen's own pixels, wherever the layout
@@ -199,24 +234,24 @@ final class PixelControlArtTests: XCTestCase {
     /// The icon comes in sizes, each twice the one before, and the few
     /// percent between the editor and play must not fall across the step:
     /// on an upright iPad mini, FIRE at 139 to 143 had the plain icon in the
-    /// editor and the doubled one in play.
-    func testEverySliderSizeHasTheSameIconInTheEditorAndInPlay() throws {
+
+    /// The few percent between the editor and play must not show in the
+    /// glyph: it is the same size in both, whatever size a control is given.
+    func testEverySliderSizeHasTheSameGlyphInTheEditorAndInPlay() throws {
         let range = TouchOverlayLayoutOverrides.diameterRange
         for (name, size, _) in Self.iPads + Self.iPadWindows {
             for size in [size, turned(size)] {
                 for control in TouchOverlayControl.allCases {
-                    let icon = try icon(of: control)
                     let sizes = stride(from: range.lowerBound, through: range.upperBound, by: 1)
                     let different = sizes.filter { diameter in
                         var overrides = TouchOverlayLayoutOverrides.none
                         overrides.setDiameter(diameter, for: control)
-                        let widths = [Self.editorInsets, Self.sessionInsets].map { insets in
+                        let radii = [Self.editorInsets, Self.sessionInsets].map { insets in
                             let layout = layout(size, insets: insets, overrides: overrides)
-                            let radius = PixelControlArt.radiusCells(diameter: layout.iconDiameter(for: control),
-                                                                     pixel: layout.pixelSize)
-                            return PixelControlArt.mask(for: icon, radius: radius).width
+                            return PixelControlArt.radiusCells(diameter: layout.iconDiameter(for: control),
+                                                               pixel: layout.pixelSize)
                         }
-                        return widths[0] != widths[1]
+                        return radii[0] != radii[1]
                     }
                     XCTAssertEqual(different, [], "\(name) \(size), \(control.rawValue)")
                 }
@@ -224,9 +259,10 @@ final class PixelControlArtTests: XCTestCase {
         }
     }
 
-    /// Choosing the icon by a diameter of its own changes none that nobody
-    /// resized: each is still the one its drawn disc asks for, and whole.
-    func testAControlAtItsDefaultSizeHasTheIconItsDiscAsksFor() throws {
+    /// Sizing the glyph by a diameter of its own changes none that nobody
+    /// resized by more than the editor's status bar does: it is the one its
+    /// drawn disc asks for, to within a cell.
+    func testAControlAtItsDefaultSizeHasTheGlyphItsDiscAsksFor() throws {
         let cutout = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
         let turnedCutout = UIEdgeInsets(top: 0, left: 62, bottom: 20, right: 62)
         let column = UIEdgeInsets(top: 0, left: 0, bottom: 20, right: 84)
@@ -245,44 +281,32 @@ final class PixelControlArtTests: XCTestCase {
         for (size, insets) in windows {
             let layout = layout(size, insets: insets)
             for control in TouchOverlayControl.allCases {
-                let icon = try icon(of: control)
-                let widths = [layout.iconDiameter(for: control), layout.frame(for: control).width].map {
-                    PixelControlArt.mask(for: icon, radius: PixelControlArt.radiusCells(diameter: $0,
-                                                                                        pixel: layout.pixelSize)).width
+                let radii = [layout.iconDiameter(for: control), layout.frame(for: control).width].map {
+                    PixelControlArt.radiusCells(diameter: $0, pixel: layout.pixelSize)
                 }
-                XCTAssertEqual(widths[0], widths[1], "\(size) \(insets), \(control.rawValue)")
+                XCTAssertLessThanOrEqual(abs(radii[0] - radii[1]), 1, "\(size) \(insets), \(control.rawValue)")
+                if insets.top == 0 || insets.top > 40 {
+                    XCTAssertEqual(radii[0], radii[1], "\(size) \(insets), \(control.rawValue): no status bar")
+                }
             }
         }
     }
 
-    /// The button takes the icon from `iconDiameter` and the rest from its frame.
-    func testOnlyTheIconIsDrawnForTheIconDiameter() {
+    /// The button takes the glyph's size from `iconDiameter` and the discs'
+    /// from its frame.
+    func testOnlyTheGlyphIsDrawnForTheIconDiameter() {
         let plain = button(diameter: 84), fire = button(diameter: 84)
         fire.iconDiameter = 160
-        XCTAssertEqual(fire.art.shadow.bounds, plain.art.shadow.bounds)
-        XCTAssertGreaterThan(fire.art.idleIcon.bounds.width, plain.art.idleIcon.bounds.width * 1.5)
+        XCTAssertEqual(fire.art.disc.bounds, plain.art.disc.bounds)
+        XCTAssertGreaterThan(fire.art.glyph.bounds.width, plain.art.glyph.bounds.width * 1.5)
         press(fire)
         press(plain)
-        XCTAssertEqual(fire.art.litIcon.bounds, fire.art.idleIcon.bounds)
-        XCTAssertEqual(fire.art.ring.bounds, plain.art.ring.bounds)
+        XCTAssertEqual(fire.art.pressedDisc.bounds, plain.art.pressedDisc.bounds)
+        XCTAssertGreaterThan(fire.art.glyph.bounds.width, plain.art.glyph.bounds.width * 1.5)
         fire.iconDiameter = nil
-        XCTAssertEqual(fire.art.idleIcon.bounds, plain.art.idleIcon.bounds)
+        XCTAssertEqual(fire.art.glyph.bounds, plain.art.glyph.bounds)
     }
 
-    /// The points round `frame`'s centre that a piece of `control`'s art
-    /// covers.
-    private func points(_ piece: PixelControlArt.Piece, of control: TouchOverlayControl, diameter: CGFloat,
-                        in layout: TouchOverlayLayout) throws -> Set<[Int]> {
-        let sprite = PixelControlArt.sprite(piece, of: try icon(of: control), diameter: diameter,
-                                            pixel: layout.pixelSize)
-        let pixels = try ArtPixels(sprite.image), frame = layout.frame(for: control)
-        let left = Int((frame.midX - sprite.size / 2).rounded()), top = Int((frame.midY - sprite.size / 2).rounded())
-        var points = Set<[Int]>()
-        for y in 0..<pixels.side {
-            for x in 0..<pixels.side where pixels.alpha(x, y) > 0 { points.insert([left + x, top + y]) }
-        }
-        return points
-    }
 
     /// The windows a phone and an iPhone Duo play in, with their safe areas.
     private static let phoneWindows: [(name: String, size: CGSize, insets: UIEdgeInsets)] = {
@@ -303,95 +327,6 @@ final class PixelControlArtTests: XCTestCase {
             ("open iPhone Duo turned", CGSize(width: 669, height: 951), column),
         ]
     }()
-
-    /// The blocks the overlay leaves out of `held`'s ring in this layout,
-    /// worked out as `OverlayButton.spareIcons(of:)` does.
-    private func leftOut(of held: TouchOverlayControl, in layout: TouchOverlayLayout) throws -> UInt16 {
-        let neighbours = try TouchOverlayControl.allCases.filter { $0 != held }.map { other in
-            let frame = layout.frame(for: other)
-            return PixelControlArt.Neighbour(icon: try icon(of: other), centre: CGPoint(x: frame.midX, y: frame.midY),
-                                             iconDiameter: layout.iconDiameter(for: other))
-        }
-        let frame = layout.frame(for: held)
-        return PixelControlArt.ringBlocksLeftOut(of: try icon(of: held), at: CGPoint(x: frame.midX, y: frame.midY),
-                                                 diameter: layout.diameter(for: held), pixel: layout.pixelSize,
-                                                 near: neighbours)
-    }
-
-    /// A held control is drawn over its neighbours, and its ring stands a
-    /// fixed number of pixels out: where the buttons are close together, a
-    /// 3 pt pixel put it over more than a quarter of the other weapon
-    /// button's arrow (a 768 by 1024 iPad, half of a 13-inch one). Issue
-    /// #745's blocks stand further out, at least 46 pt from the centre, which
-    /// on a phone is where the other weapon button is: the ring gives way
-    /// there (`ringBlocksLeftOut`), and the limit here is as it was.
-    func testAHeldControlsRingLeavesItsNeighboursIconsToBeSeen() throws {
-        let windows = (Self.iPads + Self.iPadWindows.prefix(3)).map { ($0.name, $0.size, Self.sessionInsets) }
-            + Self.phoneWindows.map { ($0.name, $0.size, $0.insets) }
-        for (name, size, insets) in windows {
-            let layout = layout(size, insets: insets)
-            let cluster: [TouchOverlayControl] = [.fire, .use, .weaponPrev, .weaponNext]
-            for held in cluster {
-                let ring = try points(.ring(leftOut: try leftOut(of: held, in: layout)), of: held,
-                                      diameter: layout.diameter(for: held), in: layout)
-                for other in cluster where other != held {
-                    let icon = try points(.icon(lit: false), of: other, diameter: layout.iconDiameter(for: other),
-                                          in: layout)
-                    let covered = Double(ring.intersection(icon).count) / Double(icon.count)
-                    XCTAssertLessThan(covered, 0.15, "\(name): \(held.rawValue)'s ring over \(other.rawValue)")
-                }
-            }
-        }
-    }
-
-    /// The ring gives way only where it must: on the reference phone the
-    /// two weapon buttons lose the block that points at each other and the
-    /// one that would stand on FIRE's bullet, and FIRE and USE lose none.
-    /// No ring loses more than a third of its blocks, so it still shows all
-    /// round a thumb: the most is 4 of FIRE's 12, on a closed iPhone Duo on
-    /// its side.
-    func testOnlyTheBlocksOverANeighboursIconAreLeftOut() throws {
-        let phone = layout(CGSize(width: 874, height: 402),
-                           insets: UIEdgeInsets(top: 0, left: 62, bottom: 21, right: 62))
-        // Clockwise from the top: block 2 of 8 points right, 6 left, 3 down and right.
-        XCTAssertEqual(try leftOut(of: .weaponPrev, in: phone), 0b0000_1100)
-        XCTAssertEqual(try leftOut(of: .weaponNext, in: phone), 0b0100_0000)
-        XCTAssertEqual(try leftOut(of: .fire, in: phone), 0)
-        XCTAssertEqual(try leftOut(of: .use, in: phone), 0)
-
-        let windows = Self.iPads.map { ($0.name, $0.size, Self.sessionInsets) }
-            + Self.phoneWindows.map { ($0.name, $0.size, $0.insets) }
-        for (name, size, insets) in windows {
-            let layout = layout(size, insets: insets)
-            for control in TouchOverlayControl.allCases {
-                let gone = try leftOut(of: control, in: layout).nonzeroBitCount
-                XCTAssertLessThanOrEqual(gone, control == .fire ? 4 : 2,
-                                         "\(name): \(control.rawValue) lost \(gone) blocks")
-            }
-        }
-    }
-
-    /// The session's own overlay does it: laid out, each button's ring has
-    /// the blocks its layout says left out, and the image it shows held is
-    /// the one without them.
-    func testTheOverlayLeavesTheBlocksOut() throws {
-        let overlay = TouchOverlayView(gamepad: TouchGamepad(), scheme: .modern, tuning: .default,
-                                       debugHUDEnabled: false, layouts: .none)
-        // An iPhone SE on its side: small enough for the weapon buttons' rings to reach each other.
-        overlay.frame = CGRect(x: 0, y: 0, width: 667, height: 375)
-        overlay.layoutIfNeeded()
-        let layout = layout(overlay.bounds.size)
-        let buttons = overlay.subviews.compactMap { $0 as? OverlayButton }
-        for control in TouchOverlayControl.allCases {
-            let button = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == control.rawValue })
-            XCTAssertEqual(button.art.ringLeftOut, try leftOut(of: control, in: layout), control.rawValue)
-        }
-        let previous = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == TouchOverlayControl.weaponPrev.rawValue })
-        XCTAssertNotEqual(previous.art.ringLeftOut, 0)
-        press(previous)
-        let whole = PixelControlArt.sprite(.ring(leftOut: 0), of: .previous, diameter: previous.bounds.width, pixel: 2)
-        XCTAssertLessThan(try ArtPixels(of: previous.art.ring).drawn, try ArtPixels(whole.image).drawn)
-    }
 
     func testEveryPhoneAndTheDuoHaveTwoPointPixels() {
         let phones: [(name: String, size: CGSize)] = [
@@ -436,222 +371,108 @@ final class PixelControlArtTests: XCTestCase {
         }
     }
 
-    /// #745, rule 1: the grids, cell for cell. `#` the icon's material, `+`
-    /// its second, `-` a groove or the map's sheet, `*` the map's arrow.
-    func testTheFullIconsAreTheIssuesGrids() {
-        let previous = [
-            ".......##",
-            "......###",
-            ".....####",
-            "....####.",
-            "...####..",
-            "..####...",
-            ".####....",
-            "####.....",
-            ".####....",
-            "..####...",
-            "...####..",
-            "....####.",
-            ".....####",
-            "......###",
-            ".......##",
+
+    /// The six controls are SF Symbols, by name and weight, and the
+    /// prompt's two answers are their words.
+    func testEachControlShowsItsSystemSymbol() throws {
+        let expected: [(TouchOverlayControl, String, UIImage.SymbolWeight)] = [
+            (.fire, "scope", .medium), (.use, "hand.raised.fill", .medium),
+            (.weaponPrev, "chevron.left", .bold), (.weaponNext, "chevron.right", .bold),
+            (.automap, "map", .medium), (.menu, "line.3.horizontal", .semibold),
         ]
-        let grids: [PixelControlArt.Icon: [String]] = [
-            .fire: [
-                "......++......",
-                ".....++++.....",
-                ".....++++.....",
-                "....++++++....",
-                "....++++++....",
-                "...++++++++...",
-                "...++++++++...",
-                "...++++++++...",
-                "...++++++++...",
-                "...--------...",
-                "...########...",
-                "...########...",
-                "...########...",
-                "...########...",
-                "...########...",
-                "...########...",
-                "...########...",
-                "...########...",
-                "...########...",
-                "...########...",
-                "...########...",
-                "...########...",
-                "...--------...",
-                "..##########..",
-                "..##########..",
-                "..##########..",
-            ],
-            .use: [
-                "........###........",
-                "....###.###.###....",
-                "....###.###.###....",
-                "....###.###.###.###",
-                "....###.###.###.###",
-                "....###.###.###.###",
-                "....###.###.###.###",
-                "....###.###.###.###",
-                "....###.###.###.###",
-                "###.###############",
-                "####.##############",
-                ".##################",
-                "..#################",
-                "...################",
-                "....###############",
-                ".....#############.",
-                "......###########..",
-                ".......#########...",
-            ],
-            .previous: previous,
-            .next: previous.map { String($0.reversed()) },
-            .map: [
-                "################",
-                "#--------------#",
-                "#-+++++++------#",
-                "#-+-----+------#",
-                "#-+-----+++++--#",
-                "#-+---------+--#",
-                "#-+++---*---+--#",
-                "#---+--***--+--#",
-                "#---+-*-*-*-+--#",
-                "#---+---*---+--#",
-                "#---+---*---+--#",
-                "#---+++++++++--#",
-                "#--------------#",
-                "################",
-            ],
-            .menu: [
-                "##############",
-                "##############",
-                "##############",
-                "..............",
-                "..............",
-                "##############",
-                "##############",
-                "##############",
-                "..............",
-                "..............",
-                "##############",
-                "##############",
-                "##############",
-            ],
-        ]
-        let sizes: [PixelControlArt.Icon: [Int]] = [.fire: [14, 26], .use: [19, 18], .previous: [9, 15],
-                                                    .next: [9, 15], .map: [16, 14], .menu: [14, 13]]
-        for (icon, grid) in grids {
-            XCTAssertEqual(PixelControlIcons.full(icon), grid, "\(icon)")
-            XCTAssertEqual([grid[0].count, grid.count], sizes[icon], "\(icon)")
+        XCTAssertEqual(Set(expected.map(\.0)), Set(TouchOverlayControl.allCases), "a control is not pinned here")
+        for (control, name, weight) in expected {
+            XCTAssertEqual(try icon(of: control).glyph, .symbol(name, weight), control.rawValue)
+            XCTAssertNotNil(UIImage(systemName: name), "\(name) is not a system symbol")
         }
-        XCTAssertEqual(PixelControlIcons.full(.next)[0], "##.......")
+        XCTAssertEqual(PixelControlArt.Icon.yes.glyph, .word("Yes"))
+        XCTAssertEqual(PixelControlArt.Icon.no.glyph, .word("No"))
     }
 
-    /// The palette entries of the issue's table, with their numbers in
-    /// Freedoom 0.13's `PLAYPAL`. Spelled out, not read from the code.
-    private static let palette: [UInt32] = [
-        0x000000,  // 0
-        0x1B1B1B,  // 5
-        0xFFB383,  // 56
-        0xC7C7C7,  // 86
-        0x777777,  // 98
-        0xFFFF73,  // 160
-        0xD7BB43,  // 162
-        0xAF7B1F,  // 164
-        0x874307,  // 166
-        0xBF0000,  // 181
-        0xCB5707,  // 220
-        0xFFFFFF,  // 224
-        0x932F00,  // 234
-        0xFFE74B,  // 249
-    ]
-
-    /// #745, rule 2: every opaque colour is a palette entry, and every one
-    /// that is not opaque is an entry at one of the art's strengths.
-    func testEveryColourIsAnEntryOfDoomsPalette() throws {
-        XCTAssertEqual(Set(PixelControlArt.Palette.all), Set(Self.palette))
-        let opaque = Set(Self.palette.map { bytes($0) })
-        // The disc and its edge, an icon's shadow, a held disc, the burst fading.
-        let faint = Set([0.3, 0.5, 0.55].map { bytes(0x000000, alpha: $0) }
-            + [0xBF0000, 0x874307].map { bytes($0, alpha: 0.92) }
-            + [0.75, 0.5, 0.25].map { bytes(0xFFE74B, alpha: $0) })
-        // Twice and four times the cells as well: a resized control's icon.
-        for (diameter, pixel) in Self.sizes + [(36, 2), (150, 2), (250, 2)] {
-            for icon in PixelControlArt.Icon.allCases {
-                for piece in Self.pieces {
-                    let pixels = try ArtPixels(PixelControlArt.sprite(piece, of: icon, diameter: diameter,
-                                                                      pixel: pixel).image)
-                    var strange = Set<[UInt8]>()
-                    for y in 0..<pixels.side {
-                        for x in 0..<pixels.side {
-                            let color = pixels.color(x, y)
-                            guard color[3] > 0, !(color[3] == 255 ? opaque : faint).contains(color) else { continue }
-                            strange.insert(color)
-                        }
-                    }
-                    XCTAssertEqual(strange, [], "\(icon) \(piece) at \(diameter) pt")
+    /// Held, the glyph is white at 86% and nothing else: every pixel of it
+    /// is some share of that one colour, and its solid parts are all of it.
+    func testTheGlyphIsOneWhite() throws {
+        let white = 219   // 86% of 255
+        for icon in PixelControlArt.Icon.allCases {
+            let pixels = try glyph(icon, shadowed: false)
+            var strongest = 0
+            for y in 0..<pixels.side {
+                for x in 0..<pixels.side {
+                    let color = pixels.color(x, y).map(Int.init)
+                    XCTAssertEqual(Set(color[0..<3]).count, 1, "\(icon) has a colour at \(x), \(y)")
+                    // Premultiplied: white is as strong as its own alpha.
+                    XCTAssertLessThanOrEqual(abs(color[0] - color[3]), 1, "\(icon) is not white at \(x), \(y)")
+                    strongest = max(strongest, color[3])
                 }
+            }
+            XCTAssertLessThanOrEqual(abs(strongest - white), 1, "\(icon)")
+        }
+    }
+
+    /// The share of its disc each glyph takes, along the greater of its
+    /// width and height, as the owner's mock has them; and it is centred on
+    /// what is seen of it, not on its image.
+    func testTheGlyphIsCentredAndTakesItsShareOfTheDisc() throws {
+        let shares: [PixelControlArt.Icon: CGFloat] = [
+            .fire: 0.58, .use: 0.50, .previous: 0.44, .next: 0.44, .map: 0.57, .menu: 0.47, .yes: 0.56, .no: 0.42,
+        ]
+        for icon in PixelControlArt.Icon.allCases {
+            XCTAssertEqual(icon.share, try XCTUnwrap(shares[icon]), "\(icon)")
+            for (diameter, pixel) in Self.sizes + [(36, 2), (64, 2)] {
+                let pixels = try glyph(icon, shadowed: false, diameter: diameter, pixel: pixel)
+                let ink = try ink(pixels), side = CGFloat(pixels.side) / Self.scale
+                let width = CGFloat(ink.right - ink.left + 1) / Self.scale
+                let height = CGFloat(ink.bottom - ink.top + 1) / Self.scale
+                XCTAssertEqual(max(width, height), icon.share * side, accuracy: 1.5,
+                               "\(icon) on \(diameter) pt is \(width) by \(height)")
+                let midX = CGFloat(ink.left + ink.right + 1) / 2 / Self.scale
+                let midY = CGFloat(ink.top + ink.bottom + 1) / 2 / Self.scale
+                XCTAssertEqual(midX, side / 2, accuracy: 1, "\(icon) on \(diameter) pt, across")
+                XCTAssertEqual(midY, side / 2, accuracy: 1, "\(icon) on \(diameter) pt, down")
             }
         }
     }
 
-    /// What each part of an icon is made of, at rest and lit.
-    func testTheIconsMaterials() throws {
-        func colours(_ icon: PixelControlArt.Icon, lit: Bool) throws -> Set<[UInt8]> {
-            let pixels = try ArtPixels(PixelControlArt.sprite(.icon(lit: lit), of: icon,
-                                                              diameter: CGFloat(icon.naturalCells) * 2, pixel: 2).image)
-            return Set(cells(pixels, pixel: 2).joined().filter { $0[3] == 255 })
-        }
-        func set(_ entries: UInt32...) -> Set<[UInt8]> { Set(entries.map { bytes($0) }) }
-        let pale = set(0x000000, 0xFFFFFF, 0xC7C7C7, 0x777777)
-        // Brass and copper, with black for the grooves and the outline.
-        XCTAssertEqual(try colours(.fire, lit: false),
-                       set(0x000000, 0xFFFF73, 0xD7BB43, 0xAF7B1F, 0xFFB383, 0xCB5707, 0x932F00))
-        // Pale grey: USE's hand is not yellow.
-        for icon in [PixelControlArt.Icon.use, .previous, .next, .menu, .yes, .no] {
-            XCTAssertEqual(try colours(icon, lit: false), pale, "\(icon)")
-        }
-        // A pale frame (which has no body: it is one cell thick), a dark
-        // sheet, red walls and the player's arrow in yellow.
-        XCTAssertEqual(try colours(.map, lit: false),
-                       set(0x000000, 0xFFFFFF, 0xC7C7C7, 0x777777, 0x1B1B1B, 0xBF0000, 0xFFFF73))
-        let lit = set(0x000000, 0xFFFFFF, 0xFFFF73, 0xD7BB43)
-        for icon in PixelControlArt.Icon.allCases where icon != .map {
-            XCTAssertEqual(try colours(icon, lit: true), lit, "\(icon), lit")
-        }
-        // Lit, the map keeps its parts apart: an amber sheet, gold walls, a white arrow.
-        XCTAssertEqual(try colours(.map, lit: true), set(0x000000, 0xFFFFFF, 0xFFFF73, 0xD7BB43, 0x874307))
-
-        // The simple icons of a small control are #712's shapes in the pale tones.
-        for icon in PixelControlArt.Icon.allCases where icon != .fire {
-            let pixels = try ArtPixels(PixelControlArt.sprite(.icon(lit: false), of: icon, diameter: 20, pixel: 2).image)
-            XCTAssertTrue(Set(cells(pixels, pixel: 2).joined().filter { $0[3] == 255 }).isSubset(of: pale), "\(icon)")
+    /// At rest the glyph stands on a soft black shadow one point below it;
+    /// held it has none. The glyph itself is the same in both.
+    func testAtRestTheGlyphHasAShadowBelowItAndHeldItHasNone() throws {
+        for icon in PixelControlArt.Icon.allCases {
+            let rest = try glyph(icon, shadowed: true), held = try glyph(icon, shadowed: false)
+            XCTAssertEqual(rest.side, held.side)
+            let ink = try ink(held)
+            XCTAssertEqual(try self.ink(rest).top, ink.top, "\(icon): the shadow moved the glyph")
+            // Black where the held glyph draws nothing.
+            var above = 0, below = 0, strongest = 0
+            for y in 0..<rest.side {
+                for x in 0..<rest.side where held.alpha(x, y) == 0 && rest.alpha(x, y) > 0 {
+                    XCTAssertEqual(Array(rest.color(x, y)[0..<3]), [0, 0, 0], "\(icon): a shadow with a colour")
+                    strongest = max(strongest, Int(rest.alpha(x, y)))
+                    if y > ink.bottom { below += Int(rest.alpha(x, y)) }
+                    if y < ink.top { above += Int(rest.alpha(x, y)) }
+                }
+            }
+            XCTAssertGreaterThan(below, 0, "\(icon) has no shadow")
+            XCTAssertGreaterThan(below, above * 2, "\(icon): the shadow is not below it")
+            // 70% of an 86% glyph, and softer at its edge.
+            XCTAssertLessThanOrEqual(strongest, 155, "\(icon)")
+            // No further than the drop and the blur: 1 pt and 1.5 pt.
+            for y in min(rest.side, ink.bottom + 1 + Int(4 * Self.scale))..<rest.side {
+                for x in 0..<rest.side { XCTAssertEqual(rest.alpha(x, y), 0, "\(icon): shadow at \(x), \(y)") }
+            }
         }
     }
 
-    /// Where the map's parts are: the arrow's tip, a wall and the sheet.
-    func testTheMapIsTheAutomap() throws {
-        for (lit, sheet, wall, arrow) in [(false, UInt32(0x1B1B1B), UInt32(0xBF0000), UInt32(0xFFFF73)),
-                                          (true, 0x874307, 0xD7BB43, 0xFFFFFF)] {
-            let pixels = try ArtPixels(PixelControlArt.sprite(.icon(lit: lit), of: .map, diameter: 48, pixel: 2).image)
-            let grid = cells(pixels, pixel: 2)
-            // The grid's top left cell is 8 left of and 7 above the middle.
-            let left = grid.count / 2 - 8, top = grid.count / 2 - 7
-            XCTAssertEqual(grid[top + 6][left + 8], bytes(arrow), "the arrow's tip")
-            XCTAssertEqual(grid[top + 2][left + 2], bytes(wall), "a wall")
-            XCTAssertEqual(grid[top + 1][left + 1], bytes(sheet), "the sheet")
-        }
-    }
-
-    /// #745, rule 3: no dither. Every cell of the idle disc is black at 30%,
-    /// or 50% on its outermost ring of cells; under Reduce Transparency all
-    /// of it is solid.
-    func testTheIdleDiscIsPlainBlackWithAStrongerEdge() throws {
+    /// No dither. Every cell of the disc is black at 30%, or 50% on its
+    /// outermost ring of cells; under Reduce Transparency all of it is
+    /// solid. What a held control lays over it is black at 62% and 80%.
+    func testTheDiscsArePlainBlackWithAStrongerEdge() throws {
+        let discs: [(PixelControlArt.Piece, Double, Double)] = [
+            (.disc(opaque: false), 0.3, 0.5), (.disc(opaque: true), 1, 1), (.pressedDisc, 0.62, 0.8),
+        ]
         for (diameter, pixel) in Self.sizes + [(36, 2), (64, 2)] {
-            for (opaque, inside, edge) in [(false, 0.3, 0.5), (true, 1, 1)] {
-                let pixels = try ArtPixels(PixelControlArt.sprite(.shadow(opaque: opaque), of: .use,
-                                                                  diameter: diameter, pixel: pixel).image)
+            for (piece, inside, edge) in discs {
+                let pixels = try ArtPixels(PixelControlArt.sprite(piece, of: .use, diameter: diameter, pixel: pixel,
+                                                                  scale: Self.scale).image)
                 let grid = cells(pixels, pixel: Int(pixel))
                 for (y, row) in grid.enumerated() {
                     let drawn = row.indices.filter { row[$0][3] > 0 }
@@ -660,189 +481,67 @@ final class PixelControlArtTests: XCTestCase {
                     for x in drawn {
                         let onEdge = x == first || x == last || y == 0 || y == grid.count - 1
                         XCTAssertEqual(row[x], bytes(0x000000, alpha: onEdge ? edge : inside),
-                                       "\(diameter) pt, cell \(x), \(y)")
+                                       "\(piece), \(diameter) pt, cell \(x), \(y)")
                     }
                 }
             }
         }
     }
 
-    /// Held, the disc floods: red under FIRE and dark amber under the rest,
-    /// at 92%, with its outermost ring of cells yellow.
-    func testTheHeldDiscFloodsWithAYellowEdge() throws {
-        let cases: [(PixelControlArt.Icon, UInt32, UInt32)] =
-            [(.fire, 0xBF0000, 0xFFE74B), (.use, 0x874307, 0xFFFF73), (.map, 0x874307, 0xFFFF73),
-             (.yes, 0x874307, 0xFFFF73)]
-        for (icon, flood, edge) in cases {
-            let pixels = try ArtPixels(PixelControlArt.sprite(.heldDisc, of: icon, diameter: 64, pixel: 2).image)
-            let grid = cells(pixels, pixel: 2)
-            for (y, row) in grid.enumerated() {
-                let drawn = row.indices.filter { row[$0][3] > 0 }
-                for x in drawn {
-                    let onEdge = x == drawn.first || x == drawn.last || y == 0 || y == grid.count - 1
-                    XCTAssertEqual(row[x], onEdge ? bytes(edge) : bytes(flood, alpha: 0.92), "\(icon), cell \(x), \(y)")
+    /// A held control's disc is its own disc, darker: the same cells, and
+    /// none round them.
+    func testAHeldDiscCoversItsDiscAndNoMore() throws {
+        for (diameter, pixel) in Self.sizes + [(36, 2), (64, 2)] {
+            let pieces = try [PixelControlArt.Piece.disc(opaque: false), .pressedDisc].map {
+                try ArtPixels(PixelControlArt.sprite($0, of: .fire, diameter: diameter, pixel: pixel,
+                                                     scale: Self.scale).image)
+            }
+            XCTAssertEqual(pieces[0].side, pieces[1].side)
+            for y in 0..<pieces[0].side {
+                for x in 0..<pieces[0].side {
+                    XCTAssertEqual(pieces[0].alpha(x, y) > 0, pieces[1].alpha(x, y) > 0, "\(diameter) pt, \(x), \(y)")
                 }
             }
         }
     }
 
-    /// #745, rule 5: 12 blocks round FIRE and 8 round any other control,
-    /// each 4 by 4 cells of yellow on a black block 6 by 6, the first
-    /// straight above the centre and the rest evenly spaced, their middles
-    /// `max(radius + 5 cells, 46 pt)` out, the 46 pt rounded up to whole
-    /// cells so that it is a floor. At 2 pt and at 3 pt.
-    func testTheRingsBlocksAreSolidStillAndPastAThumb() throws {
-        let yellow = bytes(0xFFE74B), black = bytes(0x000000)
-        // Diameter, pixel, and how far out in cells: FIRE's 5 past its edge,
-        // and a weapon button's 46 pt, which at 3 pt is 16 cells (48 pt):
-        // 15 would be 45 pt, a point short.
-        let cases: [(PixelControlArt.Icon, CGFloat, CGFloat, Int)] =
-            [(.fire, 72.08, 2, 23), (.fire, 84, 2, 26), (.previous, 41.2, 2, 23), (.use, 64, 2, 23),
-             (.fire, 129.5, 3, 27), (.map, 48, 3, 16), (.map, 61, 3, 16), (.menu, 75.5, 3, 18), (.yes, 100, 3, 22)]
-        for (icon, diameter, pixel, distance) in cases {
-            let radius = PixelControlArt.radiusCells(diameter: diameter, pixel: pixel)
-            XCTAssertEqual(PixelControlArt.ringDistance(radius: radius, pixel: pixel), distance, "\(icon) \(diameter)")
-            XCTAssertEqual(distance, max(radius + 5, Int((46 / pixel).rounded(.up))))
-            XCTAssertGreaterThanOrEqual(CGFloat(distance) * pixel, 46, "\(icon): the blocks stand nearer than 46 pt")
-            let count = icon == .fire ? 12 : 8
-            XCTAssertEqual(icon.ringBlocks, count)
-
-            let pixels = try ArtPixels(PixelControlArt.sprite(.ring(leftOut: 0), of: icon, diameter: diameter,
-                                                              pixel: pixel).image)
-            let grid = cells(pixels, pixel: Int(pixel)), middle = grid.count / 2
-            let all = grid.joined()
-            XCTAssertEqual(all.count { $0 == yellow }, count * 16, "\(icon): 4 by 4 cells each")
-            XCTAssertEqual(all.count { $0 == black }, count * 20, "\(icon): a black block 6 by 6 round each")
-            XCTAssertEqual(all.count { $0[3] > 0 }, count * 36, "\(icon): and nothing else")
-            for block in 0..<count {
-                // The first straight above the centre, the rest clockwise.
-                let angle = Double(block) * 2 * .pi / Double(count) - .pi / 2
-                let x = cos(angle) * Double(distance), y = sin(angle) * Double(distance)
-                XCTAssertEqual(grid[middle + Int(y.rounded(.down))][middle + Int(x.rounded(.down))], yellow,
-                               "\(icon) at \(pixel) pt: block \(block) is not \(distance) cells out")
-            }
-            // The first block: columns -2 to 1, rows from 2 above its middle.
-            for (dx, dy) in [(-2, -2), (1, -2), (-2, 1), (1, 1)] {
-                XCTAssertEqual(grid[middle - distance + dy][middle + dx], yellow, "\(icon): the top block")
-            }
-            XCTAssertEqual(grid[middle - distance - 3][middle - 3], black)
-            XCTAssertEqual(grid[middle - distance + 2][middle + 2], black)
-
-            // Left out, a block is gone whole and the others have not moved.
-            let fewer = try ArtPixels(PixelControlArt.sprite(.ring(leftOut: 0b101), of: icon, diameter: diameter,
-                                                             pixel: pixel).image)
-            let rest = cells(fewer, pixel: Int(pixel))
-            XCTAssertEqual(rest.joined().count { $0[3] > 0 }, (count - 2) * 36)
-            XCTAssertEqual(rest[middle - distance][middle][3], 0)
-            XCTAssertTrue(zip(rest.joined(), all).allSatisfy { $0[3] == 0 || $0 == $1 })
+    /// No glyph reaches past the circle a touch has to land in, at rest or
+    /// dropped under a thumb, on any window a control is laid out in: the
+    /// closed iPhone Duo on its side has the smallest.
+    func testEveryGlyphStaysInsideItsDiscOnEveryWindow() throws {
+        var windows = Self.phoneWindows.map { ($0.name, $0.size, $0.insets) }
+        for (name, size, _) in Self.iPads + Self.iPadWindows {
+            windows += [(name, size, Self.sessionInsets), (name + " turned", turned(size), Self.sessionInsets)]
         }
-    }
-
-    /// From the centre to the furthest corner of any cell of an icon, in
-    /// cells, worked out here from where the icon is drawn.
-    private func reach(of mask: PixelControlArt.Mask) -> Double {
-        var furthest = 0.0
-        for y in 0..<mask.height {
-            for x in 0..<mask.width where mask[x, y] != .empty {
-                let left = Double(x - mask.width / 2), top = Double(y - mask.height / 2)
-                furthest = max(furthest, hypot(max(abs(left), abs(left + 1)), max(abs(top), abs(top + 1))))
-            }
-        }
-        return furthest
-    }
-
-    /// #745, rule 7: every control has the full icon at its default size,
-    /// but MAP and the menu on a closed iPhone Duo on its side. Their discs
-    /// are 8 cells in radius there, and the full map's corners would stand
-    /// 2.6 cells (5 pt) past the edge of the circle a touch has to land in.
-    /// No icon anywhere stands further out than MAP does on a closed Duo
-    /// held upright, 1.6 cells, which the issue's own rule allowed.
-    func testEveryControlHasItsFullIconAtItsDefaultSizeButOnAClosedDuoOnItsSide() throws {
-        let windows = Self.phoneWindows
-            + [("13-inch iPad, 3 pt", CGSize(width: 1376, height: 1032), Self.sessionInsets),
-               ("13-inch iPad upright, 3 pt", CGSize(width: 1032, height: 1376), Self.sessionInsets),
-               ("iPad mini, 3 pt", CGSize(width: 744, height: 1133), Self.sessionInsets),
-               ("768 by 1024 iPad, 2 pt", CGSize(width: 1024, height: 768), Self.sessionInsets),
-               ("768 by 1024 iPad upright, 2 pt", CGSize(width: 768, height: 1024), Self.sessionInsets)]
-        var furthestPast = 0.0
         for (name, size, insets) in windows {
             let layout = layout(size, insets: insets)
             for control in TouchOverlayControl.allCases {
-                let icon = try icon(of: control)
-                let radius = PixelControlArt.radiusCells(diameter: layout.iconDiameter(for: control),
-                                                         pixel: layout.pixelSize)
-                let mask = PixelControlArt.mask(for: icon, radius: radius)
-                let simple = name == "closed iPhone Duo on its side" && [.automap, .menu].contains(control)
-                let rows = simple ? PixelControlIcons.small(icon) : PixelControlIcons.full(icon)
-                XCTAssertEqual([mask.width, mask.height], [rows[0].count, rows.count],
-                               "\(name): \(control.rawValue) at \(radius) cells")
-                let past = reach(of: mask) - Double(radius)
-                XCTAssertLessThanOrEqual(past, 1.75, "\(name): \(control.rawValue) stands \(past) cells past its disc")
-                furthestPast = max(furthestPast, past)
-            }
-        }
-        XCTAssertEqual(furthestPast, 1.63, accuracy: 0.01, "MAP at 9 cells")
-        // The closed Duo is where it is tightest.
-        let closed = layout(CGSize(width: 466, height: 678), insets: Self.phoneWindows[6].insets)
-        XCTAssertEqual(closed.scale, 0.776, accuracy: 0.001)
-        XCTAssertEqual(PixelControlArt.radiusCells(diameter: closed.iconDiameter(for: .automap), pixel: 2), 9)
-        let sideways = layout(CGSize(width: 678, height: 466), insets: Self.phoneWindows[7].insets)
-        XCTAssertEqual(PixelControlArt.radiusCells(diameter: sideways.iconDiameter(for: .automap), pixel: 2), 8)
-        // The full map there is what the rule is for: bigger than its disc.
-        XCTAssertGreaterThan(reach(of: PixelControlArt.Mask(PixelControlIcons.full(.map))), 8 + 2.5)
-    }
-
-    /// The rule itself, at its edge: the smallest disc, in cells of radius,
-    /// that has each full icon, and the simple one a cell under that.
-    func testAControlTooSmallForTheFullIconHasTheSimpleOne() {
-        let smallest: [PixelControlArt.Icon: Int] = [.fire: 13, .use: 10, .previous: 8, .next: 8, .map: 9, .menu: 9,
-                                                     .yes: 9, .no: 7]
-        for icon in PixelControlArt.Icon.allCases {
-            let full = PixelControlIcons.full(icon), small = PixelControlIcons.small(icon)
-            let fits = smallest[icon]!
-            XCTAssertEqual(PixelControlArt.mask(for: icon, radius: fits).width, full[0].count, "\(icon)")
-            XCTAssertEqual(PixelControlArt.mask(for: icon, radius: fits - 1).width, small[0].count, "\(icon)")
-            XCTAssertLessThan(small[0].count, full[0].count)
-        }
-    }
-
-    /// The burst's dots go out from midway between the blocks, as many as
-    /// there are blocks, and none of them is ever under one: the ring is
-    /// drawn over the burst, and with eight dots round FIRE's twelve blocks
-    /// 96 of the first frame's 128 pixels were hidden.
-    func testNoneOfTheBurstIsHiddenUnderABlock() throws {
-        let cases: [(PixelControlArt.Icon, CGFloat, CGFloat)] =
-            [(.fire, 72.08, 2), (.fire, 84, 2), (.fire, 57, 2), (.use, 64, 2), (.previous, 41.2, 2), (.map, 33, 2),
-             (.fire, 129.5, 3), (.map, 61, 3), (.yes, 100, 3)]
-        for (icon, diameter, pixel) in cases {
-            let ring = PixelControlArt.sprite(.ring(leftOut: 0), of: icon, diameter: diameter, pixel: pixel)
-            let blocks = try ArtPixels(ring.image)
-            for step in 0..<PixelControlArt.burstSteps {
-                let burst = PixelControlArt.sprite(.burst(step: step), of: icon, diameter: diameter, pixel: pixel)
-                let dots = try ArtPixels(burst.image)
-                XCTAssertEqual(dots.drawn, icon.ringBlocks * 4 * Int(pixel * pixel), "\(icon), step \(step)")
-                // Both are centred on the control.
-                let shift = (dots.side - blocks.side) / 2
-                var hidden = 0
-                for y in 0..<blocks.side {
-                    for x in 0..<blocks.side where blocks.alpha(x, y) > 0 {
-                        let (bx, by) = (x + shift, y + shift)
-                        if (0..<dots.side).contains(bx), (0..<dots.side).contains(by), dots.alpha(bx, by) > 0 { hidden += 1 }
+                let radius = layout.frame(for: control).width / 2
+                let pixels = try glyph(try icon(of: control), shadowed: false,
+                                       diameter: layout.iconDiameter(for: control), pixel: layout.pixelSize)
+                let ink = try ink(pixels), middle = CGFloat(pixels.side) / 2
+                var reach: CGFloat = 0
+                for x in [ink.left, ink.right + 1] {
+                    for y in [ink.top, ink.bottom + 1] {
+                        let across = (CGFloat(x) - middle) / Self.scale
+                        let down = (CGFloat(y) - middle) / Self.scale + PixelControlLayers.pressDrop
+                        reach = max(reach, hypot(across, down))
                     }
                 }
-                XCTAssertEqual(hidden, 0, "\(icon) at \(diameter) pt, step \(step)")
+                XCTAssertLessThanOrEqual(reach, radius, "\(name), \(control.rawValue): \(reach) of \(radius) pt")
             }
         }
     }
 
-    /// #745, rule 9: a resized control still gets an icon of twice or four
-    /// times the cells.
-    func testAResizedControlsIconHasTwiceOrFourTimesTheCells() {
+    /// A control made bigger has a bigger glyph, in proportion.
+    func testAResizedControlsGlyphGrowsWithIt() throws {
         for icon in PixelControlArt.Icon.allCases {
-            let full = PixelControlIcons.full(icon)[0].count, natural = icon.naturalCells / 2
-            XCTAssertEqual(PixelControlArt.mask(for: icon, radius: natural).width, full, "\(icon)")
-            XCTAssertEqual(PixelControlArt.mask(for: icon, radius: natural * 2).width, full * 2, "\(icon)")
-            XCTAssertEqual(PixelControlArt.mask(for: icon, radius: natural * 4).width, full * 4, "\(icon)")
+            let widths = try [48, 96, 144].map { diameter -> Int in
+                let ink = try ink(try glyph(icon, shadowed: false, diameter: diameter))
+                return max(ink.right - ink.left, ink.bottom - ink.top) + 1
+            }
+            XCTAssertEqual(Double(widths[1]) / Double(widths[0]), 2, accuracy: 0.1, "\(icon)")
+            XCTAssertEqual(Double(widths[2]) / Double(widths[0]), 3, accuracy: 0.15, "\(icon)")
         }
     }
 
@@ -852,48 +551,20 @@ final class PixelControlArtTests: XCTestCase {
                        PixelControlArt.Icon.allCases.count)
     }
 
-    // MARK: 5. Reduce Motion and Reduce Transparency
-
-    func testUnderReduceMotionAHeldControlStandsStill() {
-        let fire = button(accommodations: { .init(reduceMotion: true) })
-        press(fire)
-        XCTAssertEqual(contentsAnimations(fire.art.ring), [], "the ring moves")
-        XCTAssertNil(fire.art.burst.animation(forKey: PixelControlLayers.burstKey), "there is a burst")
-        XCTAssertNotNil(fire.art.ring.contents)
-        XCTAssertEqual(fire.art.ring.opacity, 1)
-        XCTAssertEqual(fire.art.heldDisc.opacity, 1)
-        XCTAssertEqual(fire.art.litIcon.opacity, 1)
-    }
+    // MARK: Reduce Transparency
 
     func testUnderReduceTransparencyTheDiscIsSolid() throws {
         let fire = button(accommodations: { .init(reduceTransparency: true) })
-        let pixels = try ArtPixels(of: fire.art.shadow)
+        let pixels = try ArtPixels(of: fire.art.disc)
         XCTAssertEqual(pixels.alpha(pixels.side / 2, pixels.side / 2), 255)
         XCTAssertEqual(pixels.alpha(pixels.side / 2 + 2, pixels.side / 2), 255)
     }
 
-    func testBothSettingsAreReadAgainWhenTheyChange() throws {
+    func testReduceTransparencyIsReadAgainWhenItChanges() throws {
         var now = PixelControlLayers.Accommodations()
         let fire = button(accommodations: { now })
-        press(fire)
-        XCTAssertNotNil(fire.art.burst.animation(forKey: PixelControlLayers.burstKey))
-
-        now.reduceMotion = true
-        NotificationCenter.default.post(name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
-        XCTAssertNil(fire.art.burst.animation(forKey: PixelControlLayers.burstKey), "a burst runs on")
-        XCTAssertEqual(fire.art.ring.opacity, 1)
-        fire.touchesEnded([], with: nil)
-        press(fire)
-        XCTAssertNil(fire.art.burst.animation(forKey: PixelControlLayers.burstKey))
-
-        now.reduceMotion = false
-        NotificationCenter.default.post(name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
-        fire.touchesEnded([], with: nil)
-        press(fire)
-        XCTAssertNotNil(fire.art.burst.animation(forKey: PixelControlLayers.burstKey))
-
         func strength() throws -> UInt8 {
-            let pixels = try ArtPixels(of: fire.art.shadow)
+            let pixels = try ArtPixels(of: fire.art.disc)
             return pixels.alpha(pixels.side / 2, pixels.side / 2)
         }
         XCTAssertEqual(try strength(), 77)
@@ -901,66 +572,161 @@ final class PixelControlArtTests: XCTestCase {
         NotificationCenter.default.post(
             name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
         XCTAssertEqual(try strength(), 255)
+        now.reduceTransparency = false
+        NotificationCenter.default.post(
+            name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+        XCTAssertEqual(try strength(), 77)
     }
 
-    // MARK: 6 and 7. The press
+    // MARK: The press
 
-    private func looks(_ button: OverlayButton) -> [Float] {
-        let art = button.art
-        return [art.shadow, art.heldDisc, art.ring, art.idleIcon, art.litIcon].map(\.opacity)
+    /// Everything that says how a control looks: what each layer shows,
+    /// how strongly and where.
+    private struct Look: Equatable {
+        let images: [ObjectIdentifier?]
+        let opacities: [Float]
+        let positions: [CGPoint]
     }
 
-    func testTheArtFollowsThePressAtAnyOpacity() {
+    private func look(_ button: OverlayButton) -> Look {
+        let parts = [button.art.disc, button.art.pressedDisc, button.art.glyph]
+        return Look(images: parts.map { image($0).map { ObjectIdentifier($0) } },
+                    opacities: parts.map(\.opacity), positions: parts.map(\.position))
+    }
+
+    private func sprite(_ piece: PixelControlArt.Piece, of button: OverlayButton) -> AnyObject {
+        PixelControlArt.sprite(piece, of: .fire, diameter: button.bounds.width, pixel: button.pixelSize,
+                               scale: button.traitCollection.displayScale).image
+    }
+
+    /// Held, a control is the same control pushed in: no colour, its disc
+    /// darker, its glyph 2 pt lower and without its shadow. Let go, it is
+    /// as it was.
+    func testAHeldControlIsPushedIn() throws {
         for alpha in [1, 0.4] {
             let fire = button()
             fire.alpha = alpha
-            XCTAssertEqual(looks(fire), [1, 0, 0, 1, 0])
-            press(fire)
-            XCTAssertEqual(looks(fire), [0, 1, 1, 0, 1])
-            XCTAssertEqual(fire.art.litIcon.position.y - fire.art.idleIcon.position.y, 2, "one pixel down")
-            XCTAssertEqual(fire.alpha, alpha, accuracy: 0.001)
-            fire.touchesEnded([], with: nil)
-            XCTAssertEqual(looks(fire), [1, 0, 0, 1, 0])
-            XCTAssertEqual(contentsAnimations(fire.art.ring), [], "an idle ring moves")
+            let rest = look(fire)
+            XCTAssertTrue(image(fire.art.glyph) === sprite(.icon(shadowed: true), of: fire))
+            XCTAssertEqual(fire.art.pressedDisc.opacity, 0)
+            XCTAssertEqual(fire.art.glyph.position, .zero)
 
             press(fire)
+            XCTAssertTrue(image(fire.art.glyph) === sprite(.icon(shadowed: false), of: fire), "the shadow stays")
+            XCTAssertEqual(fire.art.glyph.position, CGPoint(x: 0, y: 2), "2 pt down")
+            XCTAssertEqual(fire.art.glyph.opacity, 1)
+            XCTAssertTrue(image(fire.art.pressedDisc) === sprite(.pressedDisc, of: fire))
+            XCTAssertEqual(fire.art.pressedDisc.opacity, 1)
+            XCTAssertEqual(fire.art.pressedDisc.frame, fire.art.disc.frame)
+            // The disc under it is as it was.
+            XCTAssertTrue(image(fire.art.disc) === sprite(.disc(opaque: false), of: fire))
+            XCTAssertEqual(fire.art.disc.opacity, 1)
+            XCTAssertEqual(fire.alpha, alpha, accuracy: 0.001)
+            let held = look(fire)
+
+            fire.touchesEnded([], with: nil)
+            XCTAssertEqual(look(fire).opacities, rest.opacities)
+            XCTAssertEqual(look(fire).positions, rest.positions)
+            XCTAssertEqual(look(fire).images[2], rest.images[2])
+
+            press(fire)
+            XCTAssertEqual(look(fire), held, "a second press is not the first")
             fire.forceRelease()
-            XCTAssertEqual(looks(fire), [1, 0, 0, 1, 0], "let go early, under a finger that stays")
+            XCTAssertEqual(look(fire).opacities, rest.opacities, "let go early, under a finger that stays")
+            XCTAssertEqual(look(fire).positions, rest.positions)
         }
     }
 
-    /// FIRE is at the back, and its ring reaches the weapon buttons: held, it
-    /// is drawn over them, and a touch there is still theirs.
-    func testAHeldControlIsDrawnOverItsNeighboursButDoesNotTakeTheirTouches() {
+    /// The same glyph on every control drops the same 2 pt, whatever the
+    /// size of the disc's pixel.
+    func testEveryControlDropsTwoPointsAtAnyPixelSize() {
+        for title in ["FIRE", "USE", "◀", "▶", "MAP", "≡", "Yes", "No"] {
+            for pixel in [CGFloat(2), 3] {
+                let control = button(title, diameter: 64, pixel: pixel)
+                press(control)
+                XCTAssertEqual(control.art.glyph.position.y, 2, "\(title) at \(pixel) pt")
+                XCTAssertEqual(control.art.pressedDisc.opacity, 1, "\(title) at \(pixel) pt")
+            }
+        }
+    }
+
+    /// A press is one change as the finger lands and one as it lifts:
+    /// nothing is animated on the way in, while held, or on the way out,
+    /// with or without anyone turning animations off round it.
+    func testNothingAnimatesWhenAControlIsPressedHeldOrLetGo() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+                                  "no scene to put a window in")
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+        let fire = button()
+        window.addSubview(fire)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let layers = [fire.layer, fire.art.root, fire.art.disc, fire.art.pressedDisc, fire.art.glyph]
+        func assertStill(_ when: String, file: StaticString = #filePath, line: UInt = #line) {
+            for layer in layers {
+                XCTAssertNil(layer.animationKeys(), "an animation \(when)", file: file, line: line)
+            }
+        }
+        // A layer of its own animates any change of opacity, position or
+        // contents unless told not to: the art must say so itself, inside
+        // a transaction that lets them animate.
+        func animatable(_ change: () -> Void) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(false)
+            CATransaction.setAnimationDuration(1)
+            change()
+            CATransaction.commit()
+        }
+        CATransaction.flush()
+        assertStill("at rest")
+        animatable { press(fire) }
+        assertStill("as it goes down")
+        let held = look(fire)
+        CATransaction.flush()
+        // Shown at once: what is on screen is already where it ends up.
+        for layer in [fire.art.pressedDisc, fire.art.glyph] {
+            let shown = try XCTUnwrap(layer.presentation())
+            XCTAssertEqual(shown.opacity, layer.opacity, "still on its way")
+            XCTAssertEqual(shown.position, layer.position, "still on its way")
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        assertStill("while held")
+        XCTAssertEqual(look(fire), held, "a held control changed")
+        animatable { fire.touchesEnded([], with: nil) }
+        assertStill("as it comes up")
+        CATransaction.flush()
+        let shown = try XCTUnwrap(fire.art.glyph.presentation())
+        XCTAssertEqual(shown.position, .zero, "still on its way up")
+        XCTAssertEqual(try XCTUnwrap(fire.art.pressedDisc.presentation()).opacity, 0, "still on its way out")
+        animatable { fire.frame = CGRect(x: 40, y: 40, width: 96, height: 96) }
+        assertStill("as it is moved and resized")
+        XCTAssertEqual(fire.transform, .identity)
+    }
+
+    /// Reduce Motion has nothing to turn off, and the art does not ask for it.
+    func testThePressIsTheSameWithReduceMotionChanging() {
+        let fire = button()
+        press(fire)
+        let held = look(fire)
+        NotificationCenter.default.post(name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        XCTAssertEqual(look(fire), held)
+    }
+
+    /// A held control draws nothing outside its own disc, so it has no need
+    /// to be lifted over its neighbours.
+    func testAHeldControlStaysInItsPlaceAmongItsNeighbours() {
         let host = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
         let fire = button(diameter: 160), next = button("▶")
         next.frame = CGRect(x: 100, y: 100, width: 48, height: 48)
         [fire, next].forEach(host.addSubview)
         press(fire)
-        XCTAssertGreaterThan(fire.layer.zPosition, next.layer.zPosition)
-        XCTAssertTrue(host.hitTest(CGPoint(x: 124, y: 124), with: nil) === next)
-        fire.touchesEnded([], with: nil)
         XCTAssertEqual(fire.layer.zPosition, next.layer.zPosition)
-    }
-
-    func testAPressPassesThroughFourFixedSteps() throws {
-        let fire = button()
-        press(fire)
-        let steps = try XCTUnwrap(fire.art.ring.animation(forKey: PixelControlLayers.stepsKey) as? CAKeyframeAnimation)
-        XCTAssertEqual(steps.calculationMode, .discrete)
-        XCTAssertEqual(steps.values as? [Float], [0.25, 0.5, 0.75, 1])
-
-        var press = PixelPressSteps()
-        XCTAssertEqual(press.turn(held: true, at: 10), [1, 2, 3, 4])
-        XCTAssertEqual(press.level(at: 10.001), 1, "seen the moment the finger lands")
-        XCTAssertEqual(press.level(at: 11), 4)
-        XCTAssertEqual(press.turn(held: false, at: 11), [3, 2, 1, 0])
-        XCTAssertEqual(press.level(at: 11.04), 2)
-        // Pressed again on the way up: it goes back down from where it was.
-        XCTAssertEqual(press.turn(held: true, at: 11.04), [3, 4])
-        // A lift before the first frame.
-        var tap = PixelPressSteps()
-        _ = tap.turn(held: true, at: 1)
-        XCTAssertEqual(tap.turn(held: false, at: 1.001), [0])
+        XCTAssertTrue(host.hitTest(CGPoint(x: 124, y: 124), with: nil) === next)
+        // Round the art's own centre: the discs are the hit circle's square,
+        // and the glyph's image is that square 2 pt lower.
+        XCTAssertEqual(fire.art.disc.frame, CGRect(x: -80, y: -80, width: 160, height: 160))
+        XCTAssertEqual(fire.art.pressedDisc.frame, fire.art.disc.frame)
+        XCTAssertEqual(fire.art.glyph.frame, fire.art.disc.frame.offsetBy(dx: 0, dy: PixelControlLayers.pressDrop))
     }
 }
