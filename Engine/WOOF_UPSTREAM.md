@@ -1221,6 +1221,23 @@ only ever runs once):
   `MenuStateAcrossSessionsTests.testEpisodeMenuListsTheMapSetsOwnEpisodeFirst`
   and `testEpisodeOrderForOtherKindsOfMapSet` are the checks.
 
+- `base/all-all/sbardef.json`, `base/all-all/sbhuddef.json` (issue #754) --
+  data, not code: the `minimap` element is moved from `"x": 2` to `"x": 78`
+  in all five places it appears (the four status bar layouts and the one
+  HUD), and nothing else about it changes. Upstream draws the minimap in the
+  picture's top-left corner, which on a phone or an iPad held wide is where
+  the touch overlay's MAP button stands by default, and under the screen's
+  rounded corner. The minimap is placed in the picture's 320 x 200 units and
+  MAP in window points, so how far right is far enough depends on the
+  device: 78 clears MAP by 8 pt or more on every wide window, the tightest
+  being a closed iPhone Duo on its side, where the system's status column
+  pushes MAP 84 pt in. `MinimapPlacementTests` reads these two files and
+  holds the two apart; `docs/learnings/the-engines-hud-is-placed-in-picture-units.md`
+  has the arithmetic. The setting itself is upstream's (`minimap` in
+  `woof.cfg`, off by default); the app writes it from Settings and patches
+  no code for it. On a re-vendor, upstream adding a layout adds a sixth
+  element to move, and the test's count says so.
+
 Related (not upstream files): `Scripts/build-engine.sh` passes
 `-DCMAKE_FIND_ROOT_PATH="$OUT/$platform"` in addition to
 `-DCMAKE_PREFIX_PATH`. When `CMAKE_SYSTEM_NAME=iOS`, CMake restricts

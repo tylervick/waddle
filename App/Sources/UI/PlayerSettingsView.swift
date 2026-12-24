@@ -37,6 +37,9 @@ struct PlayerSettingsView: View {
     @Environment(\.launcherIsInTwoHalves) private var inTwoHalves
     /// What the Music row says plays (#611).
     @State private var musicTitle = MusicDevice.sonivox.title
+    /// Whether the engine draws its minimap, as woof.cfg has it.
+    @State private var showsMinimap = false
+    @State private var minimapSaveError: String?
 
     var body: some View {
         // The path is read by every tree and written only by the one on
@@ -80,6 +83,20 @@ struct PlayerSettingsView: View {
                     .accessibilityIdentifier("controlFeelButton")
                 } header: {
                     WaddleSectionHeader("Controls")
+                }
+                .waddleRowSurface()
+
+                // The engine's corner minimap. woof.cfg holds it, so the
+                // switch is read from there each time Settings shows.
+                Section {
+                    Toggle(MinimapSetting.title, isOn: Binding(get: { showsMinimap }, set: setShowsMinimap))
+                        .accessibilityIdentifier("minimapToggle")
+                } header: {
+                    WaddleSectionHeader("Map")
+                } footer: {
+                    Text(MinimapSetting.footer)
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(Color.appSecondaryText)
                 }
                 .waddleRowSurface()
 
@@ -135,8 +152,15 @@ struct PlayerSettingsView: View {
                 .waddleRowSurface()
             }
             .labelStyle(WaddleRowLabelStyle())
-            .onAppear(perform: refreshMusic)
-            .onChange(of: shown.path) { refreshMusic() }
+            .onAppear(perform: refreshEngineSettings)
+            .onChange(of: shown.path) { refreshEngineSettings() }
+            .alert(MinimapSetting.notSavedTitle, isPresented: host.presented(
+                { minimapSaveError != nil }, dismiss: { minimapSaveError = nil }
+            )) {
+                Button("OK") { minimapSaveError = nil }
+            } message: {
+                Text(minimapSaveError ?? "")
+            }
             .waddleScrollSurface()
             // The list by its own name, for a UI test that scrolls it. Found
             // by a row it holds, it stops being found once that row has
@@ -193,8 +217,18 @@ struct PlayerSettingsView: View {
     }
     #endif
 
-    private func refreshMusic() {
+    /// Saves the switch to woof.cfg and shows what the file then says, so a
+    /// save that did not happen leaves the switch where it was.
+    private func setShowsMinimap(_ shown: Bool) {
         let config = EngineConfig()
+        let result = MinimapSetting.save(shown, config: config, sessionRunning: EngineSession.isRunning)
+        minimapSaveError = MinimapSetting.message(for: result)
+        showsMinimap = config.showsMinimap()
+    }
+
+    private func refreshEngineSettings() {
+        let config = EngineConfig()
+        showsMinimap = config.showsMinimap()
         musicTitle = MusicSelection.resolve(saved: config.midiPlayer(), migrated: config.isMigrated(),
                                             soundFonts: SoundFontStore().filenames()).device.title
     }
