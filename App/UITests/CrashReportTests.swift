@@ -346,13 +346,44 @@ final class CrashReportTests: XCTestCase {
     }
 
     /// 4. A crash that arrives while Settings is up waits for the shelf to
-    /// be clear, and its sheet comes up when Settings has gone.
+    /// be clear, and its sheet comes up when Settings has gone. Settings is
+    /// a sheet on a compact window and the inspector's column on a
+    /// regular-width one (an iPad), which is no presentation at all.
     @MainActor
     func testTheSheetWaitsWhileAnotherSheetIsUp() throws {
-        let app = try launch(.onSignal, endpoint: server.url)
+        try assertTheSheetWaitsForSettings(environment: [:])
+    }
+
+    /// 4. The same with the launcher in two halves (a half-open Duo, by the
+    /// `WADDLE_TEST_HALF_OPEN` seam), where Settings is the lower half.
+    @MainActor
+    func testTheSheetWaitsWhileSettingsIsTheLowerHalf() throws {
+        try assertTheSheetWaitsForSettings(environment: ["WADDLE_TEST_HALF_OPEN": "1"])
+    }
+
+    @MainActor
+    private func assertTheSheetWaitsForSettings(environment: [String: String]) throws {
+        let app = try launch(.onSignal, endpoint: server.url, environment: environment)
+        if environment["WADDLE_TEST_HALF_OPEN"] == "1" {
+            XCTAssertTrue(app.otherElements["launcherLowerHalf"].waitForExistence(timeout: 10),
+                          "the launcher never parted in two")
+        }
+        // The gear where it is in the bar, and through the bar's More where
+        // the system has moved it there, as on a bent iPhone Duo (#541).
         let gear = app.buttons["touchSchemeMenu"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 10))
-        gear.tap()
+        let more = app.buttons["BottomOverflowBarButtonItem"]
+        let deadline = Date().addingTimeInterval(10)
+        while !gear.exists, !more.exists, Date() < deadline { usleep(200_000) }
+        if gear.exists {
+            gear.tap()
+        } else {
+            XCTAssertTrue(more.exists, "the shelf's bar has neither Settings nor More")
+            more.tap()
+            let item = app.buttons.matching(
+                NSPredicate(format: "identifier == 'touchSchemeMenu' OR label == 'Settings'")).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5), "the bar's More has no Settings")
+            item.tap()
+        }
         XCTAssertTrue(app.collectionViews["settingsList"].waitForExistence(timeout: 5))
 
         deliverPayload()

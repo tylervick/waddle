@@ -200,13 +200,19 @@ final class CrashReportOffer {
         var somethingIsPresented: Bool
         /// The shelf is the page on screen: no game's page is pushed.
         var shelfIsOnTop: Bool
+        /// A panel is open beside or under the shelf: Settings or a game's
+        /// page in the inspector column of a regular-width window, or in
+        /// the lower half of a half-open Duo. It is no presentation, so
+        /// UIKit does not report it. The resting page the lower half shows
+        /// with nothing open is not one.
+        var panelIsOpen: Bool
         /// The panel's trees are being swapped (a fold) and presentations
         /// are held until it settles.
         var presentationsAreHeld: Bool
 
         var isClear: Bool {
             !sessionIsRunning && appIsActive && !somethingIsPresented
-                && shelfIsOnTop && !presentationsAreHeld
+                && shelfIsOnTop && !panelIsOpen && !presentationsAreHeld
         }
     }
 

@@ -3,7 +3,9 @@
 Waddle collects nothing on its own. The one thing it can send to its
 developer is a crash report, and only when you choose to send one.
 
-- The app connects to the network only to download a file, when you ask:
+- The app connects to the network for two things, each only when you ask:
+  to send a crash report when you tap Send (described below), and to
+  download a file. A download is
   a link you give it (Add → From a Link…, or a link you drop on the
   library), or Freedoom, when you tap Get on the Get Freedoom tile. That
   tile is on the shelf only while your library lacks one of the two
@@ -24,7 +26,7 @@ developer is a crash report, and only when you choose to send one.
   account or identifiers are sent or stored, nothing is cached, and the
   app keeps no history of the links. The Get Freedoom download sends the
   same request, with the same headers, and nothing else.
-  Otherwise the app makes no network connections on its own. Beyond that
+  The app makes no network connections on its own. Beyond that
   download, the only data this app ever sends anywhere is what you choose
   to send from the About screen or from the crash report sheet described
   below. The
@@ -37,10 +39,16 @@ developer is a crash report, and only when you choose to send one.
   whether you want to send it. The sheet shows the whole report before you
   decide. If you tap Send, the app sends three things to a small service the
   developer runs: the name you typed (a nickname is fine), your note if you
-  wrote one, and the report you were shown, which holds the app version, the
-  iOS version, the device model, the kind of crash, and a list of positions
-  in the app's code. It holds no file names, no game names and no identifier
-  of you or your device. As with any connection, the service sees your IP
+  wrote one, and the report you were shown, which holds:
+  the app version and build number; the iOS version; the device model; the
+  kind of crash (the exception type and code, the signal, the start of iOS's
+  termination reason and, for an Objective-C exception, the name of its
+  class, without its message); the start and end of the period iOS's report
+  covers, which in effect says when the crash happened; and the crashed
+  thread's list of positions in code, each one the name of the app or
+  system library it is in, that library's build identifier (the same for
+  everyone running that build), and a number. It holds no file names, no
+  game names and no identifier of you or your device. As with any connection, the service sees your IP
   address while it handles the request; it does not store it with the report
   or anywhere else. Nothing is sent if you tap Not Now, nothing is sent in
   the background, and a report that fails to send is sent again only if you

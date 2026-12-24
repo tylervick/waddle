@@ -461,7 +461,7 @@ final class CrashReportSenderTests: XCTestCase {
 private final class Shelf {
     var state = CrashReportOffer.ShelfState(sessionIsRunning: true, appIsActive: true,
                                             somethingIsPresented: false, shelfIsOnTop: true,
-                                            presentationsAreHeld: false)
+                                            panelIsOpen: false, presentationsAreHeld: false)
 }
 
 @MainActor
@@ -585,11 +585,12 @@ final class CrashReportOfferTests: XCTestCase {
     }
 
     /// 4. The sheet goes up only over a clear shelf: no session, the app
-    /// active, nothing presented, no page pushed, no fold settling.
+    /// active, nothing presented, no page pushed, no panel open, no fold
+    /// settling.
     func testOnlyAClearShelfTakesTheSheet() {
         let clear = CrashReportOffer.ShelfState(sessionIsRunning: false, appIsActive: true,
                                                 somethingIsPresented: false, shelfIsOnTop: true,
-                                                presentationsAreHeld: false)
+                                                panelIsOpen: false, presentationsAreHeld: false)
         XCTAssertTrue(clear.isClear)
         var state = clear
         state.sessionIsRunning = true
@@ -599,6 +600,10 @@ final class CrashReportOfferTests: XCTestCase {
         state = clear; state.somethingIsPresented = true
         XCTAssertFalse(state.isClear)
         state = clear; state.shelfIsOnTop = false
+        XCTAssertFalse(state.isClear)
+        // Settings or a game's page in the inspector column or the Duo's
+        // lower half: on screen, and not a presentation.
+        state = clear; state.panelIsOpen = true
         XCTAssertFalse(state.isClear)
         state = clear; state.presentationsAreHeld = true
         XCTAssertFalse(state.isClear)
@@ -629,7 +634,7 @@ final class CrashReportOfferTests: XCTestCase {
         let offer = launch()
         let clear = CrashReportOffer.ShelfState(sessionIsRunning: false, appIsActive: true,
                                                 somethingIsPresented: false, shelfIsOnTop: true,
-                                                presentationsAreHeld: false)
+                                                panelIsOpen: false, presentationsAreHeld: false)
         let me = me
         let watch = Task { await offer.watch(presenter: me) { clear } }
         defer { watch.cancel() }

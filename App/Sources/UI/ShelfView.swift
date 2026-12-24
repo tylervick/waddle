@@ -287,6 +287,7 @@ struct ShelfView: View {
         // tiles until some other trigger happened to call `refresh()`.
         // The crash sheet (issue #750), raised only over a clear shelf.
         .modifier(CrashReportOfferModifier(library: library, shelfIsOnTop: pageGame == nil,
+                                           panelIsOpen: panelModel.panel != nil,
                                            presentationsAreHeld: panelModel.presentationsHeld))
         .sheet(isPresented: $showPlayerSettings, onDismiss: {
             panelModel.settingsSheetClosed()

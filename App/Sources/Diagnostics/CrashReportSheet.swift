@@ -157,10 +157,11 @@ struct CrashReportSheet: View {
 
 /// Raises the crash sheet over the shelf when a crash is waiting and the
 /// shelf is clear (`CrashReportOffer.watch`). On the shelf, which knows
-/// whether a game's page is pushed over it.
+/// whether a game's page is pushed over it and whether a panel is open.
 struct CrashReportOfferModifier: ViewModifier {
     let library: LibraryService
     let shelfIsOnTop: Bool
+    let panelIsOpen: Bool
     let presentationsAreHeld: Bool
 
     private var offer: CrashReportOffer { .shared }
@@ -169,6 +170,7 @@ struct CrashReportOfferModifier: ViewModifier {
 
     private struct Inputs: Equatable {
         let shelfIsOnTop: Bool
+        let panelIsOpen: Bool
         let presentationsAreHeld: Bool
     }
 
@@ -182,10 +184,12 @@ struct CrashReportOfferModifier: ViewModifier {
             }
             // Started again when what the shelf knows changes; the rest is
             // asked each time.
-            .task(id: Inputs(shelfIsOnTop: shelfIsOnTop, presentationsAreHeld: presentationsAreHeld)) {
+            .task(id: Inputs(shelfIsOnTop: shelfIsOnTop, panelIsOpen: panelIsOpen,
+                             presentationsAreHeld: presentationsAreHeld)) {
                 guard !offer.endpoint.isDormant else { return }
                 let library = library
                 let shelfIsOnTop = shelfIsOnTop
+                let panelIsOpen = panelIsOpen
                 let presentationsAreHeld = presentationsAreHeld
                 await offer.watch(presenter: presenter) {
                     CrashReportOffer.ShelfState(
@@ -193,6 +197,7 @@ struct CrashReportOfferModifier: ViewModifier {
                         appIsActive: UIApplication.shared.applicationState == .active,
                         somethingIsPresented: CrashReportOffer.somethingIsPresented,
                         shelfIsOnTop: shelfIsOnTop,
+                        panelIsOpen: panelIsOpen,
                         presentationsAreHeld: presentationsAreHeld)
                 }
             }
