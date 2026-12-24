@@ -21,6 +21,14 @@ enum TouchLayoutEditorMarks {
     /// call hittable, whatever the disc measures.
     static let handleDiameter: CGFloat = 26
     static let handleReach: CGFloat = 22
+    /// How far from the handle's centre a touch is the handle's even on
+    /// the body of another control: the disc and `handleGripMargin` round
+    /// it. Between that and `handleReach` a touch that lands on another
+    /// control selects that control, so that a neighbour standing by the
+    /// handle is not half the handle's (review of #751: 38% of the
+    /// previous-weapon button was FIRE's handle on a closed iPhone Duo).
+    static let handleGripMargin: CGFloat = 4
+    static let handleGrip: CGFloat = handleDiameter / 2 + handleGripMargin
 
     /// Kept between each end of a guide and the safe area's edge.
     static let guideInset: CGFloat = 8
@@ -37,11 +45,28 @@ enum TouchLayoutEditorMarks {
         max(shortestBar, square.width * barFraction)
     }
 
+    /// The square as it is drawn in `limits`: held inside them, `edge`
+    /// from each side, so that the corners of a control standing against
+    /// an edge of the screen are on the screen with their black round
+    /// them, and not past it (review of #751: MENU grown at the top of a
+    /// closed iPhone Duo had its two top corners off the screen). Nil
+    /// where nothing of the square is inside.
+    static func shown(_ square: CGRect, in limits: CGRect) -> CGRect? {
+        let inside = square.intersection(limits.insetBy(dx: edge, dy: edge))
+        return inside.isNull || inside.width < thickness || inside.height < thickness ? nil : inside
+    }
+
     /// The eight bars of the four corners of `square`, each inside it: for
     /// every corner the bar along the top or bottom, then the one along
-    /// the side.
-    static func corners(of square: CGRect) -> [CGRect] {
-        let length = min(barLength(for: square), square.width), thick = thickness
+    /// the side. With `limits`, they are the corners of as much of the
+    /// square as is inside them, as long as the whole square's would be.
+    static func corners(of whole: CGRect, in limits: CGRect? = nil) -> [CGRect] {
+        var square = whole
+        if let limits {
+            guard let inside = shown(whole, in: limits) else { return [] }
+            square = inside
+        }
+        let length = min(barLength(for: whole), square.width, square.height), thick = thickness
         var bars: [CGRect] = []
         for right in [false, true] {
             for bottom in [false, true] {
@@ -108,6 +133,8 @@ final class TouchLayoutEditorMarksView: UIView {
     var defaultSize: CGRect? { didSet { if defaultSize != oldValue { drawSquares() } } }
     /// Where the dragged control was when its drag began.
     var start: CGRect? { didSet { if start != oldValue { drawSquares() } } }
+    /// What the corners are held inside: the canvas's bounds.
+    var limits: CGRect? { didSet { if limits != oldValue { drawCorners() } } }
     /// The lines in force, as their two ends.
     var guides: [(from: CGPoint, to: CGPoint)] = [] { didSet { drawGuides() } }
 
@@ -178,8 +205,9 @@ final class TouchLayoutEditorMarksView: UIView {
     }
 
     private func drawCorners() {
-        let own = selected.map(TouchLayoutEditorMarks.corners(of:)) ?? []
-        let others = overlapped.flatMap(TouchLayoutEditorMarks.corners(of:))
+        let limits = self.limits
+        let own = selected.map { TouchLayoutEditorMarks.corners(of: $0, in: limits) } ?? []
+        let others = overlapped.flatMap { TouchLayoutEditorMarks.corners(of: $0, in: limits) }
         still {
             cornerLayer.path = Self.path(of: own)
             cornerEdgeLayer.path = Self.path(of: own, grownBy: TouchLayoutEditorMarks.edge)

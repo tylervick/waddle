@@ -266,6 +266,158 @@ final class TouchLayoutEditorMarksTests: XCTestCase {
         view.endDrag()
     }
 
+    /// A touch that begins on the body of another control selects that
+    /// control, unless it is within the handle's disc and 4 pt round it.
+    /// The issue gave the handle its whole 44 pt circle over any
+    /// neighbour; at the default places that made up to half of the
+    /// previous-weapon button FIRE's handle (review of #751), so this is
+    /// a departure from it. Where no other control is under the touch the
+    /// handle keeps the whole circle.
+    func testATouchOnAnotherControlsBodyIsThatControlsOutsideTheHandlesGrip() {
+        XCTAssertEqual(Marks.handleGrip, 17)
+        // FIRE in the open, and USE moved so that its body covers half of
+        // the circle round FIRE's handle.
+        let probe = canvas(overrides: Self.fireInTheOpen)
+        probe.selection = .fire
+        probe.layoutIfNeeded()
+        let handle = probe.handle.center
+        let radius = probe.frame(for: .use).width / 2
+        var overrides = Self.fireInTheOpen
+        overrides[.use] = layout(overrides).clampedOverrideOffset(
+            placing: .use, at: CGPoint(x: handle.x - radius, y: handle.y))
+        let view = canvas(overrides: overrides)
+        let use = view.frame(for: .use), fire = view.frame(for: .fire)
+        var pulledOnUse = 0, pulledOffUse = 0, selected = 0
+        for dx in stride(from: CGFloat(-24), through: 24, by: 2) {
+            for dy in stride(from: CGFloat(-24), through: 24, by: 2) {
+                view.selection = .fire
+                view.layoutIfNeeded()
+                XCTAssertEqual(view.handle.center, handle, "the premise: the handle is where it was")
+                let point = CGPoint(x: handle.x + dx, y: handle.y + dy), far = hypot(dx, dy)
+                let onUse = TouchLayoutEditorCanvas.circle(use, contains: point)
+                let onFire = TouchLayoutEditorCanvas.circle(fire, contains: point)
+                // Not the edges of either rule: a touch is not that exact.
+                guard abs(far - 17) > 0.5, abs(far - 22) > 0.5 else { continue }
+                let name = "\(dx), \(dy) from the handle, \(far) pt out"
+                view.beginDrag(at: point)
+                if far < 17 || (far < 22 && !onUse) {
+                    XCTAssertTrue(view.isPulling, "the handle did not take it. \(name)")
+                    XCTAssertEqual(view.selection, .fire, name)
+                    if onUse { pulledOnUse += 1 } else { pulledOffUse += 1 }
+                    view.endDrag()
+                } else {
+                    XCTAssertFalse(view.isPulling, "the handle took a touch that was not its own. \(name)")
+                    view.endDrag()
+                    // USE is drawn over FIRE; a touch on neither selects nothing.
+                    XCTAssertEqual(view.selection, onUse ? .use : onFire ? .fire : nil, name)
+                    if onUse { selected += 1 }
+                }
+                view.layoutIfNeeded()
+            }
+        }
+        XCTAssertGreaterThan(pulledOnUse, 50, "the handle's grip was hardly tried on USE")
+        XCTAssertGreaterThan(pulledOffUse, 50, "the handle lost its circle where nothing is under it")
+        XCTAssertGreaterThan(selected, 30, "USE was hardly tried outside the grip")
+    }
+
+    /// At the default places, whichever control is selected: a touch on
+    /// the middle of any other control selects it, and so does a touch
+    /// anywhere on it that is more than 17 pt from the handle. In the
+    /// windows the review measured, and on a closed Duo on its side where
+    /// the previous-weapon button's middle is 20.5 pt from FIRE's handle.
+    func testAtTheDefaultPlacesEveryOtherControlCanBeSelectedAtItsMiddle() {
+        let windows = TouchLayoutEditorWindows.all.map { CGRect(origin: .zero, size: $0.size) }
+        var nearMisses = 0
+        for window in windows {
+            let view = canvas(in: window)
+            for selected in TouchOverlayControl.allCases {
+                for other in TouchOverlayControl.allCases where other != selected {
+                    let frame = view.frame(for: other)
+                    for (dx, dy) in [(0, 0), (0.5, 0), (-0.5, 0), (0, 0.5), (0, -0.5), (0.6, 0.6), (-0.6, -0.6),
+                                     (0.6, -0.6), (-0.6, 0.6)] as [(CGFloat, CGFloat)] {
+                        view.selection = selected
+                        view.layoutIfNeeded()
+                        let point = CGPoint(x: frame.midX + dx * frame.width / 2,
+                                            y: frame.midY + dy * frame.height / 2)
+                        let handle = view.handle.center
+                        let far = hypot(point.x - handle.x, point.y - handle.y)
+                        let name = "\(other.rawValue) at \(dx), \(dy) with \(selected.rawValue) selected "
+                            + "in \(window.size), \(far) pt from the handle"
+                        if dx == 0, dy == 0 {
+                            XCTAssertGreaterThan(far, 17, "its middle is in the handle's grip. \(name)")
+                        }
+                        guard abs(far - 17) > 0.5 else { continue }
+                        // The top one there, as in play.
+                        let top = TouchOverlayControl.drawOrder.last {
+                            TouchLayoutEditorCanvas.circle(view.frame(for: $0), contains: point)
+                        }
+                        view.beginDrag(at: point)
+                        if far < 17 || (far < 21.5 && top == selected) {
+                            XCTAssertTrue(view.isPulling, name)
+                        } else if far < 22.5, top == selected {
+                            // On the edge of the handle's circle: either.
+                        } else {
+                            if far < 22 { nearMisses += 1 }
+                            XCTAssertFalse(view.isPulling, "the handle took a touch on a control. \(name)")
+                            XCTAssertEqual(view.selection, top, name)
+                        }
+                        view.endDrag()
+                        view.layoutIfNeeded()
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(nearMisses, 0, "no touch tried was between the grip and the reach: this proved nothing")
+    }
+
+    // MARK: The corners stay on the screen
+
+    /// A control against an edge has its corners on the screen: the bars
+    /// are the corners of as much of the square as is inside the window,
+    /// 1 pt in so that their black is too, and as long as the whole
+    /// square's. A square that is inside already is not changed.
+    func testTheCornersOfAControlAgainstAnEdgeAreOnTheScreen() {
+        let limits = CGRect(x: 0, y: 0, width: 466, height: 678)
+        let inside = CGRect(x: 100, y: 100, width: 70, height: 70)
+        assertEqual(Marks.corners(of: inside, in: limits), Marks.corners(of: inside), "a square inside")
+
+        let over = CGRect(x: 380, y: -5, width: 70, height: 70)
+        let bars = Marks.corners(of: over, in: limits)
+        XCTAssertEqual(bars.count, 8)
+        let shown = CGRect(x: 380, y: 1, width: 70, height: 64)
+        assertEqual(bars, Marks.corners(of: shown), "a square past the top")
+        for bar in bars {
+            XCTAssertTrue(limits.insetBy(dx: 1, dy: 1).contains(bar), "\(bar) is off the screen")
+        }
+        XCTAssertEqual(Marks.corners(of: CGRect(x: -200, y: 0, width: 70, height: 70), in: limits), [])
+
+        // Every control at its largest in every corner of every window:
+        // each bar the canvas draws, and its black, is on the screen.
+        for window in TouchLayoutEditorWindows.all.map({ CGRect(origin: .zero, size: $0.size) }) {
+            let base = layout(in: window)
+            for control in TouchOverlayControl.allCases {
+                for corner in [CGPoint(x: 0, y: 0), CGPoint(x: window.maxX, y: 0), CGPoint(x: 0, y: window.maxY),
+                               CGPoint(x: window.maxX, y: window.maxY)] {
+                    var overrides = TouchOverlayLayoutOverrides.none
+                    overrides.setDiameter(base.diameterRange(for: control).upperBound, for: control)
+                    overrides[control] = layout(overrides, in: window)
+                        .clampedOverrideOffset(placing: control, at: corner)
+                    let view = canvas(overrides: overrides, in: window)
+                    view.selection = control
+                    view.layoutIfNeeded()
+                    let name = "\(control.rawValue) at \(view.frame(for: control)) in \(window.size)"
+                    let drawn = rects(in: view.marks.cornerLayer), edged = rects(in: view.marks.cornerEdgeLayer)
+                    XCTAssertEqual(drawn.count, 8, name)
+                    for bar in drawn + edged {
+                        XCTAssertTrue(window.insetBy(dx: -0.001, dy: -0.001).contains(bar),
+                                      "\(bar) is off the screen. \(name)")
+                    }
+                    XCTAssertTrue(window.contains(view.handle.frame), "the handle is off the screen. \(name)")
+                }
+            }
+        }
+    }
+
     // MARK: Rule 4: pulling the handle
 
     /// A draft opened on FIRE out in the open, and a canvas wired to it as
@@ -701,7 +853,7 @@ final class TouchLayoutEditorMarksTests: XCTestCase {
         XCTAssertFalse(covered.isEmpty, "the premise: FIRE at 120 reaches a neighbour")
         let squares = covered.map { view.frame(for: $0).insetBy(dx: -5, dy: -5) }
         XCTAssertEqual(view.marks.overlapped, squares)
-        assertEqual(rects(in: view.marks.overlappedLayer), squares.flatMap(Marks.corners(of:)), "the red corners")
+        assertEqual(rects(in: view.marks.overlappedLayer), squares.flatMap { Marks.corners(of: $0) }, "the red corners")
         XCTAssertEqual(view.marks.overlappedLayer.fillColor, TouchLayoutEditorStyle.overlappedRing.cgColor)
         XCTAssertEqual(view.marks.overlappedLayer.fillColor, UIColor.systemRed.cgColor)
         XCTAssertEqual(rects(in: view.marks.cornerLayer).count, 8, "the selected control's own corners")

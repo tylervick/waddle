@@ -226,8 +226,12 @@ struct TouchLayoutEditorChip: View {
 /// - In a window taller than it is wide it is centred under the square,
 ///   `belowGap` below it, or as far above the square's top where there is
 ///   no room below, and `sideMargin` inside the sides.
-/// - It stands clear of the handle, which is on the square's corner
-///   nearest the middle of the window and 13 pt proud of it.
+/// - It stands clear of the whole circle the handle takes touches in,
+///   `handleReach` round the handle's centre and not only its disc: the
+///   chip is drawn over the canvas and gets a touch on it first, so a chip
+///   inside that circle would take touches meant for the handle (review of
+///   #751: a thumb going back to the handle hit Reset). The handle is on
+///   the square's corner nearest the middle of the window.
 /// - It never covers the selected control. Where the place those rules
 ///   give is off the screen, over the pill or over a neighbour, it takes
 ///   the nearest place that is none of those, and covers a neighbour only
@@ -243,8 +247,12 @@ struct TouchLayoutEditorChipSpot: Equatable {
     static let lowestTop: CGFloat = 44
     /// Between the square and the chip while the handle is pulled.
     static let resizingGap: CGFloat = 10
-    /// Between the handle's disc and a chip above or below it.
+    /// Between the handle's disc and the chip while the handle is pulled:
+    /// that chip is a number, takes no touch and is up only while a finger
+    /// is already on the handle.
     static let handleGap: CGFloat = 4
+    /// How near the handle's centre the chip may come: the handle's reach.
+    static let handleReach = TouchLayoutEditorMarks.handleReach
     /// Between the chip and the pill.
     static let chromeGap: CGFloat = 8
 
@@ -304,7 +312,29 @@ struct TouchLayoutEditorChipSpot: Equatable {
     /// saying so: half a point.
     static func covers(_ chip: CGRect, _ circle: CGRect) -> Bool { depth(chip, over: circle) > 0.5 }
 
-    private func isOverOwn(_ chip: CGRect) -> Bool { chip.intersects(square) || chip.intersects(handle) }
+    /// How far `chip` is from the handle's centre: nothing where the
+    /// centre is in it.
+    func distanceFromHandle(_ chip: CGRect) -> CGFloat {
+        let x = min(max(handle.midX, chip.minX), chip.maxX), y = min(max(handle.midY, chip.minY), chip.maxY)
+        return hypot(handle.midX - x, handle.midY - y)
+    }
+
+    /// Whether any of `chip` is where a touch is the handle's.
+    func isInHandlesReach(_ chip: CGRect) -> Bool { distanceFromHandle(chip) < Self.handleReach - 0.01 }
+
+    /// The square round the circle the handle takes touches in.
+    private var reach: CGRect {
+        CGRect(x: handle.midX - Self.handleReach, y: handle.midY - Self.handleReach,
+               width: 2 * Self.handleReach, height: 2 * Self.handleReach)
+    }
+
+    /// How far along one axis the chip has to be from the handle's centre
+    /// to be out of its reach, when it is `across` from it on the other.
+    private static func clearance(across: CGFloat) -> CGFloat {
+        across >= handleReach ? 0 : (handleReach * handleReach - across * across).squareRoot()
+    }
+
+    private func isOverOwn(_ chip: CGRect) -> Bool { chip.intersects(square) || isInHandlesReach(chip) }
     private func isOverChrome(_ chip: CGRect) -> Bool {
         chip.insetBy(dx: -Self.chromeGap + 0.01, dy: -Self.chromeGap + 0.01).intersects(chrome)
     }
@@ -328,6 +358,12 @@ struct TouchLayoutEditorChipSpot: Equatable {
             let onLeft = square.midX > middle.x
             let top = clamped(square.midY - size.height / 2, room.minY, bounds.maxY - Self.lowestTop)
             var x = onLeft ? square.minX - Self.besideGap - size.width : square.maxX + Self.besideGap
+            // The handle is on this side of the square: out of its reach.
+            let across = max(top - handle.midY, handle.midY - (top + size.height), 0)
+            let clear = Self.clearance(across: across)
+            if clear > 0 {
+                x = onLeft ? min(x, handle.midX - clear - size.width) : max(x, handle.midX + clear)
+            }
             for _ in neighbours {
                 let chip = CGRect(origin: CGPoint(x: x, y: top), size: size)
                 guard let hit = neighbours.first(where: { Self.covers(chip, $0) }) else { break }
@@ -337,9 +373,10 @@ struct TouchLayoutEditorChipSpot: Equatable {
         }
         let x = clamped(square.midX - size.width / 2, room.minX, room.maxX - size.width)
         let handleIsBelow = handle.midY > square.midY
-        let below = max(square.maxY + Self.belowGap, handleIsBelow ? handle.maxY + Self.handleGap : -.infinity)
+        let clear = Self.clearance(across: max(x - handle.midX, handle.midX - (x + size.width), 0))
+        let below = max(square.maxY + Self.belowGap, handleIsBelow ? handle.midY + clear : -.infinity)
         let above = min(square.minY - Self.belowGap,
-                        handleIsBelow ? .infinity : handle.minY - Self.handleGap) - size.height
+                        handleIsBelow ? .infinity : handle.midY - clear) - size.height
         return [below, above].map { CGRect(origin: CGPoint(x: x, y: $0), size: size) }
     }
 
@@ -362,7 +399,8 @@ struct TouchLayoutEditorChipSpot: Equatable {
             let tried = [low, high - length] + own + things.flatMap { [$0.0 - gap - length, $0.1 + gap] }
             return Array(Set(tried.map { min(max($0, low), high - length) })).sorted()
         }
-        let own = square.union(handle)
+        // No gap is wanted round the reach itself: its edge is the place.
+        let own = square.union(reach.insetBy(dx: gap, dy: gap))
         let things = [own, chrome.insetBy(dx: gap - Self.chromeGap, dy: gap - Self.chromeGap)] + neighbours
         let xs = spots(room.minX, room.maxX, size.width, wanted.map(\.minX) + [square.midX - size.width / 2],
                        things.map { ($0.minX, $0.maxX) })
@@ -375,7 +413,9 @@ struct TouchLayoutEditorChipSpot: Equatable {
         let first = wanted[0]
         func cost(_ chip: CGRect) -> [CGFloat] {
             [
-                isOverOwn(chip) ? 1 + (area(chip, square) + area(chip, handle)).rounded() : 0,
+                isOverOwn(chip)
+                    ? 1 + (area(chip, square) + 100 * max(0, Self.handleReach - distanceFromHandle(chip))).rounded()
+                    : 0,
                 isOverChrome(chip) ? 1 + area(chip, chrome).rounded() : 0,
                 neighbours.reduce(0) { $0 + Self.depth(chip, over: $1) }.rounded(),
                 hypot(chip.minX - first.minX, chip.minY - first.minY),
@@ -455,6 +495,8 @@ struct TouchLayoutEditorPlacedChip: View {
             isResizing: draft.isResizing
         ) {
             TouchLayoutEditorChip(draft: draft, control: control, layout: layout, isResizing: draft.isResizing)
+                // A number while a finger is on the handle: not a thing to touch.
+                .allowsHitTesting(!draft.isResizing)
         }
     }
 }

@@ -22,7 +22,7 @@ final class TouchLayoutEditorChipTests: XCTestCase {
         var spot: Spot
 
         var covered: [CGRect] { spot.neighbours.filter { Spot.covers(chip, $0) } }
-        var isOverOwn: Bool { chip.intersects(spot.square) || chip.intersects(spot.handle) }
+        var isOverOwn: Bool { chip.intersects(spot.square) || spot.isInHandlesReach(chip) }
         var isOnScreen: Bool { spot.bounds.insetBy(dx: -0.01, dy: -0.01).contains(chip) }
     }
 
@@ -146,13 +146,22 @@ final class TouchLayoutEditorChipTests: XCTestCase {
         let under = CGRect(x: 160, y: 270, width: 64, height: 64)
         XCTAssertEqual(spot(upper, neighbours: [under], wide: false).frame(for: size).minY, upper.minY - 48)
         // In the upper half the handle is on the square's lower corner,
-        // and a chip below stands clear of it: 4 pt under its disc.
+        // and a chip below stands clear of the circle it takes touches
+        // in: 22 pt under its centre, which is the square's bottom.
         let top = CGRect(x: 150, y: 100, width: 58, height: 58)
-        XCTAssertEqual(spot(top, wide: false).frame(for: size).minY, 158 + 13 + 4)
+        XCTAssertEqual(spot(top, wide: false).frame(for: size).minY, 158 + 22)
         // Above where there is no room below; in the lower half the
-        // handle is on the upper corner, and the chip is 4 pt over its disc.
+        // handle is on the upper corner, and the chip is 22 pt over its
+        // centre.
         let bottom = CGRect(x: 150, y: 780 - 94 - 30, width: 94, height: 94)
-        XCTAssertEqual(spot(bottom, wide: false).frame(for: size).maxY, bottom.minY - 13 - 4)
+        XCTAssertEqual(spot(bottom, wide: false).frame(for: size).maxY, bottom.minY - 22)
+        // Beside a control so small that 14 pt from its square is inside
+        // the handle's circle: further out, to the circle's edge.
+        let small = CGRect(x: 700, y: 200, width: 54, height: 54)
+        let beside = spot(small, wide: true)
+        XCTAssertEqual(beside.distanceFromHandle(beside.frame(for: size)), 22, accuracy: 0.01)
+        XCTAssertEqual(beside.frame(for: size).midY, small.midY)
+        XCTAssertLessThan(beside.frame(for: size).maxX, small.minX - 14)
     }
 
     /// At the default places, at the default text size, in every window:
@@ -200,10 +209,12 @@ final class TouchLayoutEditorChipTests: XCTestCase {
                     let gap = onLeft ? square.minX - chip.maxX : chip.minX - square.maxX
                     XCTAssertGreaterThanOrEqual(gap, 14 - 0.01, "on the side away from the middle. \(name)")
                     if gap > 14.01 {
-                        // Further out only past a neighbour, and 14 pt past it.
+                        // Further out only past a neighbour, and 14 pt past
+                        // it, or to the edge of the handle's circle.
                         let edge = onLeft ? chip.maxX + 14 : chip.minX - 14
-                        XCTAssertTrue(spot.neighbours.contains { abs((onLeft ? $0.minX : $0.maxX) - edge) < 0.01 },
-                                      "further out than any neighbour puts it. \(name)")
+                        XCTAssertTrue(spot.neighbours.contains { abs((onLeft ? $0.minX : $0.maxX) - edge) < 0.01 }
+                                      || abs(spot.distanceFromHandle(chip) - 22) < 0.01,
+                                      "further out than any neighbour or the handle puts it. \(name)")
                     }
                 } else {
                     let x = min(max(square.midX - chip.width / 2, 8), spot.bounds.maxX - 8 - chip.width)
@@ -212,15 +223,56 @@ final class TouchLayoutEditorChipTests: XCTestCase {
                     let handleBetween = chip.midY > square.midY ? spot.handle.midY > square.midY
                                                                  : spot.handle.midY < square.midY
                     if chip.midY > square.midY {
-                        XCTAssertEqual(below, handleBetween ? 17 : 12, accuracy: 0.01, name)
+                        XCTAssertEqual(below, handleBetween ? 22 : 12, accuracy: 0.01, name)
                     } else {
-                        XCTAssertEqual(above, handleBetween ? 53 : 48, accuracy: 0.01, name)
+                        XCTAssertEqual(above, handleBetween ? 58 : 48, accuracy: 0.01, name)
                     }
                 }
             }
         }
         // FIRE, USE and the weapon buttons everywhere, at the least.
         XCTAssertGreaterThanOrEqual(byRule, named.count * 4, "the rules' own places were hardly ever free")
+    }
+
+    /// The chip is drawn over the canvas and takes a touch on it before
+    /// the canvas can give it to the handle, so no part of it may be in
+    /// the circle the handle takes touches in: 22 pt round its centre.
+    /// Every control, at 169 places and four sizes, in every window; and
+    /// at the default places, where the review of #751 found it 17 pt from
+    /// the handle and Reset under a thumb going back to the handle.
+    func testNoPartOfTheChipIsEverInTheHandlesCircle() {
+        var placements = 0
+        for window in TouchLayoutEditorWindows.all {
+            let base = window.space.layout()
+            for control in TouchOverlayControl.allCases {
+                let untouched = place(control, in: window)
+                XCTAssertGreaterThanOrEqual(untouched.spot.distanceFromHandle(untouched.chip), 22 - 0.01,
+                                            "\(control.rawValue) untouched, \(window.name): \(untouched.chip)")
+                let range = base.diameterRange(for: control)
+                let diameters = [range.lowerBound, control.baseDiameter,
+                                 (control.baseDiameter + range.upperBound) / 2, range.upperBound]
+                for column in 0...12 {
+                    for row in 0...12 {
+                        let at = CGPoint(x: window.size.width * CGFloat(column) / 12,
+                                         y: window.size.height * CGFloat(row) / 12)
+                        for diameter in diameters {
+                            var overrides = TouchOverlayLayoutOverrides.none
+                            overrides.setDiameter(diameter.rounded(), for: control)
+                            let sized = window.space.layout(overrides)
+                            overrides[control] = sized.clampedOverrideOffset(placing: control, at: at)
+                            let placed = place(control, in: window, overrides)
+                            placements += 1
+                            let distance = placed.spot.distanceFromHandle(placed.chip)
+                            guard distance < 22 - 0.01 else { continue }
+                            XCTFail("\(control.rawValue) \(Int(diameter)) at \(placed.spot.square), "
+                                    + "\(window.name): the chip \(placed.chip) is \(distance) pt from the handle "
+                                    + "at \(placed.spot.handle)")
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(placements, 40_000)
     }
 
     /// Layouts to try: each control in the corners, at the edges and in
@@ -258,6 +310,7 @@ final class TouchLayoutEditorChipTests: XCTestCase {
                             let clear = other.covered.isEmpty
                                 && !other.chip.insetBy(dx: -gap, dy: -gap).intersects(placed.spot.chrome)
                                 && !other.chip.insetBy(dx: -gap, dy: -gap).intersects(own)
+                                && !placed.spot.isInHandlesReach(other.chip)
                             XCTAssertFalse(clear, "\(other.chip) was free. \(name)")
                         }
                     }
@@ -306,7 +359,10 @@ final class TouchLayoutEditorChipTests: XCTestCase {
                     let name = "\(control.rawValue), \(window.name): \(chip) by \(square), handle \(handle)"
                     XCTAssertEqual(chip.width, 76, accuracy: 0.5, name)
                     XCTAssertTrue(placed.isOnScreen, "off screen. \(name)")
-                    XCTAssertFalse(placed.isOverOwn, "over its control or its handle. \(name)")
+                    // The handle's disc and not its whole circle: this chip
+                    // is a number that takes no touch.
+                    XCTAssertFalse(chip.intersects(square) || chip.intersects(handle),
+                                   "over its control or its handle. \(name)")
                     let x = min(max(square.midX - chip.width / 2, 8), placed.spot.bounds.maxX - 8 - chip.width)
                     XCTAssertEqual(chip.minX, x, accuracy: 0.01, "not centred. \(name)")
                     let handleIsAbove = handle.midY < square.midY, chipIsAbove = chip.midY < square.midY

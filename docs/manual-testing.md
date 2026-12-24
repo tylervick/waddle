@@ -175,7 +175,13 @@ overlay to remain visible even when input devices are connected.
       (`layoutEditorChipReset`). Nothing is yellow. The chip is never over
       its button, and over another only where there is no other place:
       beside the button toward the middle on a screen held sideways, under
-      or over it upright. Pulling the handle resizes that button only, live,
+      or over it upright, and never within 22 pt of the handle's centre:
+      a tap beside the handle on the chip's side does not reach Reset. With
+      FIRE selected, a tap on the middle of the previous-weapon button
+      selects that button; only a touch on the handle's disc or 4 pt round
+      it is the handle's over another button. A button grown against an
+      edge of the screen keeps all four corners on the screen. Pulling the
+      handle resizes that button only, live,
       about its own centre, up to 160 pt at the reference scale and down to
       44 pt on screen; while it is pulled the handle has no arrow and the
       chip is the number alone; a dashed square shows the default size. On a

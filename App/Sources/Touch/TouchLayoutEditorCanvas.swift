@@ -298,7 +298,7 @@ final class TouchLayoutEditorCanvas: UIView {
 
     // MARK: Marks
 
-    private static func circle(_ frame: CGRect, contains point: CGPoint) -> Bool {
+    static func circle(_ frame: CGRect, contains point: CGPoint) -> Bool {
         hypot(point.x - frame.midX, point.y - frame.midY) <= min(frame.width, frame.height) / 2
     }
 
@@ -329,6 +329,7 @@ final class TouchLayoutEditorCanvas: UIView {
             return
         }
         let square = TouchLayoutEditorMarks.square(round: frame)
+        marks.limits = bounds
         marks.selected = square
         marks.overlapped = TouchOverlayControl.drawOrder.compactMap { control in
             guard control != selection, let other = buttons[control]?.frame,
@@ -346,12 +347,25 @@ final class TouchLayoutEditorCanvas: UIView {
         handle.accessibilityValue = "\(percent) percent"
     }
 
-    /// Whether a touch at `point` is the handle's: within its reach, while
-    /// it is shown. It wins over the button under it and over any
-    /// neighbour, which is what makes a 26 pt disc a 44 pt target.
+    /// Whether a touch at `point` is the handle's, while it is shown.
+    ///
+    /// Within `handleGrip` of its centre, which is its disc and 4 pt round
+    /// it, always: there it wins over whatever is under it. From there out
+    /// to `handleReach` it is the handle's too, which is what makes a
+    /// 26 pt disc a 44 pt target, unless the touch is on the body of
+    /// another control: that touch selects that control.
+    ///
+    /// Issue #746 gave the handle the whole 44 pt circle over any
+    /// neighbour. At the default layout that made a third of the
+    /// previous-weapon button FIRE's handle while FIRE was selected, and a
+    /// tap there selected nothing and said nothing (review of #751).
     private func handleTakes(_ point: CGPoint) -> Bool {
-        guard selection != nil, !handle.isHidden else { return false }
-        return hypot(point.x - handle.center.x, point.y - handle.center.y) <= TouchLayoutEditorMarks.handleReach
+        guard let selection, !handle.isHidden else { return false }
+        let distance = hypot(point.x - handle.center.x, point.y - handle.center.y)
+        guard distance <= TouchLayoutEditorMarks.handleReach else { return false }
+        if distance <= TouchLayoutEditorMarks.handleGrip { return true }
+        if let under = button(at: point), under != selection { return false }
+        return true
     }
 
     /// Where the editor currently shows `control`, in canvas coordinates.
