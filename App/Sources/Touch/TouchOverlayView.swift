@@ -13,10 +13,26 @@ final class TouchOverlayView: UIView {
     private let scheme: TouchControlScheme
     private let tuning: TouchTuning
     private let debugHUDEnabled: Bool
-    /// The player's button positions (issue #115), read once at install
-    /// like `tuning`; applied by `layout`. One layout for each shape the
-    /// window can have (issue #677), so that a turn draws the other one.
-    private let layouts: TouchOverlayLayoutSet
+    /// The player's button positions (issue #115); applied by `layout`. One
+    /// layout for each shape the window can have (issue #677), so that a
+    /// turn draws the other one.
+    ///
+    /// The one thing here that can change while a session runs (issue
+    /// #747): the scheme, the tuning, the selector's style, the hints
+    /// setting and the debug HUD flag are still what the overlay was built
+    /// with. A different set lets go of every button first, since a button
+    /// whose frame leaves the finger holding it would stay down, and then
+    /// asks for a layout pass; the buttons are drawn and hit by the new set
+    /// from that pass on, in this window's shape and in any it turns to. An
+    /// equal set does neither. The stick and the turn are not let go: no
+    /// layout places them, they are where the finger came down.
+    var layouts: TouchOverlayLayoutSet {
+        didSet {
+            guard layouts != oldValue else { return }
+            for button in buttons { button.forceRelease() }
+            setNeedsLayout()
+        }
+    }
 
     private var stickTouch: UITouch?
     // Placeholders only: both are rebuilt at the touch point, with the
@@ -1743,7 +1759,8 @@ final class OverlayButton: UIView {
         endPress()
     }
 
-    /// Let go now, for the weapon grid opening over the controls: exactly one
+    /// Let go now, for the weapon grid opening over the controls or a new
+    /// layout about to move them (issue #747): exactly one
     /// `onPress(false)` if the button is down or still owes a delayed release
     /// (which is cancelled and sent at once), nothing otherwise. The finger
     /// may still be on the button; its eventual lift then sends nothing, so
