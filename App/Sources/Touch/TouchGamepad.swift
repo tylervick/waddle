@@ -93,13 +93,32 @@ final class TouchGamepad {
         WoofIOS_SetTouchAxis(sdlAxisRightX, mapping.rightX)
     }
 
+    #if DEBUG
+    /// A button or trigger write, as a unit test sees it.
+    enum PressWrite: Equatable {
+        case button(TouchButton, down: Bool)
+        case fireTrigger(down: Bool)
+    }
+
+    /// Test seam: told of every button and trigger write. The engine drops
+    /// them all while no session has attached the pad, so a unit test has
+    /// nothing else to read what a press or a release sent.
+    var onPressWriteForTesting: ((PressWrite) -> Void)?
+    #endif
+
     func setButton(_ button: TouchButton, down: Bool) {
+        #if DEBUG
+        onPressWriteForTesting?(.button(button, down: down))
+        #endif
         WoofIOS_SetTouchButton(button.rawValue, down)
     }
 
     /// Drives Woof!'s fire input, which reads the RIGHT_TRIGGER axis rather
     /// than a real SDL button (see the TouchButton doc comment above).
     func setFireTrigger(down: Bool) {
+        #if DEBUG
+        onPressWriteForTesting?(.fireTrigger(down: down))
+        #endif
         WoofIOS_SetTouchTrigger(sdlAxisRightTrigger, down)
         if !down {
             sampleTriggerResidueAfterRelease()

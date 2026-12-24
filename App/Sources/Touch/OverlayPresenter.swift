@@ -64,6 +64,29 @@ final class OverlayPresenter {
         unregisterNotificationObservers()
     }
 
+    /// The layouts the installed overlay is drawing, or nil while no overlay
+    /// is installed: before a session's window exists, and after it ends.
+    var sessionLayouts: TouchOverlayLayoutSet? { overlay?.layouts }
+
+    /// Gives the installed overlay `layouts` to draw and hit its buttons by,
+    /// from its next layout pass, without a new overlay or a new session
+    /// (issue #747). Whatever was held on a button is let go first; an equal
+    /// set changes nothing. Stores nothing: what the next session starts
+    /// with is still `TouchOverlayLayoutSet.current()`. Returns false, having
+    /// done nothing, when no overlay is installed.
+    @discardableResult
+    func setSessionLayouts(_ layouts: TouchOverlayLayoutSet) -> Bool {
+        guard let overlay else { return false }
+        overlay.layouts = layouts
+        return true
+    }
+
+    #if DEBUG
+    /// Test seam: stands `view` in for the overlay `tryInstall()` would
+    /// build, which needs SDL's window and so a running session.
+    func installOverlayForTesting(_ view: TouchOverlayView) { overlay = view }
+    #endif
+
     private func tryInstall() {
         guard overlay == nil,
               let pointer = WoofIOS_GetUIWindowPointer()
@@ -84,10 +107,13 @@ final class OverlayPresenter {
         let tuning = TouchTuning.current()
         gamepad.tuning = tuning
         let debugHUDEnabled = UserDefaults.standard.bool(forKey: debugHUDUserDefaultsKey)
-        // The player's button positions from the layout editor (issue #115),
-        // under the same read-once rule: all three layouts, since which one
-        // is drawn follows the window's shape and that changes on a turn
-        // (issue #677).
+        // The player's button positions from the layout editor (issue #115):
+        // all three layouts, since which one is drawn follows the window's
+        // shape and that changes on a turn (issue #677). Not under the
+        // read-once rule (issue #747): this is what the session starts
+        // with, and `setSessionLayouts(_:)` can give the installed overlay
+        // another set while it runs. Nothing in the app does yet, so a
+        // layout saved during a session still waits for the next one.
         let layouts = TouchOverlayLayoutSet.current()
         // Ring or grid, under the same read-once rule.
         let weaponSelectorStyle = WeaponSelectorStyle.current()
