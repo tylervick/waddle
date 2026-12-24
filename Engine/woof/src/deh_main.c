@@ -588,6 +588,10 @@ void DEH_ResetSession(void)
     M_ResetCheatSequences();
     DEH_ResetStringReplacements();
     D_ResetDefaultDemoLoops();
+
+    // The warning count behind WoofIOS_DebugDehNow's dehwarn= (deh_io.c).
+    extern void DEH_DebugResetWarningCount(void);
+    DEH_DebugResetWarningCount();
 }
 
 // Debug seam for WoofIOS_DebugSessionEntryState (woof_ios.c): an FNV-1a hash
