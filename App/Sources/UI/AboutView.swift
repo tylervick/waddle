@@ -91,6 +91,9 @@ struct AboutView: View {
                     }
                     .accessibilityIdentifier("viewUsageSummaryButton")
                 }
+                // The crash sheet's switch and the newest crash (issue #750);
+                // neither is there while no endpoint is configured.
+                CrashReportAboutRows { shown.crashReport = $0 }
                 #if DEBUG
                 // The Debug-only feedback reports (#691), with their own
                 // caption: they are not part of the export above.
@@ -151,6 +154,12 @@ struct AboutView: View {
                 if host.presents { shown.feedbackMail = nil }
             }
                 .ignoresSafeArea()
+        }
+        .sheet(item: Binding(get: { host.presents ? shown.crashReport : nil },
+                             set: { if host.presents { shown.crashReport = $0 } })) { model in
+            CrashReportSheet(model: model) {
+                if host.presents { shown.crashReport = nil }
+            }
         }
         .alert("Mail isn't set up", isPresented: host.presented(
             { shown.mailUnavailable }, dismiss: { shown.mailUnavailable = false }

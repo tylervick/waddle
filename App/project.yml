@@ -75,6 +75,13 @@ targets:
         # the document picker, context menus.
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         PRODUCT_BUNDLE_IDENTIFIER: com.tylervick.waddle
+        # Where the crash sheet's Send posts a report (issue #750), written
+        # into Info.plist as WaddleCrashReportURL below. Empty on purpose:
+        # the receiver (issue #753) is not deployed yet, and while this is
+        # empty, or anything but an https URL, the feature is dormant (no
+        # sheet, no About rows, no request). The pull request that sets it
+        # also adds PRIVACY.md's sentence on where reports are kept.
+        WADDLE_CRASH_REPORT_URL: ""
       # XcodeGen's built-in application_iOS setting preset injects
       # CODE_SIGN_IDENTITY=iPhone Developer at this same (target) scope, and a
       # target-level setting beats the project-level one. Under Automatic that
@@ -101,6 +108,7 @@ targets:
         # has no effect (App Store rejects a re-used build number).
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WaddleCrashReportURL: $(WADDLE_CRASH_REPORT_URL)
         UILaunchScreen: {}
         # No encryption beyond what the OS provides (no HTTPS calls, no
         # crypto) — lets App Store Connect skip the export-compliance
@@ -285,6 +293,11 @@ targets:
         type: file
         buildPhase: resources
       - path: Resources/GameData/freedoom2.wad
+        type: file
+        buildPhase: resources
+      # The crash payload CrashReportTests plants in the app's store (issue
+      # #750): the unit tests' fixture, so both read one file.
+      - path: Tests/Fixtures/metrickit-crash-payload.json
         type: file
         buildPhase: resources
     settings:

@@ -236,6 +236,11 @@ struct WaddleApp: App {
         } catch {
             fatalError("SwiftData container failed: \(error)")
         }
+        #if DEBUG
+        // Test-only seam (issue #750): a crash payload planted in the store,
+        // before anything reads it.
+        CrashReportTestSeams.apply()
+        #endif
         MXMetricManager.shared.add(DiagnosticsMetricSubscriber.shared)
         // Last line of init on purpose: it is the first breadcrumb of this
         // launch, and a trail that begins after a failed setup would be

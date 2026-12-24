@@ -110,8 +110,9 @@ No game data is included, and no commercial game content is ever
 downloaded: the one game the app offers to download is the freely licensed
 Freedoom, from the Freedoom project's own release, when you tap Get. This
 project is not affiliated with or
-endorsed by id Software or Bethesda. The app collects no data of any kind
-(see [PRIVACY.md](PRIVACY.md)).
+endorsed by id Software or Bethesda. The app collects no data on its own;
+the one thing it can send its developer is a crash report you choose to
+send (see [PRIVACY.md](PRIVACY.md)).
 
 ## Building
 

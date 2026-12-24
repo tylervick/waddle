@@ -1,6 +1,7 @@
 # Waddle Privacy Policy
 
-Waddle does not collect any data of any kind.
+Waddle collects nothing on its own. The one thing it can send to its
+developer is a crash report, and only when you choose to send one.
 
 - The app connects to the network only to download a file, when you ask:
   a link you give it (Add → From a Link…, or a link you drop on the
@@ -25,11 +26,27 @@ Waddle does not collect any data of any kind.
   same request, with the same headers, and nothing else.
   Otherwise the app makes no network connections on its own. Beyond that
   download, the only data this app ever sends anywhere is what you choose
-  to send from the About screen. The
+  to send from the About screen or from the crash report sheet described
+  below. The
   diagnostics file you export or attach to a feedback email goes only where
   you send it, when you send it. The app version, iOS version and device
   model reach GitHub when you tap Open GitHub to start a bug report, and
   become a public issue only if you submit it there.
+- **Crash reports.** If Waddle closes unexpectedly, iOS saves a report of
+  what the app was doing, and the next time you open Waddle it may ask
+  whether you want to send it. The sheet shows the whole report before you
+  decide. If you tap Send, the app sends three things to a small service the
+  developer runs: the name you typed (a nickname is fine), your note if you
+  wrote one, and the report you were shown, which holds the app version, the
+  iOS version, the device model, the kind of crash, and a list of positions
+  in the app's code. It holds no file names, no game names and no identifier
+  of you or your device. As with any connection, the service sees your IP
+  address while it handles the request; it does not store it with the report
+  or anywhere else. Nothing is sent if you tap Not Now, nothing is sent in
+  the background, and a report that fails to send is sent again only if you
+  tap Send again. Your name is remembered on your device so you need not
+  retype it; you can change or clear it on the sheet. You can turn the
+  question off under About, Diagnostics.
 - There are no analytics services, no tracking, and no third-party SDKs
   that phone home. The app keeps simple usage counts on your device, which
   leave it only inside a diagnostics file you choose to send.
