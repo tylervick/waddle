@@ -244,21 +244,41 @@ enum PixelControlArt {
         let ink = ink(of: icon), scale = CGFloat(scale)
         let ratio = icon.share * side / max(ink.width, ink.height)
         let stamp = stamp(icon.glyph, pointSize: measuredAt * ratio)
-        let context = bitmap(CGSize(width: side, height: side), scale: scale) { context in
-            if shadowed {
-                // A shadow is set in the bitmap's own pixels, counted up
-                // from its bottom, whatever the context is drawn into as.
-                context.setShadow(offset: CGSize(width: 0, height: -shadowDrop * scale), blur: shadowBlur * scale,
-                                  color: UIColor(white: 0, alpha: shadowStrength).cgColor)
-            }
+        let size = CGSize(width: side, height: side)
+        let plain = bitmap(size, scale: scale) { _ in
             // To the nearest pixel of the screen, so that a straight edge
             // of the glyph is not smeared over two.
             func placed(_ middle: CGFloat) -> CGFloat {
                 ((side / 2 - middle * ratio) * scale).rounded() / scale
             }
-            stamp.draw(CGPoint(x: placed(ink.midX), y: placed(ink.midY)), glyphStrength)
+            stamp.draw(CGPoint(x: placed(ink.midX), y: placed(ink.midY)), 1)
         }
-        guard let image = context.makeImage() else { preconditionFailure("a glyph with no image") }
+        // Only how much of each pixel the glyph covers is taken from what
+        // the system drew: on an iPad a symbol's soft edge is not quite
+        // white. The colour is the art's own.
+        if let data = plain.data {
+            let bytes = data.bindMemory(to: UInt8.self, capacity: plain.bytesPerRow * plain.height)
+            for y in 0..<plain.height {
+                for x in 0..<plain.width {
+                    let at = y * plain.bytesPerRow + x * 4
+                    let strength = UInt8((CGFloat(bytes[at + 3]) * glyphStrength).rounded())
+                    (bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]) = (strength, strength, strength, strength)
+                }
+            }
+        }
+        guard let glyph = plain.makeImage() else { preconditionFailure("a glyph with no image") }
+        guard shadowed else { return glyph }
+        let withShadow = bitmap(size, scale: scale) { context in
+            // A shadow is set in the bitmap's own pixels, counted up from
+            // its bottom, whatever the context is drawn into as.
+            context.setShadow(offset: CGSize(width: 0, height: -shadowDrop * scale), blur: shadowBlur * scale,
+                              color: UIColor(white: 0, alpha: shadowStrength).cgColor)
+            // An image is drawn the other way up from UIKit's drawing.
+            context.translateBy(x: 0, y: side)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(glyph, in: CGRect(origin: .zero, size: size))
+        }
+        guard let image = withShadow.makeImage() else { preconditionFailure("a glyph with no image") }
         return image
     }
 
