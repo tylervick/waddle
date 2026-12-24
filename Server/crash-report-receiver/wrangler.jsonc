@@ -1,0 +1,58 @@
+// The crash report receiver (issue #753). README.md beside this file says
+// what each setting is for; the ones that are promises to players are marked.
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "waddle-crash-report-receiver",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-17",
+
+	// The address is not set here. With no route, wrangler's default puts the
+	// Worker on the account's workers.dev subdomain; when the owner has named
+	// a custom domain the deploy workflow passes it, and the same default
+	// then leaves workers.dev off (README, "Deploying").
+	// No second, per-version address for the same code.
+	"preview_urls": false,
+
+	// PROMISE: nothing about a request is logged. Workers Logs, traces and
+	// Logpush all carry the client's IP address, country and headers, so all
+	// three are off, and said so here instead of left to their defaults.
+	// test/config.test.ts refuses a change to any of them.
+	"observability": {
+		"enabled": false,
+		"logs": { "enabled": false, "invocation_logs": false },
+		"traces": { "enabled": false }
+	},
+	"logpush": false,
+
+	// 5 requests a minute from one address. Cloudflare keeps the address as
+	// this counter's key for the length of the window, apart from any report.
+	// The count is approximate and per Cloudflare location, by the binding's
+	// own design. `namespace_id` is any integer unique in the account.
+	"ratelimits": [
+		{
+			"name": "PER_ADDRESS",
+			"namespace_id": "753",
+			"simple": { "limit": 5, "period": 60 }
+		}
+	],
+
+	// The count of reports forwarded today (one date and one number), which
+	// the rate limiting binding cannot hold: its longest window is a minute.
+	"durable_objects": {
+		"bindings": [{ "name": "DAILY", "class_name": "DailyCounter" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["DailyCounter"] }],
+
+	"vars": {
+		// Reports forwarded in one UTC day before the answer becomes 429.
+		"DAILY_REPORT_LIMIT": "200",
+		// "owner/name" of the private repository reports become issues in.
+		// Empty here on purpose: the deploy workflow supplies it from the
+		// repository variable CRASH_REPORT_GITHUB_REPOSITORY. While it is
+		// empty every valid report is answered 502, never 204.
+		"REPORT_GITHUB_REPOSITORY": ""
+	}
+	// One secret, set with `wrangler secret put`, never here:
+	// REPORT_GITHUB_TOKEN, a fine-grained token with Issues read and write on
+	// that one repository.
+}
