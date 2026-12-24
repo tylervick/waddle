@@ -255,6 +255,13 @@ struct ContentView: View {
                     .accessibilityIdentifier("zipWadBuffersLabel")
                 Text(verbatim: String(cString: WoofIOS_DebugBackgroundState()))
                     .accessibilityIdentifier("backgroundStateLabel")
+                // Only under its own variable (issue #704): the stack's height
+                // is a budget every two-session test shares
+                // (docs/learnings/post-session-debug-stack-covers-the-tiles.md).
+                if ProcessInfo.processInfo.environment["WADDLE_TEST_PATCH_PROBE"] != nil {
+                    Text(verbatim: String(cString: WoofIOS_DebugPatchProbe()))
+                        .accessibilityIdentifier("patchProbeLabel")
+                }
             }
             .font(.footnote.monospaced())
             .padding(8)
