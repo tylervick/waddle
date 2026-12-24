@@ -65,19 +65,33 @@ final class TouchLayoutEditorDraftTests: XCTestCase {
     }
 
     /// An editor presented with a button already selected, which a turn now
-    /// does, is first laid out in a window with no size. The size slider
-    /// has no range there, and `Slider` traps on an empty one: the app crashed on the turn until the slider waited for a
-    /// range.
-    func testTheSizeSliderHasNoRangeInAWindowWithNoSize() {
-        let empty = TouchLayoutEditorSpace(size: .zero).layout()
-        let phone = TouchLayoutEditorSpace(size: CGSize(width: 402, height: 874)).layout()
+    /// does, is first laid out in a window with no size. The card's size
+    /// slider had no range there, and `Slider` traps on an empty one: the
+    /// app crashed on the turn until the slider waited for a range. The
+    /// size is the handle's now (issue #746), which has no `Slider` to
+    /// trap: in a window with no size it is not shown and steps nothing, and in a real one every control has sizes to step
+    /// through.
+    func testTheHandleDoesNothingInAWindowWithNoSize() {
         for control in TouchOverlayControl.allCases {
-            XCTAssertNil(TouchLayoutEditorCard.sliderRange(for: control, in: empty), "\(control)")
-            let range = TouchLayoutEditorCard.sliderRange(for: control, in: phone)
-            XCTAssertNotNil(range, "\(control)")
-            if let range {
-                XCTAssertGreaterThanOrEqual(range.upperBound - range.lowerBound, 1, "\(control)")
-            }
+            let canvas = TouchLayoutEditorCanvas(overrides: .none)
+            var reports = 0
+            canvas.onChange = { _ in reports += 1 }
+            canvas.onAdjust = { _ in reports += 1 }
+            canvas.selection = control
+            canvas.layoutIfNeeded()
+            XCTAssertTrue(canvas.handle.isHidden, "\(control)")
+            canvas.handle.accessibilityIncrement()
+            canvas.handle.accessibilityDecrement()
+            XCTAssertEqual(canvas.overrides, .none, "\(control)")
+            XCTAssertEqual(reports, 0, "\(control)")
+
+            canvas.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+            canvas.layoutIfNeeded()
+            XCTAssertFalse(canvas.handle.isHidden, "\(control)")
+            let range = TouchLayoutEditorSpace(size: canvas.bounds.size).layout().diameterRange(for: control)
+            XCTAssertGreaterThanOrEqual(range.upperBound - range.lowerBound, 1, "\(control)")
+            canvas.handle.accessibilityIncrement()
+            XCTAssertGreaterThan(canvas.overrides.diameter(for: control) ?? 0, control.baseDiameter, "\(control)")
         }
     }
 

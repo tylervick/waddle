@@ -164,22 +164,35 @@ overlay to remain visible even when input devices are connected.
       app relaunch too. The X leaves at once with nothing changed, and asks
       before discarding otherwise. Undo and Redo take back and put back one
       gesture at a time
-- [ ] In the layout editor, tapping a button rings it in yellow and opens
-      its card beside it (`layoutEditorCardName`, `layoutEditorSizeSlider`),
-      never over it, and over another button only where there is no other
-      place. The slider resizes that button only, live, where it stands, up
-      to 160 pt at the reference scale and down to 44 pt on screen; a dashed
-      ring shows the default size. On a phone MAP, MENU and the weapon
-      buttons start under 44 pt: their slider starts at its left end, reads
-      100%, and only goes up. A button it now overlaps is ringed in red and
-      the card says which of them gets the touch, which is the one drawn on
-      top, as in play. The card is away while a button is dragged. The
-      arrows on it step through the buttons, and its Reset puts that one
+- [ ] In the layout editor, with nothing selected there are the six
+      buttons over the dimmed still and nothing else: no ring round any of
+      them, no dashed boxes and no captions. Tapping a button puts four
+      white corners round it, one round white handle
+      (`layoutEditorSizeHandle`) on the corner nearest the middle of the
+      screen, and a chip beside it (`layoutEditorChip`): the size as a
+      number (`layoutEditorChipSize`), an opacity slider
+      (`layoutEditorOpacitySlider`) and a reset arrow
+      (`layoutEditorChipReset`). Nothing is yellow. The chip is never over
+      its button, and over another only where there is no other place:
+      beside the button toward the middle on a screen held sideways, under
+      or over it upright. Pulling the handle resizes that button only, live,
+      about its own centre, up to 160 pt at the reference scale and down to
+      44 pt on screen; while it is pulled the handle has no arrow and the
+      chip is the number alone; a dashed square shows the default size. On a
+      phone MAP, MENU and the weapon buttons start under 44 pt: they read
+      100% and only grow. A button the selected one overlaps has the same
+      corners in red. While a button is dragged the handle and the chip are
+      away, the corners travel with it, a dashed square marks where it
+      began, and one thin yellow line shows only while it is pulled onto a
+      line; nothing names the line. The reset arrow puts that one button
       back. Two fingers anywhere pinch the selected button. Done saves and
       the next session draws and presses the button at that size, after a
-      relaunch too. With VoiceOver on, a double tap on a button opens its
-      card and the slider adjusts with a swipe up or down. At the largest
-      accessibility text size the card is whole on a phone held either way
+      relaunch too. With VoiceOver on, a double tap on a button selects it,
+      the handle reads "Size" and adjusts with a swipe up or down, the chip
+      offers "Next control" and "Previous control" as actions, and its hint
+      says which button gets the touch where two overlap. At the largest
+      accessibility text size the chip is still one capsule, whole, on a
+      phone held either way
 - [ ] In the layout editor, the layouts button (`layoutEditorLayoutsButton`)
       opens a picture of each shape the device has (Portrait and Landscape;
       Closed, Open and Tabletop on an iPhone Duo), the one on screen marked.

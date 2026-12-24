@@ -98,25 +98,4 @@ enum TouchLayoutSnap {
         return CGPoint(x: clamp(center.x, usable.minX + radius, usable.maxX - radius),
                        y: clamp(center.y, usable.minY + radius, usable.maxY - radius))
     }
-
-    /// What the label over the dragged button says for `guides`: "Level
-    /// with ◀ ▶" for buttons on the same line across, "In line with FIRE"
-    /// for the same line down, "Middle", "On the status bar". Nil with no
-    /// guide in force.
-    static func label(for guides: [Guide], titles: [TouchOverlayControl: String]) -> String? {
-        var parts: [String] = []
-        for guide in guides.sorted(by: { $0.axis == .horizontal && $1.axis == .vertical }) {
-            let names = guide.lines.compactMap { line -> String? in
-                if case .control(let control) = line { return titles[control] ?? control.rawValue }
-                return nil
-            }
-            if !names.isEmpty {
-                parts.append((guide.axis == .horizontal ? "Level with " : "In line with ")
-                             + names.joined(separator: " "))
-            }
-            if guide.lines.contains(.statusBar) { parts.append("On the status bar") }
-            if guide.lines.contains(.middle) { parts.append("Middle") }
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
 }

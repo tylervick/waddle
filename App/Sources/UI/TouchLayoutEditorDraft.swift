@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 /// The layout editor's working copy: the three layouts as the player has
-/// them now, saved or not, which of them is on screen, and the button whose
-/// card is open.
+/// them now, saved or not, which of them is on screen, and the button
+/// that is selected.
 ///
 /// Kept by whoever presents the editor (`SettingsPresentation`), not as
 /// `@State` in the editor, because the editor is not presented once. Turning
@@ -73,8 +73,12 @@ final class TouchLayoutEditorDraft {
     /// when leaving without saving loses something.
     var hasChanges: Bool { layouts != history.opened }
 
-    /// A finger has hold of a button on the canvas: its card is in the way.
+    /// A finger has hold of a button on the canvas: its chip is in the way.
     var isHolding = false
+
+    /// A finger has hold of the selected button's handle: its chip is the
+    /// size alone until it lifts.
+    var isResizing = false
 
     /// Whether the device folds, as its canvas reports: what the layouts
     /// are called follows from it.
@@ -90,6 +94,7 @@ final class TouchLayoutEditorDraft {
         history = TouchLayoutEditHistory(.current(defaults: defaults))
         selection = nil
         isHolding = false
+        isResizing = false
         slidingFrom = nil
         lastSlideEnd = nil
         stepsBeforeSlide = 0
@@ -105,13 +110,12 @@ final class TouchLayoutEditorDraft {
         history.endStep()
     }
 
-    /// The layout on screen as it was when the touch of the card's slider
-    /// that is going on began, and nil when there is none. The card is
-    /// placed for that and not for each size on the way.
+    /// The layout on screen as it was when the touch of the chip's slider
+    /// that is going on began, and nil when there is none.
     private(set) var slidingFrom: TouchOverlayLayoutOverrides?
 
-    /// A touch of the card's slider began, or ended: one touch is one step,
-    /// however many sizes it passed through.
+    /// A touch of the chip's slider began, or ended: one touch is one step,
+    /// however many values it passed through.
     ///
     /// SwiftUI's `Slider` does not always say so once per touch. On a quick
     /// drag it reports the end before the last movements, then reports
@@ -145,7 +149,9 @@ final class TouchLayoutEditorDraft {
     /// only be one step to undo.
     static let slideRejoin: TimeInterval = 0.5
 
-    /// The card's two sliders.
+    /// What a slider may change. The chip has the opacity's; the size had
+    /// one on the card the chip replaced (issue #746), and is the handle's
+    /// now, which ends its own steps as a drag does.
     enum Slider: Equatable { case size, opacity }
     /// Which slider of which control an edit was of.
     struct SlideSource: Equatable {
@@ -166,7 +172,7 @@ final class TouchLayoutEditorDraft {
     /// going on, which has written its last.
     private var slideIsOver = false
 
-    /// What a card's slider writes: a change to the layout on screen,
+    /// What the chip's slider writes: a change to the layout on screen,
     /// unless the touch it belongs to began in another shape.
     func slid(_ change: (inout TouchOverlayLayoutOverrides) -> Void) {
         guard !slideIsOver else { return }
@@ -197,7 +203,7 @@ final class TouchLayoutEditorDraft {
             || overrides.opacity(for: control) != nil
     }
 
-    /// The card's Reset: `control` at its default place, size and opacity
+    /// The chip's Reset: `control` at its default place, size and opacity
     /// in the layout on screen, as one step.
     func reset(_ control: TouchOverlayControl) {
         apply {
