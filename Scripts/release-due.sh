@@ -96,6 +96,11 @@ NON_BINARY_PATHS=(
     # one file: mise.toml stays IN, and so does any other mise config, which
     # could pin a build tool.
     ':(exclude).config/mise.toml'
+    # The crash report receiver (issue #753): a Cloudflare Worker with its own
+    # deploy workflow. Nothing under it is read by a build, archive or engine
+    # script, so nothing under it reaches the binary. Only that one directory:
+    # anything else added under Server/ ships until someone classifies it.
+    ':(exclude)Server/crash-report-receiver/'
     ':(exclude).github/'
     ':(exclude).revyl/'
     ':(exclude)*.md'

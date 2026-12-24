@@ -1,0 +1,74 @@
+name: Crash report receiver
+
+# Tests the Cloudflare Worker under Server/crash-report-receiver (issue #753)
+# when a change touches it. It deploys nothing: deploy-crash-receiver.yml does
+# that, by hand.
+#
+# A workflow of its own, not a job in ci.yml, for two reasons. Every job in
+# ci.yml is something the TestFlight release waits for
+# (Scripts/check-release-gate.sh), and the app's release must not wait on the
+# npm registry for a service no build reads. And nothing here needs to run on
+# a change that leaves the Worker alone.
+
+on:
+  pull_request:
+    paths:
+      - Server/crash-report-receiver/**
+      - .github/workflows/crash-report-receiver.yml
+      # test/config.test.ts reads the deploy workflow and refuses a trigger
+      # other than workflow_dispatch.
+      - .github/workflows/deploy-crash-receiver.yml
+  push:
+    branches: [main]
+    paths:
+      - Server/crash-report-receiver/**
+      - .github/workflows/crash-report-receiver.yml
+      - .github/workflows/deploy-crash-receiver.yml
+
+permissions:
+  contents: read
+
+env:
+  # Wrangler reports usage to Cloudflare unless told not to, and prints a
+  # banner about another CLI on every command.
+  WRANGLER_SEND_METRICS: "false"
+  WRANGLER_HIDE_BANNER: "true"
+
+concurrency:
+  group: crash-report-receiver-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Test the Worker
+    runs-on: ubuntu-24.04
+    # Headroom, not a measurement: install, typecheck and tests take about a
+    # minute.
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: Server/crash-report-receiver
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: Server/crash-report-receiver/.node-version
+          cache: npm
+          cache-dependency-path: Server/crash-report-receiver/package-lock.json
+
+      - name: Install the pinned tools
+        run: npm ci
+
+      # Typechecks, then runs the suite in the Workers runtime. No test
+      # reaches the network: the destination and the limiters are stubbed or
+      # simulated.
+      - name: Typecheck and test
+        run: npm test
+
+      # Bundles the Worker and validates wrangler.jsonc as a deploy would,
+      # without an account and without uploading.
+      - name: Dry-run the deploy
+        run: npx wrangler deploy --dry-run
