@@ -1882,9 +1882,48 @@ const char *WoofIOS_DebugPatchProbe(void)
     return patch_probe;
 }
 
+// --- Fatal-signal dispositions (issue #750; woof_ios.h) ---
+static char session_start_signals[128];
+
+static void SignalDispositionsCheckpoint(void)
+{
+    static const struct
+    {
+        int sig;
+        const char *name;
+    } fatal[] = {
+        {SIGSEGV, "segv"}, {SIGBUS, "bus"}, {SIGABRT, "abrt"},
+        {SIGILL, "ill"},   {SIGFPE, "fpe"}, {SIGTRAP, "trap"},
+    };
+    int len = 0;
+    session_start_signals[0] = '\0';
+    for (size_t i = 0; i < sizeof(fatal) / sizeof(fatal[0]); ++i)
+    {
+        struct sigaction current;
+        const char *disposition = "unreadable";
+        if (sigaction(fatal[i].sig, NULL, &current) == 0)
+        {
+            // sa_handler and sa_sigaction share storage, so this reads a
+            // handler installed either way.
+            disposition = current.sa_handler == SIG_DFL   ? "default"
+                          : current.sa_handler == SIG_IGN ? "ignored"
+                                                          : "handler";
+        }
+        len += snprintf(session_start_signals + len,
+                        sizeof(session_start_signals) - len, "%s%s=%s",
+                        i ? " " : "", fatal[i].name, disposition);
+    }
+}
+
+const char *WoofIOS_DebugSignalDispositions(void)
+{
+    return session_start_signals;
+}
+
 void WoofIOS_DebugSessionStartCheckpoint(void)
 {
     PatchProbeCheckpoint();
+    SignalDispositionsCheckpoint();
     extern const char *D_DebugSessionState(void);
     extern int DEH_DebugColorCount(void);
     extern int ST_DebugFaceCount(void);

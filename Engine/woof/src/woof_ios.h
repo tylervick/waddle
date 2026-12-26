@@ -109,6 +109,17 @@ const char *WoofIOS_DebugMenuGeometry(void);
 // first session reaches its game loop.
 const char *WoofIOS_DebugSessionStartState(void);
 
+// Debug/test telemetry only: what the process does with each signal that is
+// a crash, read with sigaction() when the most recent session reached its
+// game loop (the checkpoint above) --
+//   "segv=<d> bus=<d> abrt=<d> ill=<d> fpe=<d> trap=<d>"
+// where <d> is "default", "ignored" or "handler". Every one must be
+// "default": the OS writes the crash report MetricKit hands the app only
+// while nothing catches the signal first, and upstream's I_Signal(), whose
+// one caller is the i_main.c this build leaves out, would catch four of
+// them (issue #750). Empty before the first session reaches its game loop.
+const char *WoofIOS_DebugSignalDispositions(void);
+
 // Debug/test telemetry only: KB of PU_STATIC zone memory with no owner
 // pointer (module-owned tables, not cached lumps) when the most recent
 // session reached its game loop. Two title-only sessions of one game should

@@ -196,8 +196,10 @@ mod" would promise something import does not do.
 - **Marketing URL (optional):** same repo, or none.
 - **Privacy Policy URL:**
   https://github.com/tylervick/waddle/blob/main/PRIVACY.md — `PRIVACY.md`
-  at the repo root (decided 2026-07-18). The app collects nothing (see
-  `App/PrivacyInfo.xcprivacy`); the policy says so in plain language.
+  at the repo root (decided 2026-07-18). The app collects nothing on its
+  own (see `App/PrivacyInfo.xcprivacy`), and the one thing it can send the
+  developer is a crash report the player chooses to send (#750); the policy
+  says both in plain language.
 
 ## 7. Category
 

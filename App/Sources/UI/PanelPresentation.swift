@@ -76,6 +76,9 @@ final class SettingsPresentation {
     var mailUnavailable = false
     /// Usage Summary's Reset Usage Counts confirmation.
     var confirmUsageReset = false
+    /// About's Last Crash Report (issue #750): the sheet's model, fields
+    /// included, so a fold puts the same sheet up again.
+    var crashReport: CrashReportSheetModel?
 
     /// Whether one of Settings' alerts or confirmation dialogs is up: what
     /// UIKit shows as a `UIAlertController`. Not the sheets.
