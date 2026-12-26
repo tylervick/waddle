@@ -498,5 +498,11 @@ struct TouchLayoutEditorPlacedChip: View {
                 // A number while a finger is on the handle: not a thing to touch.
                 .allowsHitTesting(!draft.isResizing)
         }
+        // The chip is at its place or it is not there: it fades, and never
+        // travels. A touch on another control takes it away and gives it a
+        // new place in one update, and lifted inside the fade it was the
+        // same chip coming back, so it slid from the old control to the
+        // new one as it did (issue #758).
+        .transaction { $0.animation = nil }
     }
 }
