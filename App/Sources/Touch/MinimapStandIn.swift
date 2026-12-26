@@ -73,6 +73,20 @@ struct MinimapStandIn: Equatable {
         return target
     }
 
+    /// Whether `point` is on one of the player's other controls, each given
+    /// by its frame and hit as the disc drawn in it. MAP lying over the
+    /// minimap declines such a point, so a FIRE, USE or weapon button the
+    /// player has put in that corner goes on working where the two overlap,
+    /// and the rest of the minimap still opens the map.
+    static func isOnAnotherControl(_ point: CGPoint, controls: [CGRect]) -> Bool {
+        controls.contains { frame in
+            let radius = min(frame.width, frame.height) / 2
+            let dx = point.x - frame.midX
+            let dy = point.y - frame.midY
+            return radius > 0 && dx * dx + dy * dy <= radius * radius
+        }
+    }
+
     /// The point the minimap may not start left of or above: the safe area's
     /// top-left corner, a margin in. Handed to the engine, which only ever
     /// moves the minimap right and down to meet it.

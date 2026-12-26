@@ -163,6 +163,40 @@ final class MinimapStandInTests: XCTestCase {
         XCTAssertNil(button.hitTest(CGPoint(x: 2, y: 2), with: nil))
     }
 
+    // MARK: A control the player put in the minimap's corner keeps working
+
+    func testAPointOnAnotherControlsDiscIsThatControls() {
+        let fire = CGRect(x: 100, y: 30, width: 84, height: 84)
+        XCTAssertTrue(MinimapStandIn.isOnAnotherControl(CGPoint(x: 142, y: 72), controls: [fire]))
+        // The frame's corner is off the disc, so it is still the minimap's.
+        XCTAssertFalse(MinimapStandIn.isOnAnotherControl(CGPoint(x: 103, y: 33), controls: [fire]))
+        XCTAssertFalse(MinimapStandIn.isOnAnotherControl(CGPoint(x: 95, y: 25), controls: [fire]))
+        XCTAssertFalse(MinimapStandIn.isOnAnotherControl(CGPoint(x: 142, y: 72), controls: []))
+    }
+
+    func testMapOverTheMinimapGivesWayToAControlLyingOnIt() {
+        // FIRE dragged into the corner, under MAP in the drawing order, as
+        // the overlay stacks them.
+        let overlay = UIView(frame: bounds)
+        let fire = OverlayButton(title: "FIRE", size: 84) { _ in }
+        fire.frame = CGRect(x: 100, y: 30, width: 84, height: 84)
+        let map = makeMap()
+        map.frame = minimap
+        map.drawsNothing = true
+        overlay.addSubview(fire)
+        overlay.addSubview(map)
+
+        let onFire = CGPoint(x: fire.frame.midX, y: fire.frame.midY)
+        let offFire = CGPoint(x: minimap.maxX - 4, y: minimap.maxY - 4)
+        XCTAssertTrue(overlay.hitTest(onFire, with: nil) === map, "without the frames MAP covers FIRE")
+        map.yieldsTo = [fire.frame]
+        XCTAssertTrue(overlay.hitTest(onFire, with: nil) === fire, "FIRE under the minimap lost its touch to MAP")
+        XCTAssertTrue(overlay.hitTest(offFire, with: nil) === map, "the rest of the minimap no longer opens the map")
+        // A disc again, MAP is hit as a disc whatever was last set.
+        map.drawsNothing = false
+        XCTAssertTrue(overlay.hitTest(CGPoint(x: minimap.midX, y: minimap.midY), with: nil) === map)
+    }
+
     // MARK: A finger on the minimap steers nothing
 
     func testATouchOnTheMinimapStartsNeitherTheStickNorATurn() {

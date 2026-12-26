@@ -662,6 +662,11 @@ final class TouchOverlayView: UIView {
         if map.frame != frame { map.frame = frame }
         if map.alpha != alpha { map.alpha = alpha }
         if map.drawsNothing != drawsNothing { map.drawsNothing = drawsNothing }
+        // MAP is drawn above FIRE, USE and the weapon buttons. One of those
+        // the player has put in the minimap's corner keeps its own touches.
+        map.yieldsTo = drawsNothing
+            ? buttons.filter { $0 !== map && !$0.isHidden }.map(\.frame)
+            : []
     }
 
     /// The Yes/No pair appears with an engine prompt and leaves with it.
@@ -1732,6 +1737,10 @@ final class OverlayButton: UIView {
         }
     }
 
+    /// Frames, in the superview's coordinates, of the controls a button that
+    /// draws nothing gives way to where they overlap it.
+    var yieldsTo: [CGRect] = []
+
     private func applyFill() {
         backgroundColor = drawsNothing
             ? .clear
@@ -1759,7 +1768,11 @@ final class OverlayButton: UIView {
     /// the inscribed circle rather than an overshooting one if the button is
     /// ever laid out non-square.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        if drawsNothing { return bounds.contains(point) }
+        if drawsNothing {
+            guard bounds.contains(point) else { return false }
+            let inSuperview = CGPoint(x: point.x + frame.minX, y: point.y + frame.minY)
+            return !MinimapStandIn.isOnAnotherControl(inSuperview, controls: yieldsTo)
+        }
         let radius = min(bounds.width, bounds.height) / 2
         let dx = point.x - bounds.midX
         let dy = point.y - bounds.midY
