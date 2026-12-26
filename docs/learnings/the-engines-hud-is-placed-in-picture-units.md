@@ -9,9 +9,10 @@ minimap) is an element of its status bar data,
 `Engine/woof/base/all-all/sbardef.json` and `sbhuddef.json`, placed in the
 picture's 320 x 200 units. The touch overlay's buttons are placed by
 `TouchOverlayLayout` in window points, from the safe area. Neither knows where
-the other is, so an engine element can land on a button on one device and
-clear it on the next. Upstream's minimap (`"x": 2, "y": 1` in a list at y 8)
-landed on MAP on every wide window.
+the other is, so an engine element can land on a button, under a notch or
+against a rounded corner on one device and clear them on the next. Upstream's
+minimap (`"x": 2, "y": 1` in a list at y 8) landed on MAP on every wide
+window.
 
 ## Converting one to the other
 
@@ -35,24 +36,32 @@ A list places its children from its own origin, and a status bar's elements
 from the bar's top (`200 - height`), which is why one layout's list says
 `"y": -160` and the others `"y": 8` for the same place.
 
-## What decides how far right the minimap sits
+## One number in the data cannot place an element for every device
 
-MAP's right edge, in units, on the tightest window. On phones and iPads that
-asks for about 28. A closed iPhone Duo on its side asks for 70, because the
-system keeps its 84 pt status column on the leading edge there and MAP stands
-inside the safe area. So the shipped 78 leaves the minimap further from MAP
-than it needs to be on every other device. One number in the data cannot do
-better; the engine's data has a widescreen condition but none for a device.
+The first attempt moved the minimap in the data, to `"x": 78`, far enough to
+clear MAP on the tightest window (a closed iPhone Duo on its side, where the
+system keeps an 84 pt status column on the leading edge). On every other
+device that left it most of the way to the middle of the screen, and the
+owner said so. The data has a widescreen condition but none for a device, a
+pose or a safe area.
 
-`MinimapPlacementTests` is the check: it reads the two JSON files, converts
-as above, and fails if the minimap comes within 8 pt of MAP's default frame
-on any of the wide windows it lists. The closed-Duo row comes from
-`iphone-duo-simulator-traps.md`, not from a capture: on a Mac with Device Hub
-running, `devicectl device orientation set` reports success and turns
-nothing, and Device Hub could not be driven that day.
+What works is to let each side say what only it knows, at run time, in
+window points:
 
-## Changing the data means rebuilding the engine
+- the app tells the engine the point the element may not start left of or
+  above (`WoofIOS_SetMinimapOrigin`), and the engine moves it only as far as
+  that asks;
+- the engine tells the app where the last frame really drew it
+  (`WoofIOS_GetMinimapRect`), and the app puts its control there
+  (`MinimapStandIn`).
 
-`woof.pk3` is built from `Engine/woof/base`, so an edit there needs
-`mise run build-engine` before the app sees it, and
-`Scripts/check-engine-fresh.sh` refuses the stale framework until then.
+Ask the engine where it drew, never predict it from the data: whether the
+element is drawn at all depends on strict mode, on the WAD's own SBARDEF and
+on whether the full map is up.
+
+## Changing engine code or data means rebuilding the engine
+
+`woof.pk3` is built from `Engine/woof/base` and the framework from
+`Engine/woof/src`, so an edit to either needs `mise run build-engine` before
+the app sees it, and `Scripts/check-engine-fresh.sh` refuses the stale
+framework until then.
