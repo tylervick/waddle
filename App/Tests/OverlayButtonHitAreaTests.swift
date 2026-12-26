@@ -2,8 +2,7 @@ import UIKit
 import XCTest
 @testable import Waddle
 
-/// `OverlayButton` draws itself as a circle (`layer.cornerRadius = size / 2`)
-/// but is a plain square `UIView`, so UIKit's default rectangular hit-testing
+/// `OverlayButton` draws itself as a circle (`PixelControlArt`'s disc) but is a plain square `UIView`, so UIKit's default rectangular hit-testing
 /// used to accept every point in the frame -- including the four corners,
 /// which are visually off the control. These pin the hit area to the drawn
 /// circle: a corner touch is not delivered to the button at all
@@ -86,7 +85,7 @@ final class OverlayButtonHitAreaTests: XCTestCase {
 /// `TouchOverlayLayout` sizes the buttons per device, so a button is no
 /// longer the size it was constructed at — on a 13" iPad it is resized to
 /// roughly 1.57x. Everything derived from `size` at init has to follow the
-/// frame instead, or the iPad gets square buttons with phone-sized labels.
+/// frame instead, or the iPad gets phone-sized discs and icons in bigger frames.
 @MainActor
 final class OverlayButtonResizeTests: XCTestCase {
     private func resized(to diameter: CGFloat) -> OverlayButton {
@@ -96,14 +95,33 @@ final class OverlayButtonResizeTests: XCTestCase {
         return button
     }
 
-    func testGrownButtonStaysCircular() {
-        let button = resized(to: 132)
-        XCTAssertEqual(button.layer.cornerRadius, 66, accuracy: 0.001)
+    /// The drawn disc is the hit circle, rounded to the art's pixels: it
+    /// reaches the middle of each side and leaves the corners empty.
+    private func assertDisc(of button: OverlayButton, isAcross diameter: CGFloat,
+                            file: StaticString = #filePath, line: UInt = #line) throws {
+        let disc = button.art.disc
+        XCTAssertEqual(disc.bounds.size, CGSize(width: diameter, height: diameter), file: file, line: line)
+        let pixels = try ArtPixels(of: disc)
+        let last = pixels.side - 1, middle = pixels.side / 2
+        for (x, y) in [(0, 0), (last, 0), (0, last), (last, last)] {
+            XCTAssertEqual(pixels.alpha(x, y), 0, "corner \(x), \(y) is drawn", file: file, line: line)
+        }
+        // Within a cell of the middle of each side.
+        let cell = Int(button.pixelSize)
+        for (x, y, dx, dy) in [(0, middle, 0, cell), (last, middle, 0, cell),
+                               (middle, 0, cell, 0), (middle, last, cell, 0)] {
+            XCTAssertGreaterThan(max(pixels.alpha(x, y), pixels.alpha(x + dx, y + dy)), 0,
+                                 "the disc stops short of \(x), \(y)", file: file, line: line)
+        }
     }
 
-    func testShrunkButtonStaysCircular() {
-        let button = resized(to: 55)
-        XCTAssertEqual(button.layer.cornerRadius, 27.5, accuracy: 0.001)
+    func testGrownButtonStaysCircular() throws {
+        try assertDisc(of: resized(to: 132), isAcross: 132)
+    }
+
+    func testShrunkButtonStaysCircular() throws {
+        // 27.5 cells of 2 pt, rounded on the radius: 14 each way.
+        try assertDisc(of: resized(to: 55), isAcross: 56)
     }
 
     func testGrownButtonHitAreaFollowsTheNewRadius() {
@@ -115,14 +133,13 @@ final class OverlayButtonResizeTests: XCTestCase {
                      "corner of the grown button was still delivered")
     }
 
-    func testLabelScalesWithTheButton() {
-        let phone = resized(to: 84)
-        let iPad = resized(to: 132)
-        let phoneFont = phone.subviews.compactMap { $0 as? UILabel }.first?.font.pointSize
-        let iPadFont = iPad.subviews.compactMap { $0 as? UILabel }.first?.font.pointSize
-        XCTAssertNotNil(phoneFont)
-        XCTAssertNotNil(iPadFont)
-        XCTAssertGreaterThan(iPadFont ?? 0, phoneFont ?? 0,
-                             "the iPad button kept a phone-sized label")
+    /// A bigger button has a bigger glyph.
+    func testTheIconsPixelCountFollowsTheDiameter() throws {
+        let small = try ArtPixels(of: resized(to: 44).art.glyph).drawn
+        let usual = try ArtPixels(of: resized(to: 84).art.glyph).drawn
+        let large = try ArtPixels(of: resized(to: 132).art.glyph).drawn
+        XCTAssertGreaterThan(small, 0)
+        XCTAssertGreaterThanOrEqual(usual, small)
+        XCTAssertGreaterThan(large, usual, "the grown button kept a phone-sized icon")
     }
 }

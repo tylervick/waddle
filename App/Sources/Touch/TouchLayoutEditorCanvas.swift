@@ -192,6 +192,7 @@ final class TouchLayoutEditorCanvas: UIView {
             // it does any other, and the card is where it is then changed.
             button.accessibilityTraits = .button
             button.accessibilityLabel = Self.names[control]
+            button.layer.borderWidth = 2
             buttons[control] = button
             addSubview(button)
         }
@@ -276,7 +277,12 @@ final class TouchLayoutEditorCanvas: UIView {
                        stick: areas.stick, look: areas.look)
         showOrHideAreas()
         for (control, button) in buttons {
+            button.pixelSize = layout.pixelSize
+            button.iconDiameter = layout.iconDiameter(for: control)
             button.frame = layout.frame(for: control)
+            // The editor's own ring, on the circle the button is hit as. In
+            // play there is none (issue #712).
+            button.layer.cornerRadius = min(button.bounds.width, button.bounds.height) / 2
             // As faint as it will be in play (issue #702).
             button.alpha = layout.opacity(for: control)
         }
