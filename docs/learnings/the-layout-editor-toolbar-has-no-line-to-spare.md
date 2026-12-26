@@ -27,10 +27,12 @@ do. It is 242 pt at its largest. `TouchLayoutEditorToolbarTests` holds it to
 one row inside the band in every window at every text size. One more symbol
 does not fit: something has to come out first, or go in the layouts menu.
 
-What has to grow with the text is on the card beside the control, which has
-the screen to stand in and is placed by what it measures
-(`TouchLayoutEditorCardSpot`). It takes the player's own size where there is
-room and the largest that fits where there is not.
+What had to grow with the text was on the card beside the control, which had
+the screen to stand in and was placed by what it measured. The card is a chip
+since issue #746 (`TouchLayoutEditorChip`, placed by
+`TouchLayoutEditorChipSpot`): one capsule with one number in it, which grows
+with the text up to `TouchLayoutEditorChip.largestText` and no further,
+because the capsule is one line tall as the pill is.
 
 ## Two traps on the way
 

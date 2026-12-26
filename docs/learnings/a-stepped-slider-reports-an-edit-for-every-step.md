@@ -17,7 +17,11 @@ also hid it, and was the wrong fix: it made two quick touches one step.
 With no step, VoiceOver's swipe moves the slider by a tenth of its range, so
 the card sets its own (`accessibilityAdjustableAction`).
 
-`TouchLayoutEditorTests.testTheCardChangesTheButtonItStandsBeside` counts the
-steps and the touches. Not tried on a device.
+`TouchLayoutEditorTests.testTheChipAndTheHandleChangeTheButtonTheyStandBeside`
+counts the steps and the touches. Not tried on a device.
+
+Since issue #746 the card is a chip and the size is a handle on the control,
+which is not a `Slider`. The chip's opacity slider is the one this is about
+now, and is the one that test touches.
 
 **Provenance:** issue #678, 2026-12-14.

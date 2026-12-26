@@ -22,8 +22,10 @@ The fix is in the draft (`TouchLayoutEditorDraft.slide(began:)`): an edit that
 begins within `slideRejoin` (half a second) of the end of one that changed
 something, with nothing else done between, reopens that step instead of
 starting one. Only the same slider of the same control rejoins: the card's
-Size and Opacity sliders share `slide(began:)`, and a size then an opacity
-within the window are still two steps. The clock is the time since the device
+Size and Opacity sliders shared `slide(began:)`, and a size then an opacity
+within the window are still two steps. (The size has been a handle on the
+control since issue #746, and the opacity slider is on the chip; the rule
+and `slide(began:)` are as they were.) The clock is the time since the device
 started (`ProcessInfo.systemUptime`), which setting the wall clock back cannot
 move. The cost is the one the stepped-slider learning warns of
 (`a-stepped-slider-reports-an-edit-for-every-step.md`): two deliberate touches
