@@ -189,6 +189,29 @@ describe("the deployed limits", () => {
 		expect(sent).toHaveLength(6);
 	});
 
+	it("addresses in one IPv6 /64 share the limit, and the limiter is given the prefix, never the address", async () => {
+		const bindings = configured();
+		const keys: string[] = [];
+		const real = bindings.PER_ADDRESS;
+		bindings.PER_ADDRESS = {
+			limit: (options: { key: string }) => {
+				keys.push(options.key);
+				return real.limit(options);
+			},
+		} as unknown as RateLimit;
+
+		for (let i = 1; i <= 5; i += 1) {
+			expect((await send(from(`2001:db8:753:1:feed:face:0:${i.toString(16)}`), bindings)).status).toBe(204);
+		}
+		expect((await send(from("2001:db8:753:1::99"), bindings)).status).toBe(429);
+		expect(sent).toHaveLength(5);
+		expect((await send(from("2001:db8:753:2::1"), bindings)).status).toBe(204);
+		expect((await send(from("203.0.113.12"), bindings)).status).toBe(204);
+
+		expect([...new Set(keys)]).toEqual(["2001:db8:753:1::/64", "2001:db8:753:2::/64", "203.0.113.12"]);
+		expect(keys.join(" ")).not.toMatch(/feed|face/);
+	});
+
 	it("the day's limit holds across addresses, at its configured number", async () => {
 		const bindings = configured({ DAILY_REPORT_LIMIT: "3" });
 		for (let i = 0; i < 3; i += 1) {

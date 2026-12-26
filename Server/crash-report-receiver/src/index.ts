@@ -5,6 +5,7 @@ import { dailyLimit, dayOf, type DailyCounter } from "./daily-limit";
 import { unconfigured } from "./destination";
 import { gitHubIssues } from "./github-issue";
 import { answer, receive, type Dependencies } from "./receiver";
+import { senderKey } from "./sender-key";
 
 export { DailyCounter } from "./daily-limit";
 
@@ -22,10 +23,11 @@ const DESTINATION_TIMEOUT_MS = 8000;
 export function dependencies(env: Bindings): Dependencies {
 	return {
 		// The one place the client's address is read. It goes to Cloudflare's
-		// rate limiter as a counter's key and nowhere else: it is not kept in
-		// a variable that outlives this call, forwarded, or logged.
+		// rate limiter as a counter's key (an IPv6 address cut to its /64,
+		// sender-key.ts) and nowhere else: it is not kept in a variable that
+		// outlives this call, forwarded, or logged.
 		allowSender: async (request) => {
-			const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
+			const key = senderKey(request.headers.get("CF-Connecting-IP"));
 			return (await env.PER_ADDRESS.limit({ key })).success;
 		},
 		takeDailySlot: (now) => env.DAILY.getByName("forwarded").take(dayOf(now), dailyLimit(env.DAILY_REPORT_LIMIT)),

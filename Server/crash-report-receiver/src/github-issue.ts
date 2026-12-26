@@ -90,13 +90,15 @@ export function issueFor(report: ForwardedReport): Issue {
 /** `Crash: <first exception line> (<app version>)`, both from the report,
  * cut to 120 characters. A title cannot be put in a code span, so every
  * character outside a short plain set is replaced: no `@`, `#`, backtick,
- * bracket or angle bracket reaches it. */
+ * bracket or angle bracket reaches it, and neither does a `GH-12`. */
 export function titleFor(report: string): string {
 	const all = lines(report);
 	const exception = all.find((line) => line.startsWith("Exception")) ?? "unknown exception";
 	const app = all.find((line) => line.startsWith("App: "))?.slice("App: ".length) ?? "unknown version";
 	return `Crash: ${exception} (${app})`
 		.replace(/[^A-Za-z0-9 .,:;()_+-]/g, "?")
+		// `GH-12` is GitHub's other way of writing `#12`.
+		.replace(/(gh)-(?=\d)/gi, "$1?")
 		.replace(/ {2,}/g, " ")
 		.slice(0, MAX_TITLE_LENGTH);
 }

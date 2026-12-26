@@ -24,8 +24,9 @@
 	},
 	"logpush": false,
 
-	// 5 requests a minute from one address. Cloudflare keeps the address as
-	// this counter's key for the length of the window, apart from any report.
+	// 5 requests a minute from one sender: an IPv4 address, or an IPv6 /64
+	// (src/sender-key.ts). Cloudflare keeps that as this counter's key for
+	// the length of the window, apart from any report.
 	// The count is approximate and per Cloudflare location, by the binding's
 	// own design. `namespace_id` is any integer unique in the account.
 	"ratelimits": [

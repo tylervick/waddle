@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import type { Destination, ForwardedReport } from "../src/destination";
 import type { Dependencies } from "../src/receiver";
+import { senderKey } from "../src/sender-key";
 
 export const URL_ = "https://reports.example/v1/crash-report";
 export const NOW = new Date("2026-12-24T12:34:56.789Z");
@@ -57,7 +58,7 @@ export function harness(overrides: Partial<Dependencies> = {}): Harness {
 	};
 	const deps: Dependencies = {
 		allowSender: async (request) => {
-			const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
+			const key = senderKey(request.headers.get("CF-Connecting-IP"));
 			const count = perAddress.get(key) ?? 0;
 			if (count >= 5) return false;
 			perAddress.set(key, count + 1);

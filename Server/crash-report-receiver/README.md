@@ -27,6 +27,23 @@ refused, so the app cannot start sending more without `src/contract.ts`
 changing on purpose. The app's half is
 `App/Sources/Diagnostics/CrashReportSender.swift`; change the two together.
 
+**One known mismatch, in the name's trimming.** The receiver trims with
+JavaScript's `trim()`, the app with Swift's `.whitespacesAndNewlines`, and the
+two sets differ in three characters (review of pull request 757):
+
+| Character | Swift trims it | JavaScript trims it |
+|---|---|---|
+| U+FEFF (byte order mark) | no | yes |
+| U+200B (zero-width space) | yes | no |
+| U+0085 (next line) | yes | no |
+
+Only the first matters. A name made of nothing but U+FEFF is not empty to
+the app, so it is sent, and is empty here, so it is answered `400` every
+time the player taps Send. A keyboard does not type one; a paste can. The
+receiver refusing a name nobody can read is right and stays. The fix belongs
+on the app's side: `CrashReportLimits.name` should also strip U+FEFF before
+it decides the name is not empty.
+
 | Case | Status |
 |---|---|
 | Accepted by the destination | `204`, no body |
@@ -53,7 +70,8 @@ This section is what `PRIVACY.md` rests on. Change the code and it together.
   request header, and the Cloudflare ray id.
 - **The IP address is read in one place** (`src/index.ts`), as the key of
   Cloudflare's rate limiting binding, which holds it for the one-minute window
-  and apart from any report.
+  and apart from any report. An IPv4 address is the key as it is; of an IPv6
+  address only the /64 prefix is (`src/sender-key.ts`).
 - **Nothing is logged.** `wrangler.jsonc` turns Workers Logs, traces and
   Logpush off explicitly, and the code never calls `console`.
 - **The Worker keeps no copy.** Its only storage is the day's count: one date
@@ -68,10 +86,13 @@ not made here: the Worker never deletes an issue.
 
 ## The limits
 
-- **5 requests a minute from one address** (`ratelimits` in `wrangler.jsonc`).
-  Every POST to the path counts, valid or not, and the check comes before the
-  body is read. Cloudflare's count is approximate and kept per location, so a
-  burst can get a few more through.
+- **5 requests a minute from one sender** (`ratelimits` in `wrangler.jsonc`).
+  A sender is one IPv4 address or one IPv6 /64: a host is normally given a
+  whole /64 and can send each request from a new address in it, so counted by
+  full address it would never meet the limit and could spend the day's 200 by
+  itself. Every POST to the path counts, valid or not, and the check comes
+  before the body is read. Cloudflare's count is approximate and kept per
+  location, so a burst can get a few more through.
 - **200 reports a day in all** (`DAILY_REPORT_LIMIT`), counted by UTC date in a
   Durable Object, which protects the destination from a flood that comes from
   many addresses. A slot is taken when a valid report is about to be
@@ -81,7 +102,8 @@ not made here: the Worker never deletes an issue.
 ## The issue a report becomes
 
 Title `Crash: <the report's first "Exception" line> (<its "App:" value>)`, cut
-to 120 characters and reduced to plain characters. Label `crash-report`. The
+to 120 characters and reduced to plain characters (no `@`, `#` or `GH-12`
+survives). Label `crash-report`. The
 body holds the name and the note as quoted code spans, the report in a fenced
 block, and the received time.
 

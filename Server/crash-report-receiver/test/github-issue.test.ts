@@ -123,6 +123,20 @@ describe("the issue's title", () => {
 	});
 });
 
+describe("the issue's title and GitHub's other reference syntax", () => {
+	it("carries no GH-n, in any case, from either line", () => {
+		const title = titleFor("Waddle crash report\nApp: 1.8 GH-12 gh-7 (392)\nException type: Gh-345 fixes GH-1");
+		expect(title).toBe("Crash: Exception type: Gh?345 fixes GH?1 (1.8 GH?12 gh?7 (392))");
+		expect(title).not.toMatch(/gh-\d/i);
+	});
+
+	it("leaves a hyphen that is not part of one", () => {
+		expect(titleFor("Waddle crash report\nApp: 1.8-beta (392)\nException type: high-1 GH-x")).toBe(
+			"Crash: Exception type: high?1 GH-x (1.8-beta (392))",
+		);
+	});
+});
+
 describe("the request to GitHub", () => {
 	function recording(status = 201) {
 		const calls: { url: string; init: RequestInit }[] = [];
