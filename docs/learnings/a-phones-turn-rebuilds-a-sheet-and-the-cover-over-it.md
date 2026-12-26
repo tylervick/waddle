@@ -34,6 +34,10 @@ each, on the iPhone 18 Pro simulator (iOS 27.0), for one turn to landscape:
   class and a sheet changes form with it; that is the likely cause, and it
   was not taken further than that.
 
+Issue #759 took it further: the sheet was attached inside Settings'
+`NavigationStack`, and attached to the stack itself a turn no longer rebuilds
+it (`a-sheet-attached-inside-a-navigation-stack-is-rebuilt.md`).
+
 ## The rule
 
 State that must outlive a turn does not go in `@State` inside something
