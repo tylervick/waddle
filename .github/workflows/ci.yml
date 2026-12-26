@@ -243,6 +243,12 @@ jobs:
           Scripts/test-asc-jwt.sh
           Scripts/test-whats-to-test.sh
           Scripts/test-upload.sh
+          # Hermetic: builds a small C program and its dSYM in a temp
+          # directory and resolves offsets read from it. Guards
+          # symbolicate-crash-report.sh (issue #750), whose failure mode is a
+          # confident wrong function name from another build's dSYM. macOS
+          # only: it needs clang, dsymutil, dwarfdump and atos.
+          Scripts/test-symbolicate-crash-report.sh
           # The next six also run in helper-suites-linux, because workflows
           # run their scripts on Ubuntu. They stay here as well because a
           # person runs each script from a Mac: the README and

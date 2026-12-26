@@ -39,6 +39,8 @@
 
 1 BackgroundSuspendTests
 1 CompressedNodesTests
+1 CrashReportTests
+1 CrashSignalDispositionTests
 1 DebugHUDInputTelemetryTests
 1 DemoLoopReplayTests
 1 DuoLayoutSweepTests

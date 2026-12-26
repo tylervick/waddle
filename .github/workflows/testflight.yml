@@ -377,6 +377,34 @@ jobs:
           path: Vendor/archive/export/*.ipa
           retention-days: 7
 
+      # The build's debug symbols (issue #750), also BEFORE the upload, for
+      # the same reason. The engine, SDL and every dependency are linked into
+      # the one Waddle binary, so a frame of a crash report reads "Waddle"
+      # plus an offset, and only this build's dSYM can turn the offset into a
+      # function: Scripts/symbolicate-crash-report.sh <report> <dSYM>. The
+      # archive is gone with the runner, so this artifact is the only copy.
+      # 90 days is the longest a public repository keeps one.
+      #
+      # An archive with no dSYM for the app fails here, before the upload: a
+      # release whose crashes can never be read should not go out unnoticed.
+      - name: Check the archive has the app's dSYM
+        run: |
+          dsym="Vendor/archive/Waddle.xcarchive/dSYMs/Waddle.app.dSYM"
+          if ! ls "$dsym"/Contents/Resources/DWARF/* > /dev/null 2>&1; then
+            echo "::error::The archive has no dSYM for Waddle.app (looked for $dsym). Crash reports from this build could not be symbolicated (issue #750); check DEBUG_INFORMATION_FORMAT for Release."
+            ls -la Vendor/archive/Waddle.xcarchive/dSYMs || true
+            exit 1
+          fi
+          xcrun dwarfdump --uuid "$dsym"
+
+      - name: Upload dSYM artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Waddle-${{ steps.buildnum.outputs.value }}-dSYM
+          path: Vendor/archive/Waddle.xcarchive/dSYMs
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Upload to TestFlight
         env:
           ASC_KEY_PATH: ${{ runner.temp }}/AuthKey_${{ secrets.ASC_KEY_ID }}.p8

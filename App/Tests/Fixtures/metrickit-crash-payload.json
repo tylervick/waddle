@@ -1,0 +1,140 @@
+{
+  "timeStampBegin": "2026-12-22 00:00:00",
+  "timeStampEnd": "2026-12-22 23:59:00",
+  "crashDiagnostics": [
+    {
+      "version": "1.0.0",
+      "callStackTree": {
+        "callStackPerThread": true,
+        "callStacks": [
+          {
+            "threadAttributed": false,
+            "callStackRootFrames": [
+              {
+                "binaryUUID": "0F0F0F0F-1111-4222-8333-444444444444",
+                "offsetIntoBinaryTextSegment": 6565289984,
+                "sampleCount": 1,
+                "binaryName": "PlantedOtherThreadBinary",
+                "address": 6565537620,
+                "subFrames": [
+                  {
+                    "binaryUUID": "5A8C3E1B-9D2F-4C6A-B7E0-1F2A3B4C5D6E",
+                    "offsetIntoBinaryTextSegment": 4366172160,
+                    "sampleCount": 1,
+                    "binaryName": "Waddle",
+                    "address": 4366237000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "threadAttributed": true,
+            "callStackRootFrames": [
+              {
+                "binaryUUID": "9B1E5C2D-7A3F-3E4B-8C6D-0A1B2C3D4E5F",
+                "offsetIntoBinaryTextSegment": 7170732032,
+                "sampleCount": 1,
+                "binaryName": "libsystem_kernel.dylib",
+                "address": 7170766264,
+                "subFrames": [
+                  {
+                    "binaryUUID": "C4D5E6F7-0819-3A2B-9C3D-4E5F60718293",
+                    "offsetIntoBinaryTextSegment": 487424,
+                    "sampleCount": 1,
+                    "binaryName": "libsystem_c.dylib",
+                    "address": 7169987584,
+                    "subFrames": [
+                      {
+                        "binaryUUID": "5A8C3E1B-9D2F-4C6A-B7E0-1F2A3B4C5D6E",
+                        "offsetIntoBinaryTextSegment": 4366172160,
+                        "sampleCount": 1,
+                        "binaryName": "Waddle",
+                        "address": 4367887676,
+                        "subFrames": [
+                          {
+                            "binaryUUID": "5A8C3E1B-9D2F-4C6A-B7E0-1F2A3B4C5D6E",
+                            "offsetIntoBinaryTextSegment": 4366172160,
+                            "sampleCount": 1,
+                            "binaryName": "Waddle",
+                            "address": 4366205000,
+                            "subFrames": [
+                              {
+                                "binaryUUID": "D1E2F3A4-B5C6-3D7E-8F90-A1B2C3D4E5F6",
+                                "offsetIntoBinaryTextSegment": 6449725440,
+                                "sampleCount": 1,
+                                "binaryName": "dyld",
+                                "address": 6449751316
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "diagnosticMetaData": {
+        "appBuildVersion": "392",
+        "appVersion": "1.8",
+        "regionFormat": "PLANTED-REGION",
+        "exceptionType": 1,
+        "osVersion": "iPhone OS 27.1 (24B83)",
+        "deviceType": "iPhone19,4",
+        "bundleIdentifier": "com.tylervick.waddle",
+        "exceptionCode": 0,
+        "signal": 11,
+        "terminationReason": "Namespace SIGNAL, Code 11 Segmentation fault: 11",
+        "virtualMemoryRegionInfo": "0 is not in any region. PLANTED-VM-INFO",
+        "platformArchitecture": "arm64e",
+        "pid": 424242,
+        "isTestFlightApp": false,
+        "lowPowerModeEnabled": false,
+        "objectiveCexceptionReason": {
+          "composedMessage": "PLANTED-MESSAGE /private/var/mobile/Documents/WADs/planted-secret.wad",
+          "formatString": "PLANTED-FORMAT %@",
+          "arguments": ["PLANTED-ARGUMENT"],
+          "exceptionType": "PLANTED-EXCEPTION-TYPE",
+          "className": "NSRangeException",
+          "exceptionName": "PLANTED-EXCEPTION-NAME"
+        }
+      }
+    }
+  ],
+  "hangDiagnostics": [
+    {
+      "version": "1.0.0",
+      "hangDuration": "20 sec",
+      "callStackTree": {
+        "callStackPerThread": false,
+        "callStacks": [
+          {
+            "callStackRootFrames": [
+              {
+                "binaryUUID": "E0E0E0E0-1111-4222-8333-555555555555",
+                "offsetIntoBinaryTextSegment": 123,
+                "sampleCount": 20,
+                "binaryName": "PlantedHangBinary",
+                "address": 74565
+              }
+            ]
+          }
+        ]
+      },
+      "diagnosticMetaData": {
+        "appBuildVersion": "392",
+        "appVersion": "1.8",
+        "regionFormat": "PLANTED-REGION",
+        "osVersion": "iPhone OS 27.1 (24B83)",
+        "deviceType": "iPhone19,4",
+        "bundleIdentifier": "com.tylervick.waddle",
+        "platformArchitecture": "arm64e",
+        "pid": 424242
+      }
+    }
+  ]
+}
