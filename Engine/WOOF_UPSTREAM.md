@@ -693,6 +693,13 @@ only ever runs once):
   What the Freedoom sequence cannot make fail is tracked, not fixed: #268
   (automap, HUD and SDL-object state), #269 (per-session memory growth), #270
   (DEHACKED tables, including `deh_strings.c`'s substitution hash table).
+  The same checkpoint reads what the process does with the six signals that
+  are a crash (`WoofIOS_DebugSignalDispositions()`, issue #750): upstream's
+  `I_Signal()` is called only from the `i_main.c` this build leaves out, it
+  must stay uncalled so that iOS writes the crash report, and
+  `WaddleUITests/CrashSignalDispositionTests` requires every one to be the
+  default. A re-vendor that brings a new caller of `I_Signal()`, or a signal
+  handler of another kind, fails it.
 
 - `src/p_setup.c`, `src/g_compatibility.c`, `src/m_arena.c` -- memory that
   grew with every session (issue #269). `P_Init` reserved five fresh playsim
