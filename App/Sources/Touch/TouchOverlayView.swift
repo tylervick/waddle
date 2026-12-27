@@ -646,8 +646,11 @@ final class TouchOverlayView: UIView {
     /// frame. Run on every poll and after every layout.
     ///
     /// The strip follows the player, so it is redrawn on the display's own
-    /// tick, not on the poll's quarter second. That tick runs only while the
-    /// engine is handing a map over: the poll starts it and it stops itself.
+    /// tick, not on the poll's quarter second. The tick starts with the first
+    /// map the engine hands over, so a session with Show Minimap off never
+    /// has one, and then runs for as long as there is a place for the strip:
+    /// when the full map closes, the strip is back with the engine's next
+    /// frame and not up to a quarter second later.
     private func placeMapStrip() {
         if mapStrip.superview == nil {
             addSubview(mapStrip)
@@ -656,23 +659,22 @@ final class TouchOverlayView: UIView {
         guard let rect = mapStripRect else {
             WoofIOS_SetMapOutside(0, 0)
             if mapStrip.frame != .zero { mapStrip.frame = .zero }
+            if !mapStrip.isHidden { mapStrip.isHidden = true }
+            mapStripLink?.invalidate()
+            mapStripLink = nil
             return
         }
         if mapStrip.frame != rect { mapStrip.frame = rect }
         WoofIOS_SetMapOutside(Float(rect.width), Float(rect.height))
         if mapStripLink == nil, mapStrip.takeFrame() {
-            let link = CADisplayLink(target: MapStripTick(self), selector: #selector(MapStripTick.tick))
+            let link = CADisplayLink(target: MapStripTick(self), selector: #selector(MapStripTick.tick(_:)))
             link.add(to: .main, forMode: .common)
             mapStripLink = link
         }
     }
 
     fileprivate func mapStripTick() {
-        guard mapStrip.takeFrame() else {
-            mapStripLink?.invalidate()
-            mapStripLink = nil
-            return
-        }
+        mapStrip.takeFrame()
     }
 
     // MARK: The corner minimap is the MAP button (issue #754)
@@ -1953,7 +1955,11 @@ private final class MapStripTick: NSObject {
         self.overlay = overlay
     }
 
-    @MainActor @objc func tick() {
-        overlay?.mapStripTick()
+    @MainActor @objc func tick(_ link: CADisplayLink) {
+        guard let overlay else {
+            link.invalidate()
+            return
+        }
+        overlay.mapStripTick()
     }
 }

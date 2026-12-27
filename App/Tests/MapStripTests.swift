@@ -102,6 +102,36 @@ final class MapStripTests: XCTestCase {
         }
     }
 
+    /// The picture rect is the engine's, read on a quarter-second poll, and
+    /// a turn lays the overlay out at once. For that moment the layout has
+    /// the new window and the old picture. An upright picture in a wide
+    /// window put a band, and so the strip, across the middle of the game.
+    func testAPictureLeftOverFromAnotherShapeOfWindowGivesNoStrip() {
+        let upright = CGRect(x: 0, y: 0, width: 440, height: 956)
+        let wide = CGSize(width: 956, height: 440)
+        let stale = TouchOverlayLayout.predictedPictureRect(in: upright)
+        XCTAssertGreaterThan(stale.minY, 200, "the fixture is not an upright picture")
+        let turned = layout(wide, insets: UIEdgeInsets(top: 0, left: 62, bottom: 21, right: 62),
+                            picture: stale)
+        XCTAssertNil(turned.mapStripBand)
+        XCTAssertNil(strip(turned), "a strip over the picture while the device turns")
+        // The other way round there never was one: a wide picture starts at
+        // the top of the window.
+        let staleWide = TouchOverlayLayout.predictedPictureRect(in: CGRect(origin: .zero, size: wide))
+        let back = layout(upright.size, insets: UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0),
+                          picture: staleWide)
+        XCTAssertNil(strip(back))
+    }
+
+    func testAnUprightWindowWithTooLittleAboveThePictureHasNoStrip() {
+        // 4:3 is the picture's own shape, so nothing is left above it; a
+        // little taller leaves a band too short to draw in.
+        for size in [CGSize(width: 600, height: 450), CGSize(width: 600, height: 620)] {
+            let layout = layout(size)
+            XCTAssertNil(strip(layout), "\(size): \(String(describing: layout.mapStripBand))")
+        }
+    }
+
     func testNoBandNoStrip() {
         XCTAssertNil(MapStrip.rect(band: nil, controls: []))
     }

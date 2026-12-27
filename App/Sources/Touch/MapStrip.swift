@@ -69,14 +69,6 @@ final class MapStripView: UIView {
     private var lines: [WoofIOS_MapLine] = []
     private var serial: UInt32?
 
-    /// Debug telemetry for the frame-cost measurement in #765: how many
-    /// frames this process has stroked, how long that took in all and at
-    /// worst, and the most segments in one frame.
-    private(set) static var strokeCount = 0
-    private(set) static var strokeSeconds: CFTimeInterval = 0
-    private(set) static var worstStrokeSeconds: CFTimeInterval = 0
-    private(set) static var mostSegments = 0
-
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
@@ -123,7 +115,6 @@ final class MapStripView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard !lines.isEmpty, let context = UIGraphicsGetCurrentContext() else { return }
-        let started = CACurrentMediaTime()
         let unit = 1 / CGFloat(WOOFIOS_MAP_LINE_SCALE)
         context.setLineWidth(1)
         context.setLineCap(.round)
@@ -147,10 +138,5 @@ final class MapStripView: UIView {
             points.append(CGPoint(x: CGFloat(line.x2) * unit, y: CGFloat(line.y2) * unit))
         }
         flush()
-        let took = CACurrentMediaTime() - started
-        Self.strokeCount += 1
-        Self.strokeSeconds += took
-        Self.worstStrokeSeconds = max(Self.worstStrokeSeconds, took)
-        Self.mostSegments = max(Self.mostSegments, lines.count)
     }
 }

@@ -14,16 +14,18 @@ final class MapStripScreenTests: XCTestCase {
     }
 
     /// Launches, throws the Show Minimap switch in Settings, and starts
-    /// Freedoom Phase 1 in its first level.
+    /// Freedoom Phase 1: in its first level, or with `warp` false at the
+    /// title screen, as a player's session starts.
     @MainActor
-    private func startSessionWithMinimap(halfOpen: Bool) -> XCUIApplication {
+    private func startSessionWithMinimap(halfOpen: Bool, warp: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         app.provideFreedoom()
         app.launchEnvironment["WADDLE_AUTOQUIT_SECONDS"] = "30"
         app.holdAutoquit()
         app.launchEnvironment["WADDLE_DEBUG_INPUT_COUNTS"] = "1"
+        app.launchEnvironment["WADDLE_DEBUG_SESSION_START"] = "1"
         app.launchEnvironment["WADDLE_FORCE_TOUCH_OVERLAY"] = "1"
-        app.launchEnvironment["WADDLE_TEST_WARP"] = "1"
+        if warp { app.launchEnvironment["WADDLE_TEST_WARP"] = "1" }
         app.launchEnvironment["WADDLE_TEST_ENGINE_CONFIG"] = "map-strip-\(UUID().uuidString).cfg"
         if halfOpen { app.launchEnvironment["WADDLE_TEST_HALF_OPEN"] = "1" }
         app.launch()
@@ -90,6 +92,20 @@ final class MapStripScreenTests: XCTestCase {
         XCTAssertTrue(strip.waitForExistence(timeout: 5), "the strip did not come back with the full map closed")
 
         endSession(app)
+
+        // What was handed over, which the screen cannot show a test: that
+        // there were lines at all, and that a square in the level comes out
+        // square. The engine squashes the map by 5/6 for a picture whose
+        // rows are shown 6/5 tall; the strip's points are square, so the
+        // recorder has to undo it. The probe sends a square about the
+        // minimap's centre down the path every map line takes.
+        let label = app.staticTexts["mapStripLabel"]
+        XCTAssertTrue(label.waitForExistence(timeout: 10), "no map strip readout")
+        let numbers = label.label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        guard numbers.count == 3 else { return XCTFail("unreadable: \(label.label)") }
+        XCTAssertGreaterThan(numbers[0], 0, "no line was ever handed over: \(label.label)")
+        XCTAssertGreaterThan(numbers[1], 20, "the probe square was not drawn: \(label.label)")
+        XCTAssertEqual(numbers[1], numbers[2], accuracy: 2, "a square room is not square: \(label.label)")
     }
 
     /// Standing half open (the test seam's 40 pt band across the middle),
@@ -113,6 +129,19 @@ final class MapStripScreenTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(map.minY, window.midY + 20, "MAP left the lower half: \(map)")
         XCTAssertEqual(map.width, menu.width, accuracy: 1, "MAP is not the ordinary button: \(map)")
 
+        endSession(app)
+    }
+
+    /// The title screen plays demos behind it, and the engine draws the
+    /// status bar, minimap and all, over them. A map of a level nobody is
+    /// playing, scrolling above the title, is not wanted: nothing is handed
+    /// over until the player is in a level. The first demo starts about
+    /// five seconds after the title picture.
+    @MainActor
+    func testTheTitleScreensDemoHasNoMap() throws {
+        let app = startSessionWithMinimap(halfOpen: false, warp: false)
+        let strip = strip(app)
+        XCTAssertFalse(waitUntil(timeout: 25) { strip.exists }, "a map of the title screen's demo")
         endSession(app)
     }
 

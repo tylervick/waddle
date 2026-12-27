@@ -193,7 +193,8 @@ struct TouchOverlayLayout {
         if halfOpen {
             let clusterTop = bottomLimit - Self.bottomClusterBaseHeight * scale
             bandBottom = Swift.min(clusterTop, topRowY + MapStrip.maximumHeight + 2 * MapStrip.gap)
-        } else if let picture = pictureRect, picture.width > 0, picture.height > 0 {
+        } else if let picture = pictureRect, picture.width > 0, picture.height > 0,
+                  Self.spansWidth(picture, of: bounds) {
             bandBottom = picture.minY
         }
         if let bandBottom, bandBottom > topRowY {
@@ -202,6 +203,19 @@ struct TouchOverlayLayout {
         } else {
             self.mapStripBand = nil
         }
+    }
+
+    /// Whether a picture with room above it can be this window's picture.
+    ///
+    /// The picture rect is the engine's and reaches the overlay on a poll,
+    /// while a turn lays the overlay out at once, so for a moment the layout
+    /// holds the new window and the old picture. A picture that leaves room
+    /// above itself is as wide as its window; one that is not was drawn for
+    /// another shape of window, and a band measured from it would lie across
+    /// the game.
+    private static func spansWidth(_ picture: CGRect, of bounds: CGRect) -> Bool {
+        abs(picture.minX - bounds.minX) < 1 && abs(picture.width - bounds.width) < 1
+            && picture.maxY <= bounds.maxY + 1
     }
 
     /// Gap left between the picture's bottom edge and the cluster when the

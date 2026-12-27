@@ -42,8 +42,10 @@ overlay to remain visible even when input devices are connected.
       is gone while it is up; a finger on the strip steers as it would with
       no strip there. Upright (closed Duo, iPhone, iPad, Duo flat and tall):
       the same map in the band above the picture. Turned on its side
-      mid-session: the corner minimap of the previous item, and back
- (previously silently did
+      mid-session: the corner minimap of the previous item, and back. A
+      square room is square on the strip, as on the full map. Nothing is
+      drawn in either place over the title screen's demo
+- [ ] Weapon prev/next cycles; MAP toggles automap (previously silently did
       nothing — was wired to an unbound button); ≡ opens the menu;
       tapping an item opens it, and the stick + FIRE/USE still navigate it
 - [ ] Weapon-select ring (the default): pressing the bottom centre of the
