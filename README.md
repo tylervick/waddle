@@ -316,7 +316,10 @@ starting it offers that download instead of a session.
 ## Controls
 
 - **Touch:** left side of the screen is a floating movement stick. On-screen
-  buttons: FIRE, USE, weapon prev/next, automap (MAP), and menu (≡). In the
+  buttons: FIRE, USE, weapon prev/next, automap (MAP), and menu (≡). With
+  Show Minimap on in Settings, the minimap in the picture's top-left corner
+  takes MAP's place: tap it to open the full map, and tap the MAP button
+  that stands there while the map is up to close it. In the
   engine's menus, tap an item to choose it and drag a slider to set it; a
   Y/N prompt shows Yes/No buttons; tap the title screen to open the menu.
   Walking

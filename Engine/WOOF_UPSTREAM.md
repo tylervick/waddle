@@ -1228,6 +1228,31 @@ only ever runs once):
   `MenuStateAcrossSessionsTests.testEpisodeMenuListsTheMapSetsOwnEpisodeFirst`
   and `testEpisodeOrderForOtherKindsOfMapSet` are the checks.
 
+- `st_stuff.c` `DrawMiniMap` (issue #754), `#ifdef WOOF_IOS`, with its
+  bookkeeping in `woof_ios.c` -- two calls in one
+  block, made only when the widget is really drawn. A list measures its
+  members in a dry pass from (0, 0), where the coordinates are relative to
+  the list and not places in the picture, so that pass is left as upstream
+  has it. `WoofIOS_ClampMinimapOrigin` moves the widget's
+  top-left right and down to the window point the app named with
+  `WoofIOS_SetMinimapOrigin` (the safe area's corner, a margin in), never
+  left or up from where the status bar data put it and never out of the
+  picture: upstream draws it 2 units from the picture's edge, which on a
+  closed iPhone Duo on its side is under the system's status column and on
+  an upright phone is against the glass. `WoofIOS_NoteMinimapDrawn` then records where, in window points;
+  `WoofIOS_MarkFrameDrawn` turns that into "the last finished frame drew a
+  minimap here", which `WoofIOS_GetMinimapRect` answers. The app lays its
+  MAP button over that rect (`MinimapStandIn`), so it must be the frame's
+  truth and not a prediction: the widget is absent in strict mode, with a
+  WAD whose own SBARDEF has none, and while the full map is up. The status
+  bar data (`base/all-all/sbardef.json`, `sbhuddef.json`) is upstream's,
+  unchanged, and the setting itself is upstream's (`minimap` in `woof.cfg`,
+  off by default); the app writes it from Settings.
+  `MinimapMapButtonTests` (UI) is the end-to-end check. On a re-vendor,
+  keep both calls inside `if (!dry)`: the size a list measures for the
+  minimap is the widget's own, and the clamp moves it only after the list
+  has placed it.
+
 Related (not upstream files): `Scripts/build-engine.sh` passes
 `-DCMAKE_FIND_ROOT_PATH="$OUT/$platform"` in addition to
 `-DCMAKE_PREFIX_PATH`. When `CMAKE_SYSTEM_NAME=iOS`, CMake restricts

@@ -27,6 +27,14 @@ overlay to remain visible even when input devices are connected.
       direction of the finger and stops when the finger stops; a two-finger
       spread zooms in and a pinch zooms out; lifting a finger mid-drag does
       not leave the map drifting
+- [ ] With Show Minimap on in Settings: the minimap is in the picture's
+      top-left corner, clear of the notch and the rounded corner, in every
+      pose; there is no MAP button; a tap on the minimap opens the full map
+      and does not move the player; a MAP button then stands where the
+      minimap was and closes the map; with the engine's strict mode on, or
+      a WAD whose status bar has no minimap, MAP is the ordinary button in
+      its usual (or player-chosen) place. With the switch off, nothing
+      differs from before
 - [ ] Weapon prev/next cycles; MAP toggles automap (previously silently did
       nothing — was wired to an unbound button); ≡ opens the menu;
       tapping an item opens it, and the stick + FIRE/USE still navigate it

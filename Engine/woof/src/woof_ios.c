@@ -5,6 +5,7 @@
 #include "woof_ios.h"
 
 #include <locale.h>
+#include <math.h>
 #include <pthread.h>
 #include <setjmp.h>
 #include <stdatomic.h>
@@ -255,6 +256,15 @@ static _Atomic int session_soundfont_loads;
 static uint64_t session_run_started_ns;
 static int64_t session_first_level_frame_ns = -1;
 
+// The corner minimap (#754): see woof_ios.h. All of it runs on the engine's
+// thread, which is the thread the app polls from.
+static bool minimap_origin_set;
+static float minimap_min_x, minimap_min_y;
+static bool minimap_noted;      // drawn in the frame now being built
+static bool minimap_drawn;      // drawn in the last finished frame
+static float minimap_noted_rect[4];
+static float minimap_rect[4];
+
 static void ResetSessionCounters(void)
 {
     atomic_store_explicit(&session_synth_ns, 0, memory_order_relaxed);
@@ -267,6 +277,8 @@ static void ResetSessionCounters(void)
     atomic_store_explicit(&session_underruns, 0, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_load_ns, -1, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_loads, 0, memory_order_relaxed);
+    minimap_noted = false;
+    minimap_drawn = false;
     session_first_level_frame_ns = -1;
     session_run_started_ns = SDL_GetTicksNS();
 }
@@ -308,8 +320,71 @@ void WoofIOS_CountSoundFontLoad(uint64_t ns)
     atomic_fetch_add_explicit(&session_soundfont_loads, 1, memory_order_relaxed);
 }
 
+void WoofIOS_SetMinimapOrigin(float min_x, float min_y)
+{
+    minimap_min_x = min_x;
+    minimap_min_y = min_y;
+    minimap_origin_set = true;
+}
+
+void WoofIOS_ClampMinimapOrigin(int *x, int *y, int w, int h, int deltaw,
+                                int unscaledw)
+{
+    extern boolean I_PictureRectInWindow(float *, float *, float *, float *);
+    float px, py, pw, ph;
+    if (!minimap_origin_set || unscaledw <= 0
+        || !I_PictureRectInWindow(&px, &py, &pw, &ph))
+    {
+        return;
+    }
+    const int min_x =
+        (int)ceilf((minimap_min_x - px) / pw * unscaledw) - deltaw;
+    const int min_y = (int)ceilf((minimap_min_y - py) / ph * 200.0f);
+    // Never out of the picture, and never back to the left of or above
+    // where the status bar data put it.
+    const int max_x = MAX(*x, unscaledw - deltaw - w);
+    const int max_y = MAX(*y, 200 - h);
+    *x = MIN(MAX(*x, min_x), max_x);
+    *y = MIN(MAX(*y, min_y), max_y);
+}
+
+void WoofIOS_NoteMinimapDrawn(int x, int y, int w, int h, int deltaw,
+                              int unscaledw)
+{
+    extern boolean I_PictureRectInWindow(float *, float *, float *, float *);
+    float px, py, pw, ph;
+    if (unscaledw <= 0 || !I_PictureRectInWindow(&px, &py, &pw, &ph))
+    {
+        return;
+    }
+    minimap_noted_rect[0] = px + (float)(x + deltaw) / unscaledw * pw;
+    minimap_noted_rect[1] = py + (float)y / 200.0f * ph;
+    minimap_noted_rect[2] = (float)w / unscaledw * pw;
+    minimap_noted_rect[3] = (float)h / 200.0f * ph;
+    minimap_noted = true;
+}
+
+bool WoofIOS_GetMinimapRect(float *x, float *y, float *w, float *h)
+{
+    if (!minimap_drawn)
+    {
+        return false;
+    }
+    *x = minimap_rect[0];
+    *y = minimap_rect[1];
+    *w = minimap_rect[2];
+    *h = minimap_rect[3];
+    return true;
+}
+
 void WoofIOS_MarkFrameDrawn(bool in_level)
 {
+    minimap_drawn = minimap_noted && in_level;
+    if (minimap_drawn)
+    {
+        memcpy(minimap_rect, minimap_noted_rect, sizeof(minimap_rect));
+    }
+    minimap_noted = false;
     if (in_level && session_first_level_frame_ns < 0)
     {
         session_first_level_frame_ns =
