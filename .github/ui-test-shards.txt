@@ -54,6 +54,7 @@
 1 HalfOpenLayoutTests
 1 HiddenGamesScreenTests
 1 LegacySaveLoadTests
+1 MapStripScreenTests
 1 MenuRowsTests
 1 MenuStateAcrossSessionsTests
 1 MinimapMapButtonTests

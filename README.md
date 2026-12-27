@@ -319,7 +319,9 @@ starting it offers that download instead of a session.
   buttons: FIRE, USE, weapon prev/next, automap (MAP), and menu (≡). With
   Show Minimap on in Settings, the minimap in the picture's top-left corner
   takes MAP's place: tap it to open the full map, and tap the MAP button
-  that stands there while the map is up to close it. In the
+  that stands there while the map is up to close it. Where there is room
+  outside the picture (a Duo standing half open, any upright window) the
+  map is drawn there instead, takes no touches, and MAP stays a button. In the
   engine's menus, tap an item to choose it and drag a slider to set it; a
   Y/N prompt shows Yes/No buttons; tap the title screen to open the menu.
   Walking

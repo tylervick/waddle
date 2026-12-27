@@ -245,6 +245,8 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(verbatim: String(cString: WoofIOS_DebugAutomapBounds()))
                     .accessibilityIdentifier("automapBoundsLabel")
+                Text(verbatim: String(cString: WoofIOS_DebugMapStrip()))
+                    .accessibilityIdentifier("mapStripLabel")
                 Text(verbatim: String(cString: WoofIOS_DebugSessionEntryState()))
                     .accessibilityIdentifier("sessionEntryStateLabel")
                 Text(verbatim: String(cString: WoofIOS_DebugDehNow()))
