@@ -175,11 +175,8 @@ struct PlayerSettingsView: View {
             }
             // In the lower half of a half-open iPhone Duo it is pushed like
             // the other rows' screens: a sheet covers the window, and there
-            // that is across the fold (issue #429).
-            .sheet(isPresented: inTwoHalves ? .constant(false) : controlFeelShown) {
-                ControlFeelView(presentation: shown)
-                    .environment(\.panelHost, host)
-            }
+            // that is across the fold (issue #429). Its sheet is on the
+            // stack, below.
             .navigationDestination(isPresented: inTwoHalves ? controlFeelShown : .constant(false)) {
                 ControlFeelView(presentation: shown, isPushed: true)
             }
@@ -196,6 +193,16 @@ struct PlayerSettingsView: View {
                 #endif
                 }
             }
+        }
+        // On the stack, not on the form inside it (issue #759). A sheet
+        // attached inside a `NavigationStack` has its content made again
+        // when the app returns to the foreground and when the window
+        // changes size, and what that content presents goes down with it:
+        // the layout editor left the screen and came back
+        // (docs/learnings/a-sheet-attached-inside-a-navigation-stack-is-rebuilt.md).
+        .sheet(isPresented: inTwoHalves ? .constant(false) : controlFeelShown) {
+            ControlFeelView(presentation: shown)
+                .environment(\.panelHost, host)
         }
     }
 

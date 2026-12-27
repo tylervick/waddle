@@ -102,6 +102,49 @@ final class TouchLayoutEditorTests: XCTestCase {
         return readings.count
     }
 
+    /// The handle on the selected control's corners (issue #746). A plain
+    /// view with the adjustable trait, so asked for by its identifier and
+    /// not by a type.
+    @MainActor
+    private func sizeHandle(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "layoutEditorSizeHandle").firstMatch
+    }
+
+    /// The chip's number: the selected control's size, "100 percent".
+    @MainActor
+    private func chipSize(in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts["layoutEditorChipSize"]
+    }
+
+    /// Resizes the selected control by a press-and-drag from its handle
+    /// to `ratio` times as far from the centre of `control`, which is what
+    /// the size follows. `farOut` and `toTheCentre` go far past the end of
+    /// the range, so that the control stops at it however much of the
+    /// touch's travel arrives; anything between is as exact as a
+    /// synthesized drag is, and is read back by whoever asked.
+    ///
+    /// The canvas owns the touch, as it does a drag of a control, so this
+    /// is coordinates and not the element.
+    @MainActor
+    private func pullHandle(of control: XCUIElement, by ratio: CGFloat, in app: XCUIApplication,
+                            file: StaticString = #filePath, line: UInt = #line) {
+        let handle = sizeHandle(in: app)
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), "no size handle: nothing is selected",
+                      file: file, line: line)
+        let frame = control.frame, grab = handle.frame, window = app.windows.firstMatch.frame
+        var to = CGPoint(x: frame.midX + (grab.midX - frame.midX) * ratio,
+                         y: frame.midY + (grab.midY - frame.midY) * ratio)
+        to.x = min(max(to.x, window.minX + 4), window.maxX - 4)
+        to.y = min(max(to.y, window.minY + 4), window.maxY - 4)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: grab.midX, dy: grab.midY))
+            .press(forDuration: 0.3, thenDragTo: origin.withOffset(CGVector(dx: to.x, dy: to.y)))
+    }
+
+    /// Far enough out for any control's largest size (160 from 44 is 3.6
+    /// times), and the control's own centre for its smallest.
+    private let farOut: CGFloat = 4, toTheCentre: CGFloat = 0
+
     /// Opens the layouts menu (issue #677), does `work` in it, and closes
     /// it by a tap outside.
     @MainActor
@@ -284,7 +327,9 @@ final class TouchLayoutEditorTests: XCTestCase {
     /// End to end for issue #647: a button resized in the editor is that
     /// size in the next session after a relaunch, is pressed by a touch
     /// inside its new circle and not by one outside it, and Reset puts the
-    /// size back. FIRE is made as big as the slider goes and USE as small.
+    /// size back. FIRE is made as big as its handle pulls it and USE as
+    /// small (issue #746: the handle on the control's corners is what
+    /// resizes, where the card's slider did).
     ///
     /// The in-game frames are compared with the frames the editor showed,
     /// not with numbers: the two share `TouchOverlayLayout`, and its scale
@@ -306,13 +351,15 @@ final class TouchLayoutEditorTests: XCTestCase {
         openLayoutEditor(app)
         let editorFire = app.buttons["layoutEditor.fireButton"]
         let editorUse = app.buttons["layoutEditor.useButton"]
-        let slider = app.sliders["layoutEditorSizeSlider"]
+        let handle = sizeHandle(in: app)
+        let size = chipSize(in: app)
         let fireBefore = editorFire.frame
         let useBefore = editorUse.frame
-        XCTAssertFalse(slider.exists, "a size slider with no button selected")
+        XCTAssertFalse(handle.exists, "a size handle with no button selected")
+        XCTAssertFalse(size.exists, "a chip with no button selected")
 
         // Out of the corner first, so that FIRE at full size has room and
-        // covers nothing. The drag selects it, which brings up the slider.
+        // covers nothing. The drag selects it, which brings up the handle.
         let origin = app.coordinate(withNormalizedOffset: .zero)
         let from = origin.withOffset(CGVector(dx: fireBefore.midX, dy: fireBefore.midY))
         // In FIRE's own widths, not points: the controls and the gaps
@@ -320,8 +367,9 @@ final class TouchLayoutEditorTests: XCTestCase {
         // an iPad's FIRE on top of the weapon buttons.
         from.press(forDuration: 0.3, thenDragTo: from.withOffset(
             CGVector(dx: -1.5 * fireBefore.width, dy: -2.8 * fireBefore.width)))
-        XCTAssertTrue(slider.waitForExistence(timeout: 5), "dragging FIRE did not offer its size")
-        slide(slider, to: 1)
+        XCTAssertTrue(handle.waitForExistence(timeout: 5), "dragging FIRE did not offer its size")
+        XCTAssertEqual(size.value as? String, "100 percent")
+        pullHandle(of: editorFire, by: farOut, in: app)
 
         let fireAfter = editorFire.frame
         let range = (min: 44.0, max: 160.0), base = (fire: 84.0, use: 64.0)
@@ -329,10 +377,13 @@ final class TouchLayoutEditorTests: XCTestCase {
                        "FIRE is not at the largest size: \(fireAfter) from \(fireBefore)")
         XCTAssertEqual(fireAfter.width, fireAfter.height, accuracy: 0.5)
 
-        // A tap selects USE where it stands, and the slider is now USE's.
+        XCTAssertEqual(size.value as? String, "190 percent", "the chip does not say what is drawn")
+
+        // A tap selects USE where it stands, and the handle is now USE's.
         origin.withOffset(CGVector(dx: useBefore.midX, dy: useBefore.midY)).tap()
-        XCTAssertTrue(slider.waitForExistence(timeout: 5))
-        slide(slider, to: 0)
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        XCTAssertEqual(size.label, "Use size")
+        pullHandle(of: editorUse, by: toTheCentre, in: app)
         let useAfter = editorUse.frame
         // The smallest size is the range's, scaled as the default is, and
         // never under 44 pt on screen: on a phone narrower than the layout's
@@ -354,27 +405,28 @@ final class TouchLayoutEditorTests: XCTestCase {
                        "resizing USE changed FIRE")
 
         // A button that is drawn under 44 pt untouched, as the 48 pt ones
-        // are on a phone, does not grow when its slider is taken to the
-        // bottom (review of #648: it went from 42.7 pt to 44 pt and read
+        // are on a phone, does not grow when its handle is pulled all the
+        // way in (review of #648: it went from 42.7 pt to 44 pt and read
         // 92%). On an iPad it starts over 44 pt and shrinks.
         let editorWeaponPrev = app.buttons["layoutEditor.weaponPrevButton"]
         let prevBefore = editorWeaponPrev.frame
         origin.withOffset(CGVector(dx: prevBefore.midX, dy: prevBefore.midY)).tap()
-        XCTAssertTrue(slider.waitForExistence(timeout: 5))
-        // Up first: 48 is near the bottom of the slider already (3% along
-        // on an iPad), and the way down has to be far enough to show that
-        // this slider is this button's.
-        slide(slider, to: 0.5)
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        XCTAssertEqual(size.label, "Previous weapon size")
+        // Out first: 48 is at or near the bottom of the range already, and
+        // the way in has to be far enough to show that this handle is this
+        // button's.
+        pullHandle(of: editorWeaponPrev, by: 2, in: app)
         XCTAssertGreaterThan(editorWeaponPrev.frame.width, prevBefore.width + 8,
-                             "the slider is not the previous-weapon button's")
-        slide(slider, to: 0)
+                             "the handle is not the previous-weapon button's")
+        pullHandle(of: editorWeaponPrev, by: toTheCentre, in: app)
         let prevAfter = editorWeaponPrev.frame
         XCTAssertLessThanOrEqual(prevAfter.width, prevBefore.width + 0.01,
-                                 "sliding to the smallest size made the button bigger: \(prevBefore) to \(prevAfter)")
+                                 "pulling to the smallest size made the button bigger: \(prevBefore) to \(prevAfter)")
         XCTAssertEqual(prevAfter.width, min(prevBefore.width, max(prevBefore.width * range.min / 48, 44)),
                        accuracy: 0.5, "the previous-weapon button is not at the smallest size")
         if prevBefore.width < 44 {
-            XCTAssertEqual(slider.value as? String, "100 percent", "the card does not say what is drawn")
+            XCTAssertEqual(size.value as? String, "100 percent", "the chip does not say what is drawn")
         }
 
         // Back to USE, so the screenshot shows the one that was shrunk.
@@ -452,13 +504,19 @@ final class TouchLayoutEditorTests: XCTestCase {
         app.buttons["layoutEditorDoneButton"].tap()
     }
 
-    /// Issue #678: a tap on a button opens its card beside it, and the card
-    /// is where it is changed. The card is off the button before its slider
-    /// is touched and after it has been taken to the end, the size grows
-    /// where the button stands, each touch of the slider is one step, the
-    /// arrows go on to the next button, and Reset puts one button back.
+    /// Issue #746, where issue #678's card was: a tap on a button puts four
+    /// corners and a handle on it and a chip beside it. The chip is off the
+    /// button when it comes up and after the handle has pulled the button
+    /// to its largest, the size grows where the button stands and the chip
+    /// says it, one pull is one step, the chip's slider is the button's
+    /// opacity, and Reset puts one button back.
+    ///
+    /// The card's arrows are VoiceOver actions on the chip now, which a UI
+    /// test has no way to perform: `TouchLayoutEditorChipTests` holds
+    /// their order. Here another button is chosen as a player chooses it,
+    /// by a tap.
     @MainActor
-    func testTheCardChangesTheButtonItStandsBeside() throws {
+    func testTheChipAndTheHandleChangeTheButtonTheyStandBeside() throws {
         let app = launchClean()
         addTeardownBlock {
             let cleanup = XCUIApplication()
@@ -469,58 +527,102 @@ final class TouchLayoutEditorTests: XCTestCase {
         }
         openLayoutEditor(app)
         let editorFire = app.buttons["layoutEditor.fireButton"]
-        let name = app.staticTexts["layoutEditorCardName"]
-        let slider = app.sliders["layoutEditorSizeSlider"]
+        let size = chipSize(in: app)
+        let handle = sizeHandle(in: app)
+        let opacity = app.sliders["layoutEditorOpacitySlider"]
         let undo = app.buttons["layoutEditorUndoButton"]
-        let reset = app.buttons["layoutEditorCardReset"]
+        let reset = app.buttons["layoutEditorChipReset"]
         let before = editorFire.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
         attachScreenshot(named: "editor-1-at-rest")
-        XCTAssertFalse(name.exists, "a card with nothing selected")
+        XCTAssertFalse(size.exists, "a chip with nothing selected")
+        XCTAssertFalse(handle.exists, "a handle with nothing selected")
+        // What the card was made of is gone.
+        for gone in ["layoutEditorCardName", "layoutEditorCardNext", "layoutEditorCardPrevious",
+                     "layoutEditorCardReset", "layoutEditorSizeSlider"] {
+            XCTAssertFalse(app.descendants(matching: .any).matching(identifier: gone).firstMatch.exists, gone)
+        }
 
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: before.midX, dy: before.midY)).tap()
-        XCTAssertTrue(name.waitForExistence(timeout: 5), "a tap on FIRE opened no card")
-        XCTAssertEqual(name.label, "Fire")
+        origin.withOffset(CGVector(dx: before.midX, dy: before.midY)).tap()
+        XCTAssertTrue(size.waitForExistence(timeout: 5), "a tap on FIRE brought up no chip")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "layoutEditorChip").firstMatch.exists)
+        XCTAssertEqual(size.label, "Fire size")
+        XCTAssertEqual(size.value as? String, "100 percent")
+        XCTAssertTrue(handle.exists, "a tap on FIRE put no handle on it")
+        XCTAssertEqual(handle.label, "Size")
+        XCTAssertEqual(handle.value as? String, "100 percent")
+        XCTAssertEqual(reset.label, "Reset Fire")
         XCTAssertFalse(undo.isEnabled, "choosing a button is a step")
         XCTAssertFalse(reset.isEnabled, "Reset is offered for a button nothing has been done to")
-        func cardIsClear(of frame: CGRect, _ when: String) {
-            for part in [name.frame, slider.frame, reset.frame] {
-                XCTAssertFalse(part.intersects(frame), "the card is over FIRE \(when): \(part) on \(frame)")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "layoutEditorCardName").firstMatch.exists)
+        let window = app.windows.firstMatch.frame
+        func chipIsClear(of frame: CGRect, _ when: String) {
+            for part in [size.frame, opacity.frame, reset.frame] {
+                XCTAssertFalse(part.intersects(frame), "the chip is over FIRE \(when): \(part) on \(frame)")
+                XCTAssertTrue(window.contains(part), "the chip is cut off \(when): \(part)")
             }
         }
-        cardIsClear(of: before, "when it opens")
+        chipIsClear(of: before, "when it comes up")
+        // The handle is on the corner of FIRE's square nearest the middle.
+        let corner = CGPoint(x: before.midX > window.midX ? before.minX - 5 : before.maxX + 5,
+                             y: before.midY > window.midY ? before.minY - 5 : before.maxY + 5)
+        XCTAssertEqual(handle.frame.midX, corner.x, accuracy: 1, "the handle is not on the corner")
+        XCTAssertEqual(handle.frame.midY, corner.y, accuracy: 1, "the handle is not on the corner")
         attachScreenshot(named: "editor-2-selected")
 
-        let touches = slide(slider, to: 1)
+        pullHandle(of: editorFire, by: farOut, in: app)
         let grown = editorFire.frame
         XCTAssertEqual(grown.width / before.width, 160.0 / 84, accuracy: 0.08, "FIRE is not at its largest")
-        cardIsClear(of: grown, "once it has grown")
-        XCTAssertTrue(app.staticTexts["layoutEditorCardWarning"].exists
-                        || app.otherElements["layoutEditorCardWarning"].exists,
-                      "FIRE at its largest covers its neighbours, and the card does not say so")
-        attachScreenshot(named: "editor-4-resizing")
+        XCTAssertTrue(size.waitForExistence(timeout: 5), "the chip did not come back when the finger lifted")
+        XCTAssertEqual(size.value as? String, "190 percent")
+        XCTAssertEqual(handle.value as? String, "190 percent")
+        chipIsClear(of: grown, "once it has grown")
+        attachScreenshot(named: "editor-4-resized")
 
+        // One pull, one step.
+        XCTAssertTrue(undo.isEnabled, "nothing to undo after a pull")
+        undo.tap()
+        XCTAssertEqual(editorFire.frame.width, before.width, accuracy: 0.5, "one Undo did not take the pull back")
+        XCTAssertFalse(undo.isEnabled, "the pull was more than one step")
+        XCTAssertEqual(size.value as? String, "100 percent")
+
+        // The chip's slider is the opacity, and each touch of it is one
+        // step, however many values the thumb passed
+        // (docs/learnings/a-stepped-slider-reports-an-edit-for-every-step.md).
+        XCTAssertEqual(opacity.value as? String, "100 percent")
+        let touches = slide(opacity, to: 0)
+        XCTAssertEqual(opacity.value as? String, "40 percent", "the slider's left end is not the faintest")
+        XCTAssertEqual(editorFire.frame.width, before.width, accuracy: 0.5, "the opacity slider resized FIRE")
+        attachScreenshot(named: "editor-3-faint")
         var steps = 0
         while undo.isEnabled, steps < 20 {
             undo.tap()
             steps += 1
         }
         XCTAssertEqual(steps, touches, "\(touches) touches of the slider were \(steps) steps")
-        XCTAssertEqual(editorFire.frame.width, before.width, accuracy: 0.5)
+        XCTAssertEqual(opacity.value as? String, "100 percent")
 
-        app.buttons["layoutEditorCardNext"].tap()
-        XCTAssertEqual(name.label, "Use", "the arrow did not go on to the next button")
-        app.buttons["layoutEditorCardPrevious"].tap()
-        XCTAssertEqual(name.label, "Fire")
-        slide(slider, to: 0)
+        // Another button, and back.
+        let use = app.buttons["layoutEditor.useButton"].frame
+        origin.withOffset(CGVector(dx: use.midX, dy: use.midY)).tap()
+        XCTAssertEqual(size.label, "Use size", "a tap on USE did not hand it the chip")
+        let fire = editorFire.frame
+        origin.withOffset(CGVector(dx: fire.midX, dy: fire.midY)).tap()
+        XCTAssertEqual(size.label, "Fire size")
+
+        // Smaller and fainter, and Reset puts both back.
+        pullHandle(of: editorFire, by: toTheCentre, in: app)
         XCTAssertLessThan(editorFire.frame.width, before.width - 4)
         XCTAssertTrue(reset.isEnabled)
+        slide(opacity, to: 0)
         reset.tap()
         XCTAssertEqual(editorFire.frame.width, before.width, accuracy: 0.5, "Reset did not restore FIRE's size")
+        XCTAssertEqual(opacity.value as? String, "100 percent", "Reset did not restore FIRE's opacity")
         XCTAssertFalse(reset.isEnabled)
 
         // The layouts menu, for the picture and to see that it fits.
         inLayoutsMenu(app) {
-            XCTAssertFalse(slider.exists, "the card is up under the layouts menu")
+            XCTAssertFalse(size.exists, "the chip is up under the layouts menu")
             attachScreenshot(named: "editor-5-layouts")
         }
         // Nothing differs from how it opened, so the X just leaves.
@@ -529,8 +631,8 @@ final class TouchLayoutEditorTests: XCTestCase {
     }
 
     /// Issue #676: Undo, Redo and Reset All, end to end. FIRE is
-    /// dragged; Undo shows it back and Redo shows it moved; one touch of
-    /// the size slider is one step; Reset All is a step,
+    /// dragged; Undo shows it back and Redo shows it moved; one pull of
+    /// the size handle is one step; Reset All is a step,
     /// and Undo brings back what it removed; Done saves the moved
     /// place, which a relaunch still has.
     ///
@@ -586,20 +688,16 @@ final class TouchLayoutEditorTests: XCTestCase {
         XCTAssertFalse(redo.isEnabled)
 
         // The drag selected FIRE, and Undo and Redo left that alone: its
-        // slider is still up. One touch of it is one step, however many
-        // sizes the thumb passed, so as many Undos as touches is enough to
-        // have FIRE its first size again, with the drag still in place.
-        let slider = app.sliders["layoutEditorSizeSlider"]
-        XCTAssertTrue(slider.waitForExistence(timeout: 5), "FIRE is no longer selected after Undo and Redo")
-        let touches = slide(slider, to: 1)
+        // handle is still up. One pull of it is one step, however many
+        // sizes it passed, so one Undo is enough to have FIRE its first
+        // size again, with the drag still in place.
+        XCTAssertTrue(sizeHandle(in: app).waitForExistence(timeout: 5),
+                      "FIRE is no longer selected after Undo and Redo")
+        pullHandle(of: editorFire, by: farOut, in: app)
         XCTAssertGreaterThan(editorFire.frame.width, moved.width + 8, "FIRE did not grow")
-        var undos = 0
-        while undos < touches, editorFire.frame.width > moved.width + 0.5 {
-            undo.tap()
-            undos += 1
-        }
+        undo.tap()
         XCTAssertEqual(editorFire.frame.width, moved.width, accuracy: 0.5,
-                       "\(touches) Undos did not take back \(touches) touches of the slider")
+                       "one Undo did not take back one pull of the handle")
         XCTAssertEqual(editorFire.frame.midX, moved.midX, accuracy: 0.5, "undoing the size undid the drag")
         XCTAssertEqual(editorFire.frame.midY, moved.midY, accuracy: 0.5, "undoing the size undid the drag")
         XCTAssertTrue(undo.isEnabled, "the drag is no longer there to undo")
@@ -638,8 +736,8 @@ final class TouchLayoutEditorTests: XCTestCase {
 
     /// At the largest accessibility text size everything is still there and
     /// does what it does at any other (issues #676 and #678): the pill is
-    /// one row, the card opens beside FIRE with a slider that works, and
-    /// the layouts menu fits.
+    /// one row, the chip comes up beside FIRE whole, its handle resizes,
+    /// and the layouts menu fits.
     @MainActor
     func testTheEditorWorksAtTheLargestTextSize() throws {
         let app = launchClean(arguments: ["-UIPreferredContentSizeCategoryName",
@@ -663,17 +761,29 @@ final class TouchLayoutEditorTests: XCTestCase {
 
         let before = editorFire.frame
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: before.midX, dy: before.midY)).tap()
-        let slider = app.sliders["layoutEditorSizeSlider"]
-        XCTAssertTrue(slider.waitForExistence(timeout: 5), "a tap on FIRE opened no card")
-        let reset = app.buttons["layoutEditorCardReset"]
-        for part in [slider, reset, app.staticTexts["layoutEditorCardName"]] {
+        let size = chipSize(in: app)
+        XCTAssertTrue(size.waitForExistence(timeout: 5), "a tap on FIRE brought up no chip")
+        XCTAssertEqual(size.value as? String, "100 percent")
+        let slider = app.sliders["layoutEditorOpacitySlider"]
+        let reset = app.buttons["layoutEditorChipReset"]
+        let chip = app.descendants(matching: .any).matching(identifier: "layoutEditorChip").firstMatch
+        for part in [size, slider, reset, chip] {
             XCTAssertTrue(window.contains(part.frame), "\(part) is cut off at \(part.frame)")
             XCTAssertFalse(part.frame.intersects(before), "\(part) is over FIRE")
         }
-        attachScreenshot(named: "editor-largest-text-card")
-        slide(slider, to: 1)
+        // One capsule, with nothing broken on to a second line.
+        XCTAssertEqual(chip.frame.height, 36, accuracy: 1, "the chip is not one capsule: \(chip.frame)")
+        for part in [size, slider, reset] {
+            XCTAssertTrue(chip.frame.insetBy(dx: -1, dy: -6).contains(part.frame), "\(part) has left the chip")
+        }
+        attachScreenshot(named: "editor-largest-text-chip")
+        pullHandle(of: editorFire, by: farOut, in: app)
         XCTAssertGreaterThan(editorFire.frame.width, before.width + 8, "FIRE did not grow")
-        XCTAssertFalse(slider.frame.intersects(editorFire.frame), "the slider is over FIRE once it has grown")
+        XCTAssertTrue(size.waitForExistence(timeout: 5))
+        for part in [size, slider, reset] {
+            XCTAssertFalse(part.frame.intersects(editorFire.frame), "\(part) is over FIRE once it has grown")
+            XCTAssertTrue(window.contains(part.frame), "\(part) is cut off once FIRE has grown")
+        }
         reset.tap()
         XCTAssertEqual(editorFire.frame.width, before.width, accuracy: 0.5)
         pill[1].tap()
@@ -880,7 +990,9 @@ final class TouchLayoutEditorTests: XCTestCase {
         XCTAssertEqual(editorFire.frame.midX, before.midX, accuracy: 4, "Cancel after a turn kept the drag")
         XCTAssertEqual(editorFire.frame.midY, before.midY, accuracy: 4, "Cancel after a turn kept the drag")
         XCTAssertEqual(editorFire.frame.width, before.width, accuracy: 0.5, "Cancel after a turn kept the size")
-        XCTAssertFalse(app.sliders["layoutEditorSizeSlider"].exists,
+        XCTAssertFalse(chipSize(in: app).exists,
+                       "an editor opened again still has the last one's button selected")
+        XCTAssertFalse(sizeHandle(in: app).exists,
                        "an editor opened again still has the last one's button selected")
 
         // The same again, and saved.
@@ -900,8 +1012,8 @@ final class TouchLayoutEditorTests: XCTestCase {
         app.buttons["layoutEditorCancelButton"].tap()
     }
 
-    /// Drags FIRE by `move` in the open editor and makes it as big as the
-    /// slider goes, turns the device to landscape and back to portrait, and
+    /// Drags FIRE by `move` in the open editor and makes it as big as its
+    /// handle pulls it, turns the device to landscape and back to portrait, and
     /// checks FIRE is where and as big as that left it and not back as the
     /// saved layout has it. Returns FIRE's frame.
     ///
@@ -923,9 +1035,9 @@ final class TouchLayoutEditorTests: XCTestCase {
         XCTAssertEqual(editorFire.frame.midY, before.midY + move.dy, accuracy: 24,
                        "FIRE did not follow the drag vertically")
         // The drag selected FIRE, which is what offers its size.
-        let slider = app.sliders["layoutEditorSizeSlider"]
-        XCTAssertTrue(slider.waitForExistence(timeout: 5), "dragging FIRE did not offer its size")
-        slide(slider, to: 1)
+        let size = chipSize(in: app)
+        XCTAssertTrue(size.waitForExistence(timeout: 5), "dragging FIRE did not offer its size")
+        pullHandle(of: editorFire, by: farOut, in: app)
         let after = editorFire.frame
         XCTAssertGreaterThan(after.width, before.width * 1.5, "FIRE did not grow: \(after) from \(before)")
 
@@ -942,7 +1054,8 @@ final class TouchLayoutEditorTests: XCTestCase {
                        "the upright change shows in the sideways layout: \(sideways) vs \(sidewaysDefault)")
         XCTAssertEqual(sideways.width, sidewaysDefault.width, accuracy: 0.5,
                        "the upright size shows in the sideways layout: \(sideways) vs \(sidewaysDefault)")
-        XCTAssertTrue(slider.waitForExistence(timeout: 5), "FIRE is no longer the button selected after the turn")
+        XCTAssertTrue(size.waitForExistence(timeout: 5), "FIRE is no longer the button selected after the turn")
+        XCTAssertEqual(size.label, "Fire size")
         XCUIDevice.shared.orientation = .portrait
         try requireTurn(toLandscape: false, in: app)
         XCTAssertTrue(uprightNames.contains(shape.label), shape.label)
@@ -955,7 +1068,8 @@ final class TouchLayoutEditorTests: XCTestCase {
                        "turning the device moved FIRE from where it was dragged: \(back) vs \(after), from \(before)")
         XCTAssertEqual(back.width, after.width, accuracy: 1,
                        "turning the device changed FIRE's size: \(back) vs \(after), from \(before)")
-        XCTAssertTrue(slider.waitForExistence(timeout: 5), "FIRE is no longer the button selected after the turns")
+        XCTAssertTrue(size.waitForExistence(timeout: 5), "FIRE is no longer the button selected after the turns")
+        XCTAssertEqual(size.label, "Fire size")
         return back
     }
 

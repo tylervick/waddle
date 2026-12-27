@@ -9,8 +9,11 @@ import SwiftUI
 ///
 /// - one pill at the top (`TouchLayoutEditorToolbar`), in the one band the
 ///   default arrangement leaves empty in both orientations;
-/// - a card beside the selected control (`TouchLayoutEditorCard`), which is
-///   where a control is changed, out of the way while one is dragged;
+/// - a chip beside the selected control (`TouchLayoutEditorChip`): its size
+///   as a number, its opacity and a reset. Out of the way while a control
+///   is dragged, and the number alone while its handle is pulled. The
+///   corners and the handle that mark the control are the canvas's own
+///   (issue #746);
 /// - the layouts menu under the pill (`TouchLayoutEditorLayoutsMenu`),
 ///   which says which of the three layouts is on screen and whether a
 ///   change to it is a change to all of them (issue #677).
@@ -65,8 +68,8 @@ struct TouchLayoutEditorView: View {
                                             hasHinge: draft.hasHinge)
         let here = windows.first(where: \.isOnScreen)?.name ?? ""
         return ZStack(alignment: .top) {
-            if let control = draft.selection, !isCardAway, space.size.width > 0, space.size.height > 0 {
-                TouchLayoutEditorPlacedCard(
+            if let control = draft.selection, !isChipAway, space.size.width > 0, space.size.height > 0 {
+                TouchLayoutEditorPlacedChip(
                     draft: draft, control: control, space: space,
                     chrome: CGRect(x: (space.size.width - pill.width) / 2, y: TouchLayoutEditorToolbar.topPadding,
                                    width: pill.width, height: pill.height))
@@ -109,7 +112,7 @@ struct TouchLayoutEditorView: View {
             .padding(.top, TouchLayoutEditorToolbar.topPadding)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.easeOut(duration: 0.15), value: isCardAway)
+        .animation(.easeOut(duration: 0.15), value: isChipAway)
     }
 
     /// The hint under the pill while nothing is selected. Its own view, so
@@ -128,9 +131,9 @@ struct TouchLayoutEditorView: View {
     /// Between the pill and the hint.
     static let hintSpacing: CGFloat = 10
 
-    /// The card is out of the way while a button is dragged and while the
+    /// The chip is out of the way while a button is dragged and while the
     /// layouts menu is open.
-    private var isCardAway: Bool { draft.isHolding || isShowingLayouts }
+    private var isChipAway: Bool { draft.isHolding || isShowingLayouts }
 
     /// The pill's symbol for the window on screen.
     static func symbol(for window: CGSize, hasHinge: Bool) -> String {
@@ -168,8 +171,8 @@ struct TouchLayoutEditorSpace: Equatable {
 
 /// Hosts the UIKit canvas and keeps the draft's three layouts and the canvas's
 /// working copy equal in both directions: a drag and a pinch report up
-/// through `onChange`, which is how the card follows them (issue #678), and
-/// Undo, Redo, every reset and the card's slider flow down through
+/// through `onChange`, which is how the chip follows them (issue #678), and
+/// Undo, Redo, every reset and the chip's slider flow down through
 /// `updateUIView`. The selection goes both ways the same way. Equality is
 /// checked before writing down so the round trip settles instead of looping.
 ///
@@ -201,7 +204,13 @@ struct TouchLayoutEditorCanvasRepresentable: UIViewRepresentable {
         // A canvas put up after a turn never hears the end of what the one
         // before it was in the middle of.
         draft.isHolding = false
+        draft.isResizing = false
         canvas.onHold = { [draft] in draft.isHolding = $0 }
+        canvas.onPull = { [draft] in draft.isResizing = $0 }
+        // A size stepped by VoiceOver: no touch began it and none ends it.
+        // It is an open step until something else is done, as it was when
+        // the card's slider took the steps.
+        canvas.onAdjust = { [draft] in draft.overrides = $0 }
         canvas.onHinge = { [draft] in draft.hasHinge = $0 }
         canvas.onSelect = { [draft] in draft.selection = $0 }
         canvas.onEnd = { [draft] in

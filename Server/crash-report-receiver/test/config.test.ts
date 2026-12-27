@@ -90,8 +90,30 @@ describe("wrangler.jsonc", () => {
 		expect(config.durable_objects).toStrictEqual({ bindings: [{ name: "DAILY", class_name: "DailyCounter" }] });
 	});
 
-	it("names no repository and holds no token", () => {
-		expect((config.vars as Record<string, string>).REPORT_GITHUB_REPOSITORY).toBe("");
+	it("names the owner's private repository and holds no token", () => {
+		expect((config.vars as Record<string, string>).REPORT_GITHUB_REPOSITORY).toBe("tylervick/waddle-crash-reports");
+		expect(Object.keys(config.vars as object).sort()).toEqual(["DAILY_REPORT_LIMIT", "REPORT_GITHUB_REPOSITORY", "REPORT_RETENTION_DAYS"]);
 		expect(JSON.stringify(config)).not.toMatch(/github_pat_|ghp_|REPORT_GITHUB_TOKEN/);
+	});
+
+	it("answers on crash.waddle.page and on no other address", () => {
+		expect(config.routes).toStrictEqual([{ pattern: "crash.waddle.page", custom_domain: true }]);
+		expect(config.workers_dev).toBe(false);
+		expect(config.preview_urls).toBe(false);
+		expect(config).not.toHaveProperty("route");
+		expect(config).not.toHaveProperty("env");
+	});
+
+	it("keeps a report 30 days, and looks for old ones every hour", () => {
+		expect((config.vars as Record<string, string>).REPORT_RETENTION_DAYS).toBe("30");
+		expect(config.triggers).toStrictEqual({ crons: ["17 * * * *"] });
+	});
+});
+
+describe("the deploy workflow and wrangler.jsonc together", () => {
+	it("the workflow overrides nothing the file sets: no --var, --domain, --route or --name", () => {
+		expect(deployWorkflow).not.toMatch(/--(var|domain|domains|route|routes|name|define|triggers|schedule)\b/);
+		expect(deployWorkflow).not.toMatch(/\bvars\./);
+		expect(deployWorkflow).toMatch(/^\s*npx wrangler deploy\s*$/m);
 	});
 });

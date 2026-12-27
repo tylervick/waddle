@@ -4,13 +4,14 @@ import XCTest
 @testable import Waddle
 
 /// The layout editor's canvas under one finger and two (issue #678): a
-/// finger moves a button and never resizes it, two pinch the selected one
-/// from anywhere, and the rings say what is selected and what it covers.
+/// finger on a button moves it and never resizes it, two pinch the selected
+/// one from anywhere, and the marks say what is selected and what it covers.
+/// What one finger does on the handle is `TouchLayoutEditorMarksTests`'.
 /// The canvas is driven through the entry points its touch handlers call
 /// (`beginDrag`/`continueDrag`/`endDrag` for one finger,
 /// `beginPinch`/`continuePinch`/`endPinch` for two), and through the touch
 /// handlers themselves with a `UITouch` subclass. Where a rule is about the
-/// card or about Undo, the canvas is wired to a draft as
+/// chip or about Undo, the canvas is wired to a draft as
 /// `TouchLayoutEditorCanvasRepresentable` wires it.
 @MainActor
 final class TouchLayoutEditorResizeTests: XCTestCase {
@@ -80,10 +81,16 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
     // MARK: One finger moves, and only moves
 
     /// Every selected button moves when it is dragged from its middle or
-    /// from just inside its ring, at every scale. On a phone the small
-    /// buttons are drawn under 44 pt, and a handle there once took the
-    /// touch and resized them (review of pull request 686).
-    func testEverySelectedButtonMovesWhereverItIsDraggedFrom() {
+    /// from just inside its edge, at every scale, wherever that is outside
+    /// the circle of the handle on its corner; inside that circle the
+    /// touch is the handle's, and resizes (issue #746). On a phone the
+    /// small buttons are drawn under 44 pt, and a handle there once took
+    /// every touch on them (review of pull request 686): this one takes
+    /// its own circle and no more, so the middle and at least seven of the
+    /// eight directions tried here still move the button, and all eight
+    /// where the button is big enough to keep the handle off its edge.
+    func testEverySelectedButtonMovesWhereverItIsDraggedFromOutsideTheHandle() {
+        var handledAnywhere = 0
         for window in Self.windows {
             for control in TouchOverlayControl.allCases {
                 var overrides = TouchOverlayLayoutOverrides.none
@@ -92,13 +99,29 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
                 let view = canvas(overrides: overrides, in: window)
                 view.selection = control
                 view.layoutIfNeeded()
+                var moved = 0, handled = 0
                 for turn in stride(from: CGFloat(0), to: 2 * .pi, by: .pi / 4) {
                     for reach in [CGFloat(0), 0.95] {
                         let name = "\(control.rawValue) in \(window.size), \(reach) out at \(turn)"
                         let before = view.frame(for: control)
                         let grab = CGPoint(x: before.midX + cos(turn) * before.width / 2 * reach,
                                            y: before.midY + sin(turn) * before.width / 2 * reach)
+                        let handle = view.handle.center
+                        if hypot(grab.x - handle.x, grab.y - handle.y) <= 22 {
+                            // The handle's: a pull, which moves nothing.
+                            handled += 1
+                            XCTAssertTrue(view.beginDrag(at: grab), name)
+                            XCTAssertTrue(view.isPulling, name)
+                            view.continueDrag(to: CGPoint(x: grab.x - 12, y: grab.y + 9))
+                            view.continueDrag(to: grab)
+                            view.endDrag()
+                            view.layoutIfNeeded()
+                            assertEqual(view.frame(for: control), before, name)
+                            continue
+                        }
+                        moved += 1
                         XCTAssertTrue(view.beginDrag(at: grab), name)
+                        XCTAssertFalse(view.isPulling, name)
                         view.continueDrag(to: CGPoint(x: grab.x - 12, y: grab.y + 9))
                         view.layoutIfNeeded()
                         assertEqual(view.frame(for: control), before.offsetBy(dx: -12, dy: 9), name)
@@ -108,8 +131,20 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
                         XCTAssertNil(view.overrides.diameter(for: control), name)
                     }
                 }
+                // The middle, and every direction but, at most, the handle's.
+                XCTAssertLessThanOrEqual(handled, 1,
+                                         "\(control.rawValue) in \(window.size): the handle took \(handled) of 16")
+                XCTAssertEqual(moved + handled, 16, "\(control.rawValue) in \(window.size)")
+                // The handle's circle reaches 0.95 of the way out on a
+                // button whose radius is under 45 pt or so, and not on FIRE
+                // on an iPad.
+                let radius = view.frame(for: control).width / 2
+                XCTAssertEqual(handled, (radius + 5) * 2.squareRoot() - radius * 0.95 <= 22 ? 1 : 0,
+                               "\(control.rawValue) in \(window.size), \(radius) pt in radius")
+                handledAnywhere += handled
             }
         }
+        XCTAssertGreaterThan(handledAnywhere, 0, "the premise: the handle was ever in the way")
     }
 
     /// A tap chooses a button, and a finger that taps wanders: under
@@ -140,21 +175,23 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         XCTAssertTrue(draft.canUndo)
     }
 
-    /// The card is out of the way while a finger has a button it was not
+    /// The chip is out of the way while a finger has a button it was not
     /// on before, or moves one; a tap on the selected button leaves it up.
-    func testTheCardIsAwayWhileAButtonIsHeld() {
+    /// (While the handle is pulled it is the number alone:
+    /// `TouchLayoutEditorMarksTests`.)
+    func testTheChipIsAwayWhileAButtonIsHeld() {
         let (draft, view) = wired()
         let fire = center(view.frame(for: .fire))
         view.beginDrag(at: fire)
-        XCTAssertTrue(draft.isHolding, "the card opens under a finger that may be about to drag")
+        XCTAssertTrue(draft.isHolding, "the chip opens under a finger that may be about to drag")
         view.endDrag()
         XCTAssertFalse(draft.isHolding)
 
         view.beginDrag(at: fire)
-        XCTAssertFalse(draft.isHolding, "touching the selected button hid its card")
+        XCTAssertFalse(draft.isHolding, "touching the selected button hid its chip")
         view.continueDrag(to: CGPoint(x: fire.x + 30, y: fire.y))
         XCTAssertTrue(draft.isHolding)
-        // A second finger makes it a pinch, which the card shows the size of.
+        // A second finger makes it a pinch, which the chip shows the size of.
         view.beginPinch(CGPoint(x: fire.x + 30, y: fire.y), CGPoint(x: 300, y: 100))
         XCTAssertFalse(draft.isHolding)
         view.endPinch()
@@ -165,51 +202,55 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
 
     // MARK: What the canvas draws round the buttons
 
-    private func ring(of control: TouchOverlayControl, in view: TouchLayoutEditorCanvas) -> CGColor? {
+    private func border(of control: TouchOverlayControl, in view: TouchLayoutEditorCanvas) -> CGFloat? {
         view.subviews.first {
             $0.accessibilityIdentifier == TouchLayoutEditorCanvas.identifier(for: control)
-        }?.layer.borderColor
+        }?.layer.borderWidth
     }
 
-    private func ghost(in view: TouchLayoutEditorCanvas) -> CAShapeLayer? {
-        view.layer.sublayers?.compactMap { $0 as? CAShapeLayer }.first { $0.lineDashPattern != nil }
-    }
-
-    /// The selected button carries its ring and nothing else at its default
-    /// size; at another, a dashed ring round the same centre shows the
-    /// default. A button it lies over is ringed in red, and no other is.
-    func testTheRingsSayWhatIsSelectedWhatItCoversAndHowBigItWas() throws {
+    /// The selected button carries four corners and nothing else at its
+    /// default size; at another, a dashed square round the same centre
+    /// shows the default. A button it lies over has corners in red, and no
+    /// other has any. No button wears a ring, whatever it is: there is no
+    /// `TouchLayoutEditorStyle.selectedRing` to compare one with (issue
+    /// #746).
+    func testTheMarksSayWhatIsSelectedWhatItCoversAndHowBigItWas() throws {
         let view = canvas()
-        XCTAssertEqual(try XCTUnwrap(ghost(in: view)).isHidden, true)
+        func noRings(_ when: String) {
+            for control in TouchOverlayControl.allCases {
+                XCTAssertEqual(border(of: control, in: view), 0, "\(control.rawValue) wears a ring, \(when)")
+            }
+        }
+        XCTAssertNil(view.marks.selected)
+        XCTAssertNil(view.marks.defaultSize)
+        noRings("with nothing selected")
         view.selection = .fire
         view.layoutIfNeeded()
-        XCTAssertEqual(ring(of: .fire, in: view), TouchLayoutEditorStyle.selectedRing.cgColor)
-        XCTAssertEqual(try XCTUnwrap(ghost(in: view)).isHidden, true, "a dashed ring at the default size")
-        for control in TouchOverlayControl.allCases where control != .fire {
-            XCTAssertEqual(ring(of: control, in: view), TouchLayoutEditorStyle.ring.cgColor, control.rawValue)
-        }
+        XCTAssertEqual(view.marks.selected, view.frame(for: .fire).insetBy(dx: -5, dy: -5))
+        XCTAssertNotNil(view.marks.cornerLayer.path)
+        XCTAssertEqual(view.marks.cornerLayer.fillColor, UIColor.white.cgColor)
+        XCTAssertNil(view.marks.defaultSize, "a dashed square at the default size")
+        XCTAssertEqual(view.marks.overlapped, [])
+        noRings("with FIRE selected")
 
         view.overrides.setDiameter(120, for: .fire)
         view.layoutIfNeeded()
-        let dashed = try XCTUnwrap(ghost(in: view))
-        XCTAssertFalse(dashed.isHidden)
-        let box = try XCTUnwrap(dashed.path).boundingBox
+        let box = try XCTUnwrap(view.marks.defaultSizeLayer.path).boundingBox
         XCTAssertEqual(box.width, 84, accuracy: 0.01)
         XCTAssertEqual(box.midX, view.frame(for: .fire).midX, accuracy: 0.01)
         XCTAssertEqual(box.midY, view.frame(for: .fire).midY, accuracy: 0.01)
-        let covered = Set(TouchLayoutEditorCard.overlapped(by: .fire, in: layout(view.overrides)))
+        let covered = TouchLayoutEditorChip.overlapped(by: .fire, in: layout(view.overrides))
         XCTAssertFalse(covered.isEmpty, "the premise: FIRE at 120 reaches a neighbour")
-        for control in TouchOverlayControl.allCases where control != .fire {
-            XCTAssertEqual(ring(of: control, in: view),
-                           covered.contains(control) ? TouchLayoutEditorStyle.overlappedRing.cgColor
-                                                     : TouchLayoutEditorStyle.ring.cgColor, control.rawValue)
-        }
+        XCTAssertEqual(view.marks.overlapped, covered.map { view.frame(for: $0).insetBy(dx: -5, dy: -5) })
+        XCTAssertEqual(view.marks.overlappedLayer.fillColor, TouchLayoutEditorStyle.overlappedRing.cgColor)
+        XCTAssertNotNil(view.marks.overlappedLayer.path)
+        noRings("with FIRE over its neighbours")
 
         view.selection = nil
-        XCTAssertTrue(dashed.isHidden)
-        for control in TouchOverlayControl.allCases {
-            XCTAssertEqual(ring(of: control, in: view), TouchLayoutEditorStyle.ring.cgColor, control.rawValue)
-        }
+        XCTAssertNil(view.marks.defaultSizeLayer.path)
+        XCTAssertNil(view.marks.cornerLayer.path)
+        XCTAssertNil(view.marks.overlappedLayer.path)
+        noRings("with nothing selected again")
     }
 
     /// VoiceOver chooses a button here by a double tap, by its name. In
@@ -595,13 +636,13 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         XCTAssertEqual([reported, ended, selected], [0, 0, 0])
     }
 
-    // MARK: Rule 7: the slider's range, and on the screen
+    // MARK: Rule 7: the layout's range, and on the screen
 
-    /// However far a pinch goes, the size is one the slider offers
+    /// However far a pinch goes, the size is one the layout offers
     /// for that button in that window, a whole number, and the button is
     /// wholly inside the window: also FIRE, MAP and MENU, which start
     /// against its edges.
-    func testEverySizeAPinchProducesIsInTheSlidersRangeAndOnScreen() {
+    func testEverySizeAPinchProducesIsInTheLayoutsRangeAndOnScreen() {
         for window in Self.windows {
             for control in TouchOverlayControl.allCases {
                 let range = layout(.none, in: window).diameterRange(for: control)
@@ -631,7 +672,7 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         }
     }
 
-    // MARK: Rule 8: the card follows
+    // MARK: Rule 8: the chip follows
 
     private var defaults: UserDefaults!
     private var suite: String!
@@ -660,16 +701,18 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         return (draft, view)
     }
 
-    /// What the card shows for the draft as it stands: where its slider is,
-    /// and the percentage beside it.
-    private func shown(_ draft: TouchLayoutEditorDraft) -> (slider: CGFloat, percent: Int) {
+    /// What the chip shows for the draft as it stands: the size it is
+    /// reading, and the number it says.
+    private func shown(_ draft: TouchLayoutEditorDraft) -> (diameter: CGFloat, percent: Int) {
         let layout = TouchLayoutEditorSpace(size: Self.phoneLandscape.size).layout(draft.overrides)
         guard let control = draft.selection else { return (.nan, 0) }
-        return (TouchLayoutEditorCard.diameter(of: control, in: layout),
-                TouchLayoutEditorCard.percent(of: control, in: layout))
+        return (TouchLayoutEditorChip.diameter(of: control, in: layout),
+                TouchLayoutEditorChip.percent(of: control, in: layout))
     }
 
-    func testTheCardFollowsAPinchAsItHappens() {
+    /// The chip's number follows a pinch as it happens, and the chip is
+    /// whole the while: a pinch is not a pull of the handle.
+    func testTheChipFollowsAPinchAsItHappens() {
         let (draft, view) = wired()
         XCTAssertTrue(view.beginDrag(at: center(view.frame(for: .fire))))
         view.endDrag()
@@ -677,10 +720,12 @@ final class TouchLayoutEditorResizeTests: XCTestCase {
         let first = CGPoint(x: 300, y: 100)
         XCTAssertTrue(view.beginPinch(first, CGPoint(x: 400, y: 100)))
         view.continuePinch(first, CGPoint(x: 450, y: 100))
-        XCTAssertEqual(shown(draft).slider, 126)
+        XCTAssertEqual(shown(draft).diameter, 126)
         XCTAssertEqual(shown(draft).percent, 150)
+        XCTAssertFalse(draft.isHolding, "the chip is away under a pinch")
+        XCTAssertFalse(draft.isResizing, "the chip is the number alone under a pinch")
         view.continuePinch(first, CGPoint(x: 375, y: 100))
-        XCTAssertEqual(shown(draft).slider, 63)
+        XCTAssertEqual(shown(draft).diameter, 63)
         XCTAssertEqual(shown(draft).percent, 75)
         view.endPinch()
     }
