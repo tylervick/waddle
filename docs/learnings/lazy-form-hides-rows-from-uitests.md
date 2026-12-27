@@ -63,3 +63,29 @@ Give the list its own identifier and find it by that:
 were. Where a test must find a container by a child, settle the container's
 frame once before the first drag and drag by coordinate, as
 `DuoLayoutSweepTests.bringIntoView` does.
+
+## A swipe that scrolls the wrong view passes while the row is already built
+
+`scrollTo(row, in: app)` with no `swiping:` swipes the app from the window's
+centre. On an iPad Settings is a column at the window's right (x 656 to 1032
+of 1032), so that swipe scrolls the shelf beside it and the Settings list never
+moves. The call still passed for as long as the row was built without
+scrolling: all ten of the loop's swipes went to the shelf, the closing
+`waitForExistence` found the row, and `tap()` brought it into view by itself
+(job 160867387050, the last green one, shows exactly that).
+
+A row added above is what exposes it. #755 put the Map section (a switch and
+its footer) over Music, at the largest text size the lazy list stopped
+building `musicButton` and `filesButton`, and
+`FilesScreenTests.testARowReadsTheSameAtAnAccessibilityTextSize` and
+`MusicSettingsTests.testThePickerAtTheLargestTextSize` failed on the iPad with
+"never scrolled into view" (run 52039523248, job 160931511953). The failure's
+"App UI hierarchy" attachment showed it in two frames: after ten swipes
+`touchSchemePicker` was still at y 179 and the shelf's `playFreedoom1` was at
+y -104. The app was right; a swipe inside the column reaches every row.
+
+So a red "never scrolled into view" after a pull request adds a row is first a
+question about what the swipe moved. Pass the list: `swiping:
+app.collectionViews["settingsList"]`. The same holds for any `scrollTo` with no
+`swiping:` made while a side panel is open on an iPad; those that remain pass
+only because their rows are built without scrolling.

@@ -124,13 +124,17 @@ final class MusicSettingsTests: XCTestCase {
         let row = app.buttons["musicButton"]
         // A lazy form leaves rows out until they are scrolled to
         // (docs/learnings/lazy-form-hides-rows-from-uitests.md).
-        scrollTo(row, in: app, maxSwipes: 10)
+        // The list itself is dragged, not the app: on an iPad Settings is a
+        // column at the window's right, and a swipe from the window's centre
+        // scrolls the shelf beside it (run 52039523248). By slow drags, so
+        // the row is not thrown under the navigation bar (run 52067405440).
+        dragIntoView(row, in: app, dragging: app.collectionViews["settingsList"])
         attachScreenshot(app, "7-settings-row-largest-text")
         row.tap()
         XCTAssertTrue(screen(app).waitForExistence(timeout: 5), "Music never appeared")
         attachScreenshot(app, "8-picker-largest-text-top")
         let alpha = option(app, "FluidSynth: Alpha.sf2")
-        scrollTo(alpha, in: app, maxSwipes: 10)
+        scrollTo(alpha, in: app, swiping: screen(app), maxSwipes: 10)
         XCTAssertTrue(alpha.isSelected)
         XCTAssertEqual(alpha.label, "Alpha.sf2", "the name does not read as the file's")
         attachScreenshot(app, "9-picker-largest-text-soundfonts")
