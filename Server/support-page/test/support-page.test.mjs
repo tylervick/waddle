@@ -12,6 +12,11 @@ const page = read("../public/index.html");
 const headers = read("../public/_headers");
 const deployWorkflow = read("../../../.github/workflows/deploy-support-page.yml");
 
+/** The deploy sets this. A promise that waits for another pull request is
+ * skipped until then on a pull request, and stops the deploy, so the page
+ * cannot go public with a promise nothing keeps. */
+const deploying = process.env.REQUIRE_PROMISES === "1";
+
 /** JSON with comments, as the two wrangler.jsonc files are written. */
 const parseJSONC = (text) =>
 	JSON.parse(text.split("\n").map((line) => line.replace(/^\s*\/\/.*$/, "").replace(/\s\/\/ .*$/, "")).join("\n"));
@@ -30,13 +35,26 @@ test("crash reports are kept as long as the page says", (t) => {
 	assert.ok(said, "the page does not say how many days");
 	const configured = receiver.vars.REPORT_RETENTION_DAYS;
 	// Until the receiver deletes reports (pull request 762) there is nothing
-	// to compare with. The deploy sets this variable, so the page cannot go
-	// public with a promise nothing keeps.
-	if (configured === undefined && process.env.REQUIRE_RETENTION !== "1") {
+	// to compare with.
+	if (configured === undefined && !deploying) {
 		t.skip("the receiver has no REPORT_RETENTION_DAYS yet");
 		return;
 	}
 	assert.equal(said, configured, "the page's days and the receiver's REPORT_RETENTION_DAYS differ");
+});
+
+test("testers' TestFlight feedback goes where the page says", (t) => {
+	assert.match(page, /are kept in a private GitHub repository/);
+	const workflow = read("../../../.github/workflows/testflight-feedback.yml");
+	// Until pull request 764 the digest is a public issue in this repository.
+	if (/DIGEST_REPO: \$\{\{ github\.repository \}\}/.test(workflow) && !deploying) {
+		t.skip("testers' feedback is still posted publicly");
+		return;
+	}
+	assert.match(workflow, /^ +DIGEST_REPO: tylervick\/waddle-crash-reports$/m);
+	assert.doesNotMatch(workflow, /issues: write/);
+	// The script itself refuses a repository that is not private.
+	assert.match(read("../../../Scripts/testflight-feedback-digest.sh"), /--jq \.private/);
 });
 
 test("the page loads nothing but its own files, and runs no script", () => {
@@ -79,5 +97,5 @@ test("the deploy starts by hand only, and runs these tests first", () => {
 	const tests = deployWorkflow.indexOf("run: node --test");
 	assert.ok(tests > 0);
 	assert.ok(deployWorkflow.indexOf("wrangler deploy --config") > tests);
-	assert.match(deployWorkflow, /REQUIRE_RETENTION: "1"/);
+	assert.match(deployWorkflow, /REQUIRE_PROMISES: "1"/);
 });

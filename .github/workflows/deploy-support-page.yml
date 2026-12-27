@@ -53,11 +53,12 @@ jobs:
           cache: npm
           cache-dependency-path: Server/crash-report-receiver/package-lock.json
 
-      # Refuses to publish "30 days" while the receiver deletes nothing.
+      # Refuses to publish "30 days" while the receiver deletes nothing, or
+      # "private" while testers' feedback is posted publicly.
       - name: Test what the page says
         working-directory: Server/support-page
         env:
-          REQUIRE_RETENTION: "1"
+          REQUIRE_PROMISES: "1"
         run: node --test
 
       - name: Install the pinned Wrangler

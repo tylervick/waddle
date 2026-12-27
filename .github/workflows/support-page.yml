@@ -14,9 +14,12 @@ on:
       - Server/support-page/**
       - .github/workflows/support-page.yml
       - .github/workflows/deploy-support-page.yml
-      # The page's contact address, and how long it says reports are kept.
+      # The page's contact address, how long it says reports are kept, and
+      # where it says testers' feedback goes.
       - App/Sources/Diagnostics/FeedbackRoutes.swift
       - Server/crash-report-receiver/wrangler.jsonc
+      - .github/workflows/testflight-feedback.yml
+      - Scripts/testflight-feedback-digest.sh
       # Wrangler is pinned there and used from there.
       - Server/crash-report-receiver/package-lock.json
   push:
@@ -27,6 +30,8 @@ on:
       - .github/workflows/deploy-support-page.yml
       - App/Sources/Diagnostics/FeedbackRoutes.swift
       - Server/crash-report-receiver/wrangler.jsonc
+      - .github/workflows/testflight-feedback.yml
+      - Scripts/testflight-feedback-digest.sh
       - Server/crash-report-receiver/package-lock.json
 
 permissions:
