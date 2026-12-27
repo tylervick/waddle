@@ -3,9 +3,9 @@ name: TestFlight Feedback
 # Posts new TestFlight screenshot and crash submissions to a digest issue in
 # the PRIVATE repository tylervick/waddle-crash-reports once a day, so a
 # tester's report reaches a human without anyone remembering to run
-# Scripts/fetch-testflight-feedback.sh (issue #192). The digest issue is also the seen-state: each posted comment carries
-# a hidden marker per submission and the script reads them back before
-# fetching, so a fresh runner never re-reports the backlog and a failed run
+# Scripts/fetch-testflight-feedback.sh (issue #192). The digest issue is also
+# the seen-state: each posted comment carries a hidden marker per submission
+# and the script reads them back before fetching, so a fresh runner never re-reports the backlog and a failed run
 # marks nothing seen. Scripts/testflight-feedback-digest.sh has the full
 # contract; Scripts/test-testflight-feedback-digest.sh pins it.
 #
