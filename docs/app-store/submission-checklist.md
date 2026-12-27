@@ -223,8 +223,9 @@ archiving and refuses a tree it cannot check.
 - [ ] Wait for the build to finish processing (email from App Store
       Connect), then select it on the version page.
 - [ ] Tester feedback needs no pulling: `testflight-feedback.yml` posts new
-      TestFlight screenshot and crash submissions to the pinned digest issue
-      #299 daily, once each (`Scripts/testflight-feedback-digest.sh`). Run
+      TestFlight screenshot and crash submissions to the digest issue in the
+      private `tylervick/waddle-crash-reports` daily, once each
+      (`Scripts/testflight-feedback-digest.sh`). Run
       `Scripts/fetch-testflight-feedback.sh --download DIR` for a listed
       submission's screenshots and crash log.
 

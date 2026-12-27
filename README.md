@@ -168,8 +168,10 @@ the configured team and does not manage the build number. Full procedure:
 [`docs/app-store/submission-checklist.md`](docs/app-store/submission-checklist.md).
 
 Tester feedback comes back on its own: the **TestFlight Feedback** workflow
-posts new screenshot and crash submissions once a day to the pinned digest
-issue [#299](https://github.com/tylervick/waddle/issues/299), once each.
+posts new screenshot and crash submissions once a day to a digest issue in
+the private repository `tylervick/waddle-crash-reports`, once each. They are a
+tester's words, so do not quote them in an issue or pull request here:
+describe the bug instead.
 `Scripts/fetch-testflight-feedback.sh --download DIR` pulls the screenshots
 and crash logs for a submission listed there.
 
