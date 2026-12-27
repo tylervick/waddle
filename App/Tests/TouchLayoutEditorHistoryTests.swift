@@ -6,8 +6,10 @@ import XCTest
 /// Undo and Redo in the layout editor (issue #676): the rules the draft's
 /// history keeps, driven the way the editor drives it. A drag goes through
 /// a real `TouchLayoutEditorCanvas` wired to the draft as
-/// `TouchLayoutEditorCanvasRepresentable` wires it, with no `UITouch`; the
-/// slider and the toolbar's buttons are the draft's own calls.
+/// `TouchLayoutEditorCanvasRepresentable` wires it, with no `UITouch`, and
+/// so does a pull of the handle, which is what changes a size since issue
+/// #746; the opacity slider and the toolbar's buttons are the draft's own
+/// calls.
 @MainActor
 final class TouchLayoutEditorHistoryTests: XCTestCase {
     private static let phoneLandscape = CGRect(x: 0, y: 0, width: 874, height: 402)
@@ -68,17 +70,43 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
         view.endDrag()
     }
 
-    /// One touch of the size slider: the binding is written once for every
-    /// size the thumb passes, and the slider says when the touch is over.
-    private func slide(_ control: TouchOverlayControl, through diameters: [CGFloat],
+    /// One pull of `control`'s handle: finger down on it, a movement for
+    /// each of `diameters`, finger up. The canvas reports once per
+    /// movement, as it does for a drag.
+    private func pull(_ control: TouchOverlayControl, through diameters: [CGFloat],
+                      on view: TouchLayoutEditorCanvas, draft: TouchLayoutEditorDraft,
+                      file: StaticString = #filePath, line: UInt = #line) {
+        draft.selection = control
+        TouchLayoutEditorCanvasRepresentable.update(view, from: draft)
+        view.layoutIfNeeded()
+        let frame = view.frame(for: control), grab = view.handle.center
+        let from = view.overrides.diameter(for: control) ?? control.baseDiameter
+        XCTAssertTrue(view.beginDrag(at: grab), "no pull began on \(control.rawValue)", file: file, line: line)
+        XCTAssertTrue(view.isPulling, "the touch landed on a button", file: file, line: line)
+        for diameter in diameters {
+            let ratio = diameter / from
+            view.continueDrag(to: CGPoint(x: frame.midX + (grab.x - frame.midX) * ratio,
+                                          y: frame.midY + (grab.y - frame.midY) * ratio))
+            view.layoutIfNeeded()
+        }
+        view.endDrag()
+        XCTAssertEqual(draft.overrides.diameter(for: control), diameters.last,
+                       "the pull did not end at the size asked for", file: file, line: line)
+    }
+
+    /// One touch of the opacity slider: the binding is written once for
+    /// every value the thumb passes, and the slider says when the touch is
+    /// over.
+    private func slide(_ control: TouchOverlayControl, through opacities: [CGFloat],
                        draft: TouchLayoutEditorDraft) {
         // A touch is a second after whatever came before it, as a finger's
         // is: edits closer than `slideRejoin` are one touch to the draft.
         let later = draft.now() + 1
         draft.now = { later }
-        draft.slide(began: true)
-        for diameter in diameters { draft.overrides.setDiameter(diameter, for: control) }
-        draft.slide(began: false)
+        draft.selection = control
+        draft.slide(began: true, .opacity)
+        for opacity in opacities { draft.slid { $0.setOpacity(opacity, for: control) } }
+        draft.slide(began: false, .opacity)
     }
 
     // MARK: Rule 1
@@ -181,16 +209,37 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
 
     // MARK: Rule 3
 
-    func testOneTouchOfTheSliderIsOneStepHoweverManySizesItPassed() {
+    /// The size slider is the handle now (issue #746): one pull of it is
+    /// one step, however many sizes it passed.
+    func testOnePullOfTheHandleIsOneStepHoweverManySizesItPassed() {
         let draft = openedDraft()
+        let view = canvas(for: draft)
         let before = draft.overrides
-        draft.selection = .fire
 
-        slide(.fire, through: Array(stride(from: CGFloat(85), through: 130, by: 1)), draft: draft)
+        pull(.fire, through: Array(stride(from: CGFloat(95), through: 130, by: 1)), on: view, draft: draft)
         let afterFirst = draft.overrides
         XCTAssertEqual(afterFirst.diameter(for: .fire), 130)
-        slide(.fire, through: Array(stride(from: CGFloat(129), through: 60, by: -1)), draft: draft)
+        pull(.fire, through: Array(stride(from: CGFloat(120), through: 60, by: -1)), on: view, draft: draft)
         XCTAssertEqual(draft.overrides.diameter(for: .fire), 60)
+
+        draft.undo()
+        XCTAssertEqual(draft.overrides, afterFirst, "the second pull was not one step")
+        draft.undo()
+        XCTAssertEqual(draft.overrides, before, "the first pull was not one step")
+        XCTAssertFalse(draft.canUndo)
+    }
+
+    /// And the slider the chip still has keeps the rule: one touch of the
+    /// opacity slider is one step, however many values it passed.
+    func testOneTouchOfTheSliderIsOneStepHoweverManyValuesItPassed() {
+        let draft = openedDraft()
+        let before = draft.overrides
+
+        slide(.fire, through: Array(stride(from: CGFloat(0.99), through: 0.6, by: -0.01)), draft: draft)
+        let afterFirst = draft.overrides
+        XCTAssertEqual(afterFirst.opacity(for: .fire) ?? 0, 0.6, accuracy: 0.0001)
+        slide(.fire, through: Array(stride(from: CGFloat(0.61), through: 0.9, by: 0.01)), draft: draft)
+        XCTAssertEqual(draft.overrides.opacity(for: .fire) ?? 0, 0.9, accuracy: 0.0001)
 
         draft.undo()
         XCTAssertEqual(draft.overrides, afterFirst, "the second touch was not one step")
@@ -199,18 +248,26 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
         XCTAssertFalse(draft.canUndo)
     }
 
-    /// A size changed with no touch to end (VoiceOver's increments report
-    /// none) is still a step, and choosing another button closes it.
+    /// A size changed with no touch to end (VoiceOver's steps of the
+    /// handle report none) is still a step, and choosing another button
+    /// closes it.
     func testSizesChangedWithNoTouchAreAStepPerButton() {
         let draft = openedDraft()
+        let view = canvas(for: draft)
         let before = draft.overrides
-        draft.selection = .fire
-        draft.overrides.setDiameter(90, for: .fire)
-        draft.overrides.setDiameter(96, for: .fire)
+        func step(_ control: TouchOverlayControl, up: Bool) {
+            draft.selection = control
+            TouchLayoutEditorCanvasRepresentable.update(view, from: draft)
+            view.layoutIfNeeded()
+            if up { view.handle.accessibilityIncrement() } else { view.handle.accessibilityDecrement() }
+        }
+        step(.fire, up: true)
+        step(.fire, up: true)
+        XCTAssertEqual(draft.overrides.diameter(for: .fire), 92, "two steps of four from 84")
         XCTAssertTrue(draft.canUndo, "an unfinished change cannot be undone")
         let afterFire = draft.overrides
-        draft.selection = .menu
-        draft.overrides.setDiameter(60, for: .menu)
+        step(.menu, up: true)
+        XCTAssertEqual(draft.overrides.diameter(for: .menu), 50)
 
         draft.undo()
         XCTAssertEqual(draft.overrides, afterFire)
@@ -253,8 +310,8 @@ final class TouchLayoutEditorHistoryTests: XCTestCase {
         let view = canvas(for: draft)
         drag(.fire, by: CGVector(dx: -120, dy: -80), movements: 4, on: view, draft: draft)
         drag(.menu, by: CGVector(dx: -90, dy: 50), movements: 4, on: view, draft: draft)
-        slide(.use, through: [70, 80, 90], draft: draft)
-        slide(.weaponNext, through: [56, 64], draft: draft)
+        pull(.use, through: [80, 70, 90], on: view, draft: draft)
+        pull(.weaponNext, through: [56, 64], on: view, draft: draft)
         let changed = draft.overrides
         XCTAssertNotNil(changed[.menu])
         XCTAssertEqual(changed.diameter(for: .weaponNext), 64)

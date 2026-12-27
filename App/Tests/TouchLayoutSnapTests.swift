@@ -1,4 +1,5 @@
 import CoreGraphics
+import UIKit
 import XCTest
 @testable import Waddle
 
@@ -92,22 +93,21 @@ final class TouchLayoutSnapTests: XCTestCase {
         XCTAssertEqual(held.guides, [], "and the line it moved the button off is not shown")
     }
 
-    /// Rule 11's data: every button on the line is named.
-    func testEveryButtonOnTheLineIsNamed() {
+    /// Rule 11's data: the guide knows everything on its line. Nothing
+    /// names them on screen since issue #746: the one line runs through
+    /// them, and that is all that says so.
+    func testAGuideKnowsEveryButtonOnItsLine() {
         let prev = CGRect(x: 700, y: 170, width: 60, height: 60)  // centre y 200
         let result = snap(300, 198, others: [.use: use, .weaponPrev: prev])
         XCTAssertEqual(result.guides.first?.lines, [.control(.use), .control(.weaponPrev)])
-        XCTAssertEqual(TouchLayoutSnap.label(for: result.guides, titles: TouchLayoutEditorCanvas.titles),
-                       "Level with USE ◀")
-        XCTAssertEqual(TouchLayoutSnap.label(for: snap(200, 306).guides, titles: [:]), "On the status bar")
-        XCTAssertEqual(TouchLayoutSnap.label(for: snap(436, 100).guides, titles: [:]), "Middle")
-        XCTAssertNil(TouchLayoutSnap.label(for: [], titles: [:]))
+        XCTAssertEqual(snap(200, 306).guides.first?.lines, [.statusBar])
+        XCTAssertEqual(snap(436, 100).guides.first?.lines, [.middle])
     }
 
     // MARK: On the canvas
 
     private func canvas() -> TouchLayoutEditorCanvas {
-        let view = TouchLayoutEditorCanvas(layouts: .none, scheme: .modern)
+        let view = TouchLayoutEditorCanvas(layouts: .none)
         view.frame = CGRect(x: 0, y: 0, width: 874, height: 402)
         view.layoutIfNeeded()
         return view
@@ -116,7 +116,7 @@ final class TouchLayoutSnapTests: XCTestCase {
     private func center(_ rect: CGRect) -> CGPoint { CGPoint(x: rect.midX, y: rect.midY) }
 
     // Rule 8 and rule 9: the stored offset redraws the snapped place, and
-    // the guides, label and ring go when the finger lifts.
+    // the guides and the dashed square go when the finger lifts.
     func testADragSnapsStoresTheSnappedPlaceAndClearsTheGuidesOnLifting() {
         let view = canvas()
         var ticks = 0
@@ -129,14 +129,13 @@ final class TouchLayoutSnapTests: XCTestCase {
         view.layoutIfNeeded()
         XCTAssertEqual(view.frame(for: .fire).midY, use.midY, accuracy: 0.001)
         XCTAssertEqual(view.guides.map(\.axis), [.horizontal])
-        XCTAssertFalse(view.snapLabel.isHidden)
-        XCTAssertEqual(view.snapLabel.text, "Level with USE")
-        XCTAssertTrue(view.isShowingStartRing)
+        XCTAssertNotNil(view.marks.guideLayer.path)
+        XCTAssertNotNil(view.startSquare)
         XCTAssertEqual(ticks, 1)
         view.endDrag()
         XCTAssertEqual(view.guides, [])
-        XCTAssertTrue(view.snapLabel.isHidden)
-        XCTAssertFalse(view.isShowingStartRing)
+        XCTAssertNil(view.marks.guideLayer.path)
+        XCTAssertNil(view.startSquare)
 
         let reloaded = TouchOverlayLayout(bounds: view.bounds, safeAreaInsets: .zero, hudReserve: 0,
                                           overrides: view.overrides,
@@ -162,35 +161,43 @@ final class TouchLayoutSnapTests: XCTestCase {
         view.endDrag()
     }
 
-    // Rule 11: the label stays on screen wherever the button is.
-    func testTheLabelIsOnScreenWhereverTheButtonIs() {
+    // Rule 11, as issue #746 left it: no label, wherever the button is.
+    // Along the top edge, level with MAP, was where the label had no room
+    // above and went below; now the line is all there is, and it stays
+    // inside the window.
+    func testThereIsNoLabelWhereverTheButtonIsAndTheLineStaysOnScreen() throws {
         let view = canvas()
+        view.onTick = {}
         let menu = view.frame(for: .menu), automap = view.frame(for: .automap)
         view.beginDrag(at: center(menu))
-        // Along the top edge, level with MAP: no room above, so below.
         view.continueDrag(to: CGPoint(x: center(menu).x - 40, y: automap.midY + 2))
-        XCTAssertFalse(view.snapLabel.isHidden)
-        XCTAssertTrue(view.bounds.contains(view.snapLabel.frame), "\(view.snapLabel.frame)")
-        XCTAssertGreaterThan(view.snapLabel.frame.minY, view.frame(for: .menu).maxY)
+        XCTAssertEqual(view.guides.map(\.axis), [.horizontal], "the premise: MENU is level with MAP")
+        let line = try XCTUnwrap(view.marks.guideLayer.path).boundingBox
+        XCTAssertTrue(view.bounds.contains(line), "\(line)")
+        XCTAssertEqual(line.minX, 8, accuracy: 0.001)
+        XCTAssertEqual(line.maxX, view.bounds.maxX - 8, accuracy: 0.001)
+        XCTAssertFalse(view.subviews.contains { $0 is UILabel }, "something names the line")
         view.endDrag()
     }
 
-    // Rule 12: the ring is where the button was, at its size.
-    func testTheStartRingIsWhereTheButtonWas() {
+    // Rule 12: a dashed square is where the button was, at its size.
+    func testTheStartSquareIsWhereTheButtonWas() {
         let view = canvas()
         let fire = view.frame(for: .fire)
         view.beginDrag(at: center(fire))
-        XCTAssertFalse(view.isShowingStartRing, "a touch that has not moved")
+        XCTAssertNil(view.startSquare, "a touch that has not moved")
         view.continueDrag(to: CGPoint(x: fire.midX - 150, y: fire.midY - 120))
-        XCTAssertTrue(view.isShowingStartRing)
-        XCTAssertEqual(view.startRingFrame, fire)
+        XCTAssertEqual(view.startSquare, fire)
+        XCTAssertEqual(view.marks.startLayer.path?.isRect(nil), true, "a ring, not a square")
         view.endDrag()
+        XCTAssertNil(view.startSquare)
     }
 
-    // Rule 9: the guides take no touch and are not read.
-    func testTheGuidesAndLabelAreNotTouchedOrRead() {
+    // Rule 9: the guides and the squares take no touch and are not read.
+    func testTheGuidesAndSquaresAreNotTouchedOrRead() {
         let view = canvas()
-        XCTAssertFalse(view.snapLabel.isUserInteractionEnabled)
-        XCTAssertFalse(view.snapLabel.isAccessibilityElement)
+        XCTAssertFalse(view.marks.isUserInteractionEnabled)
+        XCTAssertFalse(view.marks.isAccessibilityElement)
+        XCTAssertTrue(view.marks.accessibilityElementsHidden)
     }
 }

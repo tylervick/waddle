@@ -169,7 +169,8 @@ final class TouchLayoutEditorCanvasTests: XCTestCase {
     }
 
     /// Touching a button selects it and says so once; it stays selected
-    /// after the finger lifts, ringed in yellow, and a drag keeps the size.
+    /// after the finger lifts, with the four corners round it and round no
+    /// other, and a drag keeps the size.
     func testTouchingAButtonSelectsIt() {
         var overrides = TouchOverlayLayoutOverrides.none
         overrides[.use] = CGPoint(x: -300, y: -100) // clear of FIRE, which it would reach at this size
@@ -189,8 +190,7 @@ final class TouchLayoutEditorCanvasTests: XCTestCase {
         XCTAssertEqual(selections, [.use])
         XCTAssertEqual(view.frame(for: .use).width, 120, accuracy: 0.001)
         XCTAssertEqual(view.overrides.diameter(for: .use), 120)
-        XCTAssertEqual(ringColor(of: .use, in: view), UIColor.systemYellow.cgColor)
-        XCTAssertNotEqual(ringColor(of: .fire, in: view), UIColor.systemYellow.cgColor)
+        XCTAssertEqual(marked(in: view), .use)
 
         // Touching it again is not a new selection.
         XCTAssertTrue(view.beginDrag(at: center(view.frame(for: .use))))
@@ -199,7 +199,7 @@ final class TouchLayoutEditorCanvasTests: XCTestCase {
     }
 
     /// Touching empty space selects nothing, and another button takes the
-    /// ring from the first.
+    /// corners from the first.
     func testTouchingElsewhereMovesOrClearsTheSelection() {
         let view = canvas()
         var selections: [TouchOverlayControl?] = []
@@ -208,32 +208,45 @@ final class TouchLayoutEditorCanvasTests: XCTestCase {
         view.endDrag()
         view.beginDrag(at: center(view.frame(for: .menu)))
         view.endDrag()
-        XCTAssertEqual(ringColor(of: .menu, in: view), UIColor.systemYellow.cgColor)
-        XCTAssertNotEqual(ringColor(of: .fire, in: view), UIColor.systemYellow.cgColor)
+        XCTAssertEqual(marked(in: view), .menu)
         view.beginDrag(at: CGPoint(x: 437, y: 150))
         view.endDrag()
         XCTAssertNil(view.selection)
         XCTAssertEqual(selections, [.fire, .menu, nil])
-        XCTAssertNotEqual(ringColor(of: .menu, in: view), UIColor.systemYellow.cgColor)
+        XCTAssertNil(marked(in: view))
     }
 
-    /// The host choosing a control (its menu) rings it here without the
-    /// canvas reporting the choice back to the host.
+    /// The host choosing a control (the chip's actions) marks it here
+    /// without the canvas reporting the choice back to the host.
     func testTheHostsSelectionIsShownAndNotEchoed() {
         let view = canvas()
         var echoed = 0
         view.onSelect = { _ in echoed += 1 }
         view.selection = .weaponPrev
-        XCTAssertEqual(ringColor(of: .weaponPrev, in: view), UIColor.systemYellow.cgColor)
+        XCTAssertEqual(marked(in: view), .weaponPrev)
         view.selection = nil
-        XCTAssertNotEqual(ringColor(of: .weaponPrev, in: view), UIColor.systemYellow.cgColor)
+        XCTAssertNil(marked(in: view))
         XCTAssertEqual(echoed, 0)
     }
 
-    private func ringColor(of control: TouchOverlayControl, in view: TouchLayoutEditorCanvas) -> CGColor? {
-        view.subviews.first {
-            $0.accessibilityIdentifier == TouchLayoutEditorCanvas.identifier(for: control)
-        }?.layer.borderColor
+    /// The control the four white corners are drawn round, if they are
+    /// drawn: the one whose square, 5 pt outside its frame, is the box of
+    /// the corners' path. No button wears a ring to say so (issue #746).
+    private func marked(in view: TouchLayoutEditorCanvas) -> TouchOverlayControl? {
+        view.layoutIfNeeded()
+        for control in TouchOverlayControl.allCases {
+            let button = view.subviews.first {
+                $0.accessibilityIdentifier == TouchLayoutEditorCanvas.identifier(for: control)
+            }
+            XCTAssertEqual(button?.layer.borderWidth, 0, "\(control.rawValue) wears a ring")
+        }
+        guard let box = view.marks.cornerLayer.path?.boundingBox else { return nil }
+        XCTAssertEqual(view.marks.cornerLayer.fillColor, UIColor.white.cgColor)
+        return TouchOverlayControl.allCases.first { control in
+            let square = view.frame(for: control).insetBy(dx: -5, dy: -5)
+            return abs(square.minX - box.minX) < 0.01 && abs(square.minY - box.minY) < 0.01
+                && abs(square.width - box.width) < 0.01
+        }
     }
 
     // MARK: Overlapping buttons (review of #648)
