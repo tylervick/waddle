@@ -268,6 +268,14 @@ const char *WoofIOS_DebugLevelStateNow(void);
 // after a session that opened the automap, it is that session's map's.
 const char *WoofIOS_DebugAutomapBounds(void);
 
+// Debug readout for the map outside the picture (#765): "maplines=<n>
+// square=<w>x<h>". n is the most segments one frame of this process handed
+// over. w and h are what a square of map lines comes out as through the
+// recorder, in the units of WoofIOS_GetMapLines; they must be equal, or the
+// app draws a map of the wrong shape. Reads the minimap's view as the last
+// recorded frame left it, so it is good after a session as well.
+const char *WoofIOS_DebugMapStrip(void);
+
 // Debug/test telemetry only: what the engine sees of the overlay's input,
 // for the in-game debug HUD --
 //   "pad=<name> <virtual|foreign|none> pads=<count> btn=<events> menu=<item|off>"

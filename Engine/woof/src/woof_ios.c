@@ -226,6 +226,18 @@ const char *WoofIOS_DebugDehNow(void)
     return buf;
 }
 
+const char *WoofIOS_DebugMapStrip(void)
+{
+    extern void AM_DebugRecordedSquare(char *buf, size_t len);
+    extern int WoofIOS_DebugMapLineCount(void);
+    static char buf[64];
+    char square[32];
+    AM_DebugRecordedSquare(square, sizeof(square));
+    snprintf(buf, sizeof(buf), "maplines=%d %s", WoofIOS_DebugMapLineCount(),
+             square);
+    return buf;
+}
+
 const char *WoofIOS_DebugAutomapBounds(void)
 {
     extern void AM_DebugBounds(char *buf, size_t len);
@@ -272,6 +284,7 @@ static int map_lines_count, map_lines_capacity;
 static bool map_lines_noted;    // recorded in the frame now being built
 static bool map_lines_ready;    // recorded in the last finished frame
 static uint32_t map_lines_serial;
+static int map_lines_most;
 
 static void ResetSessionCounters(void)
 {
@@ -439,8 +452,16 @@ int WoofIOS_RecordMinimap(int width_units, int scale, int unscaledw)
     }
     map_lines_count = 0;
     AM_MiniRecorder(width, height, (fixed_t)across, RecordMapLine);
+    map_lines_most = MAX(map_lines_most, map_lines_count);
     map_lines_noted = true;
     return 1;
+}
+
+// The most segments one frame of this process recorded, for
+// WoofIOS_DebugMapStrip.
+int WoofIOS_DebugMapLineCount(void)
+{
+    return map_lines_most;
 }
 
 int WoofIOS_GetMapLines(const WoofIOS_MapLine **lines, uint32_t *serial)

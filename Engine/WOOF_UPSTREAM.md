@@ -1267,10 +1267,19 @@ only ever runs once):
   recorded frame the one `WoofIOS_GetMapLines` answers with. Because the
   hook is where the widget is drawn, strict mode, a WAD's own SBARDEF and
   the full map being up switch the outside map off exactly as they switch
-  the minimap off. `MapStripScreenTests` (UI) is the check. On a re-vendor:
-  anything upstream adds to `DrawView` that draws without `AM_drawFline`
-  needs the same skip, or it lands in the picture's corner while the map
-  is outside.
+  the minimap off. The framebuffer's rows are shown 6/5 as tall, so with
+  aspect correction on `AM_transformPoint` draws the map 5/6 as tall; the
+  app's points are square, so the recorder draws into a window 5/6 as tall
+  as the one asked for and hands every y over times 6/5. Neither minimap
+  is drawn over the title screen's demo loop (`demoplayback &&
+  !singledemo` in `DrawMiniMap`), which also takes #754's corner minimap
+  off the title screen. `AM_DebugRecordedSquare`, read as
+  `WoofIOS_DebugMapStrip`, sends a square through the recorder and reports
+  the size it comes out. `MapStripScreenTests` (UI) is the check for all
+  of it. On a re-vendor: anything upstream adds to `DrawView` that draws
+  without `AM_drawFline` needs the same skip, or it lands in the picture's
+  corner while the map is outside; and anything else upstream squashes
+  for the picture's aspect needs undoing in the recorder.
 
 Related (not upstream files): `Scripts/build-engine.sh` passes
 `-DCMAKE_FIND_ROOT_PATH="$OUT/$platform"` in addition to
