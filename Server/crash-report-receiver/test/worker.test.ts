@@ -3,7 +3,7 @@
 // rate limiter and the Durable Object, both simulated locally). Only the
 // request to GitHub is stubbed, and what it would have sent is what is read.
 
-import { reset } from "cloudflare:test";
+import { createScheduledController, reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { type Bindings } from "../src/index";
@@ -263,8 +263,13 @@ describe("a deploy that is not configured", () => {
 		expect(sent).toHaveLength(0);
 	});
 
-	it("as committed, wrangler.jsonc names no repository", () => {
-		expect((env as unknown as Bindings).REPORT_GITHUB_REPOSITORY).toBe("");
+	it("as committed, wrangler.jsonc names the repository and no token, so a deploy answers 502 until the secret is set", async () => {
+		const committed = env as unknown as Bindings;
+		expect(committed.REPORT_GITHUB_REPOSITORY).toBe("tylervick/waddle-crash-reports");
+		expect(committed.REPORT_GITHUB_TOKEN).toBeUndefined();
+		const response = await send(from("203.0.113.41"), committed);
+		expect(response.status).toBe(502);
+		expect(sent).toHaveLength(0);
 	});
 });
 
@@ -283,5 +288,47 @@ describe("a failure inside the Worker", () => {
 		expect(await response.text()).toBe("Internal error\n");
 		expect(sent).toHaveLength(0);
 		expect(logged()).toEqual([]);
+	});
+});
+
+describe("the hourly cron trigger", () => {
+	const HOUR = new Date("2026-12-26T12:17:00.000Z");
+	const run = (bindings: Bindings) =>
+		worker.scheduled(createScheduledController({ scheduledTime: HOUR, cron: "17 * * * *" }) as Parameters<typeof worker.scheduled>[0], bindings);
+
+	function listing(...created: string[]): void {
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+			const request = new Request(input as RequestInfo, init);
+			sent.push({ url: request.url, method: request.method, headers: Object.fromEntries(request.headers), body: await request.text() });
+			if (request.method === "GET") {
+				return new Response(JSON.stringify(created.map((at, index) => ({ node_id: `I_${index}`, created_at: at, labels: [{ name: "crash-report" }] }))));
+			}
+			return new Response(JSON.stringify({ data: { deleteIssue: { clientMutationId: null } } }));
+		});
+	}
+
+	it("deletes the reports older than the 30 days wrangler.jsonc sets, in the repository it names", async () => {
+		const logged = watchConsole();
+		listing("2026-11-01T00:00:00Z", "2026-11-26T12:16:59Z", "2026-11-26T12:17:00Z", "2026-12-25T00:00:00Z");
+		// The deploy's own variables, with only the secret added.
+		const deployed = { ...(env as unknown as Bindings), REPORT_GITHUB_TOKEN: "github_pat_TEST" };
+		await run(deployed);
+		expect(sent.map((each) => each.method)).toEqual(["GET", "POST", "POST"]);
+		expect(sent[0]!.url).toContain("https://api.github.com/repos/tylervick/waddle-crash-reports/issues?");
+		expect(sent.slice(1).map((each) => (JSON.parse(each.body) as { variables: { id: string } }).variables.id)).toEqual(["I_0", "I_1"]);
+		expect(logged()).toEqual([]);
+	});
+
+	it("fails, asking nothing of GitHub and logging nothing, while the token is not set", async () => {
+		const logged = watchConsole();
+		listing("2026-11-01T00:00:00Z");
+		await expect(run(env as unknown as Bindings)).rejects.toThrow("retention is not configured");
+		expect(sent).toEqual([]);
+		expect(logged()).toEqual([]);
+	});
+
+	it("fails when GitHub refuses, so the run shows as failed", async () => {
+		gitHubStatus = 403;
+		await expect(run(configured())).rejects.toThrow("retention could not list the reports");
 	});
 });

@@ -1,10 +1,12 @@
 // Waddle's crash report receiver (issue #753): the Worker's entry point.
-// It joins the receiver to this deploy's bindings and does nothing else.
+// It joins the receiver, and the hourly removal of old reports, to this
+// deploy's bindings and does nothing else.
 
 import { dailyLimit, dayOf, type DailyCounter } from "./daily-limit";
 import { unconfigured } from "./destination";
 import { gitHubIssues } from "./github-issue";
 import { answer, receive, type Dependencies } from "./receiver";
+import { removeExpired } from "./retention";
 import { senderKey } from "./sender-key";
 
 export { DailyCounter } from "./daily-limit";
@@ -15,6 +17,7 @@ export interface Bindings {
 	DAILY_REPORT_LIMIT?: string;
 	REPORT_GITHUB_REPOSITORY?: string;
 	REPORT_GITHUB_TOKEN?: string;
+	REPORT_RETENTION_DAYS?: string;
 }
 
 /** The app waits 10 seconds for an answer; the destination gets 8 of them. */
@@ -51,5 +54,20 @@ export default {
 			// what it was working on.
 			return answer(500);
 		}
+	},
+
+	// The hourly cron trigger: reports past their 30 days are deleted
+	// (retention.ts). A failure is thrown, not caught, so that the run shows
+	// as failed among the Worker's cron events; nothing is logged either way.
+	async scheduled(controller, env): Promise<void> {
+		await removeExpired(
+			{
+				repository: env.REPORT_GITHUB_REPOSITORY,
+				token: env.REPORT_GITHUB_TOKEN,
+				days: env.REPORT_RETENTION_DAYS,
+				fetch: (input, init) => fetch(input, init),
+			},
+			new Date(controller.scheduledTime),
+		);
 	},
 } satisfies ExportedHandler<Bindings>;
