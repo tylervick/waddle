@@ -1,0 +1,71 @@
+name: Support page
+
+# Tests Waddle's help and privacy page (Server/support-page) when a change
+# touches it or something it makes a promise about. It deploys nothing:
+# deploy-support-page.yml does that, by hand.
+#
+# A workflow of its own, not a job in ci.yml, for the reason
+# crash-report-receiver.yml gives: the app's release waits for every ci.yml
+# job, and must not wait on the npm registry for a web page.
+
+on:
+  pull_request:
+    paths:
+      - Server/support-page/**
+      - .github/workflows/support-page.yml
+      - .github/workflows/deploy-support-page.yml
+      # The page's contact address, and how long it says reports are kept.
+      - App/Sources/Diagnostics/FeedbackRoutes.swift
+      - Server/crash-report-receiver/wrangler.jsonc
+      # Wrangler is pinned there and used from there.
+      - Server/crash-report-receiver/package-lock.json
+  push:
+    branches: [main]
+    paths:
+      - Server/support-page/**
+      - .github/workflows/support-page.yml
+      - .github/workflows/deploy-support-page.yml
+      - App/Sources/Diagnostics/FeedbackRoutes.swift
+      - Server/crash-report-receiver/wrangler.jsonc
+      - Server/crash-report-receiver/package-lock.json
+
+permissions:
+  contents: read
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+  WRANGLER_HIDE_BANNER: "true"
+
+concurrency:
+  group: support-page-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Test the support page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: Server/crash-report-receiver/.node-version
+          cache: npm
+          cache-dependency-path: Server/crash-report-receiver/package-lock.json
+
+      - name: Test what the page says
+        working-directory: Server/support-page
+        run: node --test
+
+      - name: Install the pinned Wrangler
+        working-directory: Server/crash-report-receiver
+        run: npm ci
+
+      # Validates wrangler.jsonc and the files as a deploy would, without an
+      # account and without uploading.
+      - name: Dry-run the deploy
+        working-directory: Server/crash-report-receiver
+        run: npx wrangler deploy --config ../support-page/wrangler.jsonc --dry-run

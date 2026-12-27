@@ -98,9 +98,13 @@ NON_BINARY_PATHS=(
     ':(exclude).config/mise.toml'
     # The crash report receiver (issue #753): a Cloudflare Worker with its own
     # deploy workflow. Nothing under it is read by a build, archive or engine
-    # script, so nothing under it reaches the binary. Only that one directory:
-    # anything else added under Server/ ships until someone classifies it.
+    # script, so nothing under it reaches the binary. Only this
+    # directory and the next: anything else added under Server/ ships until
+    # someone classifies it.
     ':(exclude)Server/crash-report-receiver/'
+    # The help and privacy page at waddle.page: static files with their own
+    # deploy workflow, by its full path for the same reason.
+    ':(exclude)Server/support-page/'
     ':(exclude).github/'
     ':(exclude).revyl/'
     ':(exclude)*.md'

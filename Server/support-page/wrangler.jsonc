@@ -1,0 +1,27 @@
+// Waddle's help and privacy page. README.md beside this file says how it is
+// tested and deployed.
+{
+	"$schema": "../crash-report-receiver/node_modules/wrangler/config-schema.json",
+	"name": "waddle-support-page",
+	"compatibility_date": "2026-12-17",
+
+	// Static files and no Worker script: no code runs for a visitor.
+	"assets": { "directory": "./public" },
+
+	// The one address. A custom domain: Cloudflare makes the DNS record and
+	// the certificate when this is deployed, which needs the zone active in
+	// the same account. The crash report receiver has its own hostname under
+	// the same domain and is not touched by this.
+	"routes": [{ "pattern": "waddle.page", "custom_domain": true }],
+	"workers_dev": false,
+	"preview_urls": false,
+
+	// PROMISE: the page says it has no analytics. Nothing about a visit is
+	// logged here either.
+	"observability": {
+		"enabled": false,
+		"logs": { "enabled": false, "invocation_logs": false },
+		"traces": { "enabled": false }
+	},
+	"logpush": false
+}
