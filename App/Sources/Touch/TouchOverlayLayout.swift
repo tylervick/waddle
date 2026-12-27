@@ -115,6 +115,16 @@ struct TouchOverlayLayout {
     private let topRowY: CGFloat
     private let bottomLimit: CGFloat
 
+    /// The part of the window with room for a map outside the picture
+    /// (issue #765), or nil where there is none. Standing half open it is the
+    /// top of the lower half, from the top row down to where the bottom
+    /// cluster's default places begin. Otherwise it is whatever lies between
+    /// the top row and the picture, which is something only when the picture
+    /// is centred in an upright window: wide, the picture starts at the top
+    /// and there is no band. `MapStrip.rect` decides what, if anything, of it
+    /// is drawn in.
+    let mapStripBand: CGRect?
+
     /// - Parameters:
     ///   - pictureRect: the rect the engine is drawing the game into, in
     ///     overlay coordinates, when it is known. `nil` keeps the
@@ -176,6 +186,21 @@ struct TouchOverlayLayout {
             self.statusBarBand = CGRect(x: usable.minX, y: windowLimit,
                                         width: usable.width, height: statusBarReserve)
             self.bottomLimit = windowLimit
+        }
+
+        let halfOpen = usable.minY > window.minY
+        var bandBottom: CGFloat?
+        if halfOpen {
+            let clusterTop = bottomLimit - Self.bottomClusterBaseHeight * scale
+            bandBottom = Swift.min(clusterTop, topRowY + MapStrip.maximumHeight + 2 * MapStrip.gap)
+        } else if let picture = pictureRect, picture.width > 0, picture.height > 0 {
+            bandBottom = picture.minY
+        }
+        if let bandBottom, bandBottom > topRowY {
+            self.mapStripBand = CGRect(x: usable.minX, y: topRowY,
+                                       width: usable.width, height: bandBottom - topRowY)
+        } else {
+            self.mapStripBand = nil
         }
     }
 

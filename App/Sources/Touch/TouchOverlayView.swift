@@ -415,6 +415,9 @@ final class TouchOverlayView: UIView {
     // this view the instant a session ends (on the main actor), so that's
     // the reliable, correctly-isolated place to invalidate both timers.
     override func removeFromSuperview() {
+        mapStripLink?.invalidate()
+        mapStripLink = nil
+        WoofIOS_SetMapOutside(0, 0)
         automapIdleTimer?.invalidate()
         automapIdleTimer = nil
         debugHUDTimer?.invalidate()
@@ -592,6 +595,7 @@ final class TouchOverlayView: UIView {
             self?.updatePictureRect()
             self?.followFold()
             self?.updateAutomapAvailability()
+            self?.placeMapStrip()
             self?.placeAutomapButton()
             self?.updateKeyboardForContext()
             self?.dropAutomapGestureIfMapClosed()
@@ -619,6 +623,56 @@ final class TouchOverlayView: UIView {
     private func updateAutomapAvailability() {
         let hideForMenu = WoofIOS_IsMenuActive()
         buttons.first { $0.accessibilityIdentifier == "automapButton" }?.isHidden = hideForMenu
+    }
+
+    // MARK: The map outside the picture (issue #765)
+
+    private let mapStrip = MapStripView()
+    private var mapStripLink: CADisplayLink?
+
+    /// Where `MapStrip` puts the map for this layout, if anywhere. A hidden
+    /// overlay (a controller is connected) has no strip, and the engine
+    /// draws its minimap in the picture as it does without one.
+    private var mapStripRect: CGRect? {
+        guard !isHidden else { return nil }
+        let layout = self.layout
+        return MapStrip.rect(band: layout.mapStripBand,
+                             controls: TouchOverlayControl.allCases.map { layout.frame(for: $0) })
+    }
+
+    /// Puts the strip where the layout has room for it and tells the engine
+    /// its size, or that there is none. The engine then records its minimap
+    /// for the strip instead of drawing it in the picture, from its next
+    /// frame. Run on every poll and after every layout.
+    ///
+    /// The strip follows the player, so it is redrawn on the display's own
+    /// tick, not on the poll's quarter second. That tick runs only while the
+    /// engine is handing a map over: the poll starts it and it stops itself.
+    private func placeMapStrip() {
+        if mapStrip.superview == nil {
+            addSubview(mapStrip)
+            sendSubviewToBack(mapStrip)
+        }
+        guard let rect = mapStripRect else {
+            WoofIOS_SetMapOutside(0, 0)
+            if mapStrip.frame != .zero { mapStrip.frame = .zero }
+            return
+        }
+        if mapStrip.frame != rect { mapStrip.frame = rect }
+        WoofIOS_SetMapOutside(Float(rect.width), Float(rect.height))
+        if mapStripLink == nil, mapStrip.takeFrame() {
+            let link = CADisplayLink(target: MapStripTick(self), selector: #selector(MapStripTick.tick))
+            link.add(to: .main, forMode: .common)
+            mapStripLink = link
+        }
+    }
+
+    fileprivate func mapStripTick() {
+        guard mapStrip.takeFrame() else {
+            mapStripLink?.invalidate()
+            mapStripLink = nil
+            return
+        }
     }
 
     // MARK: The corner minimap is the MAP button (issue #754)
@@ -984,6 +1038,7 @@ final class TouchOverlayView: UIView {
             button.frame = layout.frame(for: control)
             button.alpha = layout.opacity(for: control)
         }
+        placeMapStrip()
         placeAutomapButton()
         let prompt = layout.promptButtonFrames()
         promptNoButton.frame = prompt.no
@@ -1886,5 +1941,19 @@ final class OverlayButton: UIView {
         pending.work.cancel()
         pendingRelease = nil
         onPress(false)
+    }
+}
+
+/// A display link keeps its target alive; this one keeps only a weak hold on
+/// the overlay, so a link that outlived its session could not keep it.
+private final class MapStripTick: NSObject {
+    private weak var overlay: TouchOverlayView?
+
+    init(_ overlay: TouchOverlayView) {
+        self.overlay = overlay
+    }
+
+    @MainActor @objc func tick() {
+        overlay?.mapStripTick()
     }
 }
