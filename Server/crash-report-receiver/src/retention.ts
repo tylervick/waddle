@@ -42,8 +42,9 @@ export function retentionDays(configured: string | undefined): number | null {
 
 /** Deletes the issues with the receiver's label that were created more than
  * the configured number of days before `now`, oldest first, at most
- * `MAX_REMOVED_PER_RUN`. Resolves with how many it deleted; rejects, having
- * stopped, when it is not configured or GitHub refuses a step. */
+ * `MAX_REMOVED_PER_RUN`. Resolves with how many it deleted. Rejects when it
+ * is not configured, when GitHub cannot be asked, or (after deleting what it
+ * could) when a report past its days is still there. */
 export async function removeExpired(config: RetentionConfig, now: Date): Promise<number> {
 	const { repository } = config;
 	const token = config.token?.trim();
@@ -81,45 +82,67 @@ export async function removeExpired(config: RetentionConfig, now: Date): Promise
 		await listed.body?.cancel();
 		throw new Error("retention could not list the reports");
 	}
-	const issues = expired(await listed.json().catch(() => null), cutoff);
-	if (issues === null) throw new Error("retention could not read the list of reports");
+	const found = expired(await listed.json().catch(() => null), cutoff);
+	if (found === null) throw new Error("retention could not read the list of reports");
 
 	let removed = 0;
-	for (const id of issues) {
+	let refused = 0;
+	for (const id of found.ids) {
 		const response = await call("https://api.github.com/graphql", {
 			method: "POST",
 			body: JSON.stringify({ query: DELETE_ISSUE, variables: { id } }),
 		});
+		if (response.status !== 200) {
+			// Not an answer about this issue: the token, a rate limit, or
+			// GitHub itself. Asking 39 more times would get the same.
+			await response.body?.cancel();
+			throw new Error("retention could not delete a report");
+		}
 		// GraphQL answers 200 for a refusal too, with `errors` in the body.
 		// The body of this mutation's answer holds nothing of the report.
-		const answer: unknown = response.status === 200 ? await response.json().catch(() => null) : null;
-		if (response.status !== 200) await response.body?.cancel();
-		if (!deleted(answer)) throw new Error("retention could not delete a report");
-		removed += 1;
+		// One issue GitHub will not delete must not keep every newer one:
+		// it is left, the rest are tried, and the run fails at the end.
+		if (deleted(await response.json().catch(() => null))) removed += 1;
+		else refused += 1;
 	}
+	// A run that leaves behind a report past its days fails, whatever else
+	// it deleted, so that it shows among the Worker's cron events.
+	if (refused > 0) throw new Error("retention could not delete a report");
+	if (found.unrecognised > 0) throw new Error("retention was listed an old issue without the label");
 	return removed;
 }
 
-/** The node ids of the listed issues created before `cutoff`, or null when
- * the list is not what GitHub's API returns. The label is checked again
- * here, so that nothing is deleted on the strength of a query parameter
- * alone, and a pull request is never an answer. */
-function expired(listed: unknown, cutoff: number): string[] | null {
+/** The node ids of the listed issues created before `cutoff` (at most
+ * `MAX_REMOVED_PER_RUN`), or null when the list is not what GitHub's API
+ * returns. The label is checked again here, so that nothing is deleted on
+ * the strength of a query parameter alone, and a pull request is never an
+ * answer. `unrecognised` counts the old issues GitHub listed for the label
+ * that do not carry it by this reading: they are never deleted, and the run
+ * reports them by failing. */
+function expired(listed: unknown, cutoff: number): { ids: string[]; unrecognised: number } | null {
 	if (!Array.isArray(listed)) return null;
 	const ids: string[] = [];
+	let unrecognised = 0;
 	for (const item of listed as unknown[]) {
 		if (typeof item !== "object" || item === null) return null;
 		const { node_id: id, created_at: created, labels, pull_request: pull } = item as Record<string, unknown>;
 		if (typeof id !== "string" || id === "" || typeof created !== "string" || !Array.isArray(labels)) return null;
 		const at = Date.parse(created);
 		if (Number.isNaN(at)) return null;
-		const labelled = labels.some(
-			(label) => label === LABEL || (typeof label === "object" && label !== null && (label as { name?: unknown }).name === LABEL),
-		);
-		if (pull !== undefined || !labelled || at >= cutoff) continue;
-		ids.push(id);
+		if (pull !== undefined || at >= cutoff) continue;
+		if (labels.some(isTheLabel)) ids.push(id);
+		else unrecognised += 1;
 	}
-	return ids.slice(0, MAX_REMOVED_PER_RUN);
+	return { ids: ids.slice(0, MAX_REMOVED_PER_RUN), unrecognised };
+}
+
+/** Whether a label, as the list gives it (an object with a name, or a bare
+ * name), is the receiver's. The whole name, compared without regard to
+ * case, as GitHub compares label names: a label renamed `Crash-Report` is
+ * still the one the receiver files under, and `crash-report-keep` is not. */
+function isTheLabel(label: unknown): boolean {
+	const name = typeof label === "object" && label !== null ? (label as { name?: unknown }).name : label;
+	return typeof name === "string" && name.toLowerCase() === LABEL.toLowerCase();
 }
 
 function deleted(answer: unknown): boolean {

@@ -128,15 +128,50 @@ describe("the hourly run", () => {
 		expect(JSON.stringify(sent)).not.toMatch(/PLANTED/);
 	});
 
-	it("leaves an issue without the label, and a pull request, however old", async () => {
-		const { config, deleted } = gitHub([
-			issue("I_unlabelled", ago(400), { labels: [] }),
-			issue("I_other", ago(400), { labels: [{ name: "bug" }, "crash-reports"] }),
-			issue("PR_old", ago(400), { pull_request: {} }),
-			issue("I_plain", ago(400), { labels: ["crash-report"] }),
-		]);
+	it("never deletes a pull request, however old, and says nothing of it", async () => {
+		const { config, deleted } = gitHub([issue("PR_old", ago(400), { pull_request: {} }), issue("I_plain", ago(400), { labels: ["crash-report"] })]);
 		await expect(removeExpired(config, NOW)).resolves.toBe(1);
 		expect(deleted).toEqual(["I_plain"]);
+	});
+
+	it.each([
+		["Crash-Report"],
+		["CRASH-REPORT"],
+	])("takes the label renamed %j for the receiver's, as GitHub does", async (name) => {
+		const { config, deleted } = gitHub([issue("I_object", ago(90), { labels: [{ name }] }), issue("I_bare", ago(80), { labels: [name] })]);
+		await expect(removeExpired(config, NOW)).resolves.toBe(2);
+		expect(deleted).toEqual(["I_object", "I_bare"]);
+	});
+
+	it.each([
+		["no label", []],
+		["another label", [{ name: "bug" }]],
+		["a longer label, as an object", [{ name: "crash-report-keep" }]],
+		["a longer label, as a bare name", ["crash-reports"]],
+		["a label that ends with it", [{ name: "not-a-crash-report" }]],
+		["a label with a space after it", [{ name: "crash-report " }]],
+		["a label that only looks like it", [{ name: "crash\u2010report" }]],
+		["a label whose name is not text", [{ name: 42 }, null, 7]],
+	] as [string, unknown[]][])(
+		"an old issue with %s is never deleted, the rest still are, and the run fails so that it is seen",
+		async (_, labels) => {
+			const { config, deleted } = gitHub([issue("I_1", ago(90)), issue("I_odd", ago(80), { labels }), issue("I_3", ago(70))]);
+			await expect(removeExpired(config, NOW)).rejects.toThrow("retention was listed an old issue without the label");
+			expect(deleted).toEqual(["I_1", "I_3"]);
+		},
+	);
+
+	it("a run that finds only old issues it does not recognise deletes nothing and fails", async () => {
+		const { config, deleted, sent } = gitHub([issue("I_a", ago(90), { labels: [{ name: "crash-report-keep" }] }), issue("I_b", ago(80), { labels: [] })]);
+		await expect(removeExpired(config, NOW)).rejects.toThrow("retention was listed an old issue without the label");
+		expect(deleted).toEqual([]);
+		expect(sent).toHaveLength(1);
+	});
+
+	it("an issue without the label that is not yet old is no failure", async () => {
+		const { config, deleted } = gitHub([issue("I_1", ago(90)), issue("I_young", ago(3), { labels: [] })]);
+		await expect(removeExpired(config, NOW)).resolves.toBe(1);
+		expect(deleted).toEqual(["I_1"]);
 	});
 
 	it("deletes at most 40 in one run", async () => {
@@ -196,21 +231,46 @@ describe("the hourly run stops, and says so, when", () => {
 		expect(deleted).toEqual([]);
 	});
 
+	const failureOf = (run: Promise<number>) =>
+		run.then(
+			() => null,
+			(error: unknown) => error as Error,
+		);
+
 	it.each([
 		["refuses with GraphQL errors", () => new Response(JSON.stringify({ data: { deleteIssue: null }, errors: [{ type: "FORBIDDEN", message: "PLANTED-MESSAGE" }] }), { status: 200 })],
 		["answers 200 with no data", () => new Response("{}", { status: 200 })],
 		["answers 200 with something that is not JSON", () => new Response("<html>", { status: 200 })],
-		["answers 401", () => new Response(`{"message":"Bad credentials"}`, { status: 401 })],
-		["answers 502", () => new Response("", { status: 502 })],
-	])("GitHub %s: it stops at that issue", async (_, refusal) => {
+	])("GitHub %s for one issue: that one is left, the newer ones are still deleted, and the run fails", async (_, refusal) => {
+		const { config, deleted, sent } = gitHub([issue("I_1", ago(90)), issue("I_2", ago(80)), issue("I_3", ago(70)), issue("I_young", ago(2))], {
+			refuse: (id) => (id === "I_2" ? refusal() : undefined),
+		});
+		expect((await failureOf(removeExpired(config, NOW)))?.message).toBe("retention could not delete a report");
+		expect(deleted).toEqual(["I_1", "I_3"]);
+		// The list, and one request for each of the three old issues: the
+		// refused one is asked for once, and nothing else is asked for.
+		expect(sent).toHaveLength(4);
+		expect(sent.slice(1).map((each) => (JSON.parse(each.body) as { variables: { id: string } }).variables.id)).toEqual(["I_1", "I_2", "I_3"]);
+	});
+
+	it("the oldest issue is refused every hour: each run still deletes what is behind it", async () => {
+		const { config, deleted } = gitHub([issue("I_stuck", ago(90)), issue("I_2", ago(80))], {
+			refuse: (id) => (id === "I_stuck" ? new Response(JSON.stringify({ errors: [{ type: "FORBIDDEN" }] }), { status: 200 }) : undefined),
+		});
+		expect((await failureOf(removeExpired(config, NOW)))?.message).toBe("retention could not delete a report");
+		expect(deleted).toEqual(["I_2"]);
+	});
+
+	it.each([
+		["401", () => new Response(`{"message":"Bad credentials"}`, { status: 401 })],
+		["403", () => new Response(`{"message":"rate limit"}`, { status: 403 })],
+		["429", () => new Response("", { status: 429 })],
+		["502", () => new Response("", { status: 502 })],
+	])("GitHub answers %s to a deletion, which is not about that issue: it stops there", async (_, refusal) => {
 		const { config, deleted, sent } = gitHub([issue("I_1", ago(90)), issue("I_2", ago(80)), issue("I_3", ago(70))], {
 			refuse: (id) => (id === "I_2" ? refusal() : undefined),
 		});
-		const failure = await removeExpired(config, NOW).then(
-			() => null,
-			(error: unknown) => error as Error,
-		);
-		expect(failure?.message).toBe("retention could not delete a report");
+		expect((await failureOf(removeExpired(config, NOW)))?.message).toBe("retention could not delete a report");
 		expect(deleted).toEqual(["I_1"]);
 		expect(sent).toHaveLength(3);
 	});

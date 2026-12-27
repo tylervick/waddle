@@ -101,15 +101,27 @@ This section is what `PRIVACY.md` rests on. Change the code and it together.
   `deleteIssue` can, for a token whose owner administers the repository,
   which the owner of a personal repository does.
 - The label is how a report is found. An issue whose `crash-report` label
-  was removed by hand is never deleted, so do not remove it.
+  was removed by hand is never deleted, so do not remove it. Renaming the
+  label to another case (`Crash-Report`) changes nothing: GitHub compares
+  label names without regard to case, and so does the run. No other name is
+  taken for it, not `crash-report-keep` either.
+- One issue GitHub will not delete does not keep the newer ones: it is left,
+  the rest are deleted, and the run fails. The same when GitHub lists, for
+  the label, an old issue that does not carry it: never deleted, and the run
+  fails so that it is seen.
+- **The token is the whole of it.** When `REPORT_GITHUB_TOKEN` expires or is
+  revoked, new reports are answered `502` and deletion stops too: every
+  hourly run fails, and reports already filed stay past their 30 days until
+  a new token is set. Renew it before it expires.
 - What this does not reach: the email GitHub sends a watcher of the
   repository for each new issue, and GitHub's own backups. The first is the
   owner's to turn off or delete ("Deploying", step 2).
-- A run that cannot do its work (no token, a token that may not delete, an
-  answer it cannot read) throws and deletes nothing more. Nothing is logged,
-  here as everywhere; the failed run shows in the Cloudflare dashboard under
-  the Worker's cron events. **That list is the only alarm**, so it is worth a
-  look a month after the first report.
+- A run that cannot do its work, or that leaves a report past its days
+  behind, throws. Nothing is logged, here as everywhere; the failed run
+  shows in the Cloudflare dashboard under the Worker's cron events. **That
+  list is the only alarm** for deletion. Look at it after the first deploy
+  (an hourly run with nothing to delete succeeds once the token is set), a
+  month after the first report, and whenever the token changes.
 
 ## The limits
 
@@ -203,8 +215,12 @@ No secret is written in any file. Before the first run:
    settings › Fine-grained tokens › Generate new token. Resource owner
    `tylervick`; **Only select repositories**: `waddle-crash-reports`;
    Repository permissions: **Issues: Read and write** (Metadata: Read-only is
-   added for you); nothing else. Its expiry is the date reports stop
-   arriving, so note it.
+   added for you); nothing else. **Note its expiry date and renew before
+   it.** On that date two things stop: new reports are answered `502`, and
+   the hourly deletion fails, so reports already filed outlive their 30
+   days. You would notice by GitHub's email that the token is about to
+   expire, by failed runs in the Worker's cron events, or by the `curl` of
+   step 9 answering `502`; nothing else tells you.
 4. **The Cloudflare token**, for the deploy. Cloudflare dashboard › Manage
    account › Account API tokens › Create Token › the **Edit Cloudflare
    Workers** template. Account resources: this account only. Zone resources:
@@ -253,14 +269,23 @@ No secret is written in any file. Before the first run:
     will say so for 30 days. Replace `N` with its number:
 
     ```
-    GH_TOKEN=<step 3> gh api graphql \
+    node_id="$(gh api repos/tylervick/waddle-crash-reports/issues/N -q .node_id)"
+    read -rs TOKEN    # paste the token of step 3; it is not shown or kept in history
+    GH_TOKEN="$TOKEN" gh api graphql \
       -f query='mutation($id: ID!) { deleteIssue(input: { issueId: $id }) { clientMutationId } }' \
-      -f id="$(gh api repos/tylervick/waddle-crash-reports/issues/N -q .node_id)"
+      -f id="$node_id"
     ```
 
     `{"data":{"deleteIssue":{"clientMutationId":null}}}` is the pass. An
     answer with `errors` means the token may file reports but not delete
-    them: say so on issue #753 before any build ships the address.
+    them. Stop there, say so on issue #753, and ship no build with the
+    address. Do not widen the token to make it pass: what comes next is
+    yours to decide first, because the next permission up, Administration,
+    also lets its holder change and delete the repository, which is far more
+    than a Worker on the public internet should hold.
+11. **See the hourly run succeed.** After the next hour's 17th minute, the
+    Worker's cron events in the Cloudflare dashboard should show a run that
+    did not fail.
 
 The pull request that follows sets `WADDLE_CRASH_REPORT_URL` in
 `App/project.yml` to `https://crash.waddle.page/v1/crash-report` and finishes
