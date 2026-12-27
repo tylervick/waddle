@@ -56,6 +56,7 @@
 1 LegacySaveLoadTests
 1 MenuRowsTests
 1 MenuStateAcrossSessionsTests
+1 MinimapMapButtonTests
 1 MusicSettingsTests
 1 OversizedDiskIconTests
 1 PNGPatchBitDepthTests
