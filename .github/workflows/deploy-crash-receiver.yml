@@ -7,14 +7,15 @@ name: Deploy crash report receiver
 # players' reports, so it is a release step, and a push must never start one.
 # Server/crash-report-receiver/test/config.test.ts refuses any other trigger.
 #
+# Where it deploys to is in Server/crash-report-receiver/wrangler.jsonc: the
+# hostname, the private repository reports become issues in, and how long
+# they are kept. This workflow passes none of it and overrides none of it
+# (test/config.test.ts).
+#
 # What the owner provides, none of which is in this repository
 # (Server/crash-report-receiver/README.md, "Deploying", has the steps):
 #   - the environment `crash-report-receiver`, which only `main` may deploy to;
-#   - in it, the secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID;
-#   - the variable CRASH_REPORT_GITHUB_REPOSITORY, "owner/name" of the private
-#     repository reports become issues in;
-#   - optionally the variable CRASH_REPORT_HOSTNAME, a custom domain. Without
-#     it the Worker answers on the account's workers.dev subdomain.
+#   - in it, the secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 # The Worker's own secret, REPORT_GITHUB_TOKEN, is set with
 # `wrangler secret put` and never passes through this workflow.
 
@@ -80,20 +81,14 @@ jobs:
       - name: Typecheck and test
         run: npm test
 
-      # Before anything is uploaded: a deploy with no repository named would
-      # answer every report 502, and one with no credentials fails half way
-      # through wrangler with a message about logging in.
+      # Before anything is uploaded: a deploy with no credentials fails half
+      # way through wrangler with a message about logging in.
       - name: Check the deploy's configuration
         env:
-          REPOSITORY: ${{ vars.CRASH_REPORT_GITHUB_REPOSITORY }}
           HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
           HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
         run: |
           status=0
-          if ! printf '%s' "$REPOSITORY" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$'; then
-            echo "::error::The variable CRASH_REPORT_GITHUB_REPOSITORY is not set to an owner/name."
-            status=1
-          fi
           if [ "$HAS_TOKEN" != "true" ]; then
             echo "::error::The secret CLOUDFLARE_API_TOKEN is not set in the crash-report-receiver environment."
             status=1
@@ -108,11 +103,5 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          REPOSITORY: ${{ vars.CRASH_REPORT_GITHUB_REPOSITORY }}
-          CUSTOM_DOMAIN: ${{ vars.CRASH_REPORT_HOSTNAME }}
         run: |
-          args=(--var "REPORT_GITHUB_REPOSITORY:$REPOSITORY")
-          if [ -n "$CUSTOM_DOMAIN" ]; then
-            args+=(--domain "$CUSTOM_DOMAIN")
-          fi
-          npx wrangler deploy "${args[@]}"
+          npx wrangler deploy
