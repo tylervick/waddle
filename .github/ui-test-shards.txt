@@ -72,6 +72,7 @@
 2 SoundFontSessionTests
 2 TargetAppLogMirrorTests
 2 TouchControlsTests
+2 TouchLayoutEditorForegroundTests
 2 TouchLayoutEditorTests
 2 TouchMenuTests
 2 UnrecognizedIWADTests
