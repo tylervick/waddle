@@ -265,6 +265,14 @@ static bool minimap_drawn;      // drawn in the last finished frame
 static float minimap_noted_rect[4];
 static float minimap_rect[4];
 
+// The map outside the picture (#765): see woof_ios.h.
+static float map_outside_w, map_outside_h;
+static WoofIOS_MapLine *map_lines;
+static int map_lines_count, map_lines_capacity;
+static bool map_lines_noted;    // recorded in the frame now being built
+static bool map_lines_ready;    // recorded in the last finished frame
+static uint32_t map_lines_serial;
+
 static void ResetSessionCounters(void)
 {
     atomic_store_explicit(&session_synth_ns, 0, memory_order_relaxed);
@@ -277,6 +285,8 @@ static void ResetSessionCounters(void)
     atomic_store_explicit(&session_underruns, 0, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_load_ns, -1, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_loads, 0, memory_order_relaxed);
+    map_lines_noted = false;
+    map_lines_ready = false;
     minimap_noted = false;
     minimap_drawn = false;
     session_first_level_frame_ns = -1;
@@ -377,8 +387,81 @@ bool WoofIOS_GetMinimapRect(float *x, float *y, float *w, float *h)
     return true;
 }
 
+void WoofIOS_SetMapOutside(float width_points, float height_points)
+{
+    const bool set = width_points > 0.0f && height_points > 0.0f;
+    map_outside_w = set ? width_points : 0.0f;
+    map_outside_h = set ? height_points : 0.0f;
+}
+
+static void RecordMapLine(int x1, int y1, int x2, int y2, int color)
+{
+    if (map_lines_count == map_lines_capacity)
+    {
+        const int capacity = map_lines_capacity ? map_lines_capacity * 2 : 1024;
+        WoofIOS_MapLine *grown = realloc(map_lines, capacity * sizeof(*grown));
+        if (grown == NULL)
+        {
+            return;
+        }
+        map_lines = grown;
+        map_lines_capacity = capacity;
+    }
+    const byte *rgb = playpal_global->data + (color & 0xff) * 3;
+    map_lines[map_lines_count++] = (WoofIOS_MapLine){
+        .x1 = x1, .y1 = y1, .x2 = x2, .y2 = y2,
+        .r = rgb[0], .g = rgb[1], .b = rgb[2]};
+}
+
+int WoofIOS_RecordMinimap(int width_units, int scale, int unscaledw)
+{
+    extern boolean I_PictureRectInWindow(float *, float *, float *, float *);
+    extern void AM_MiniRecorder(int, int, fixed_t,
+                                void (*)(int, int, int, int, int));
+    float px, py, pw, ph;
+    if (map_outside_w <= 0.0f || width_units <= 0 || unscaledw <= 0
+        || !playpal_global || !playpal_global->data
+        || playpal_global->length < PLAYPAL_BYTES
+        || !I_PictureRectInWindow(&px, &py, &pw, &ph))
+    {
+        return 0;
+    }
+    // The minimap in the picture would be this many points wide and show
+    // `scale` map units across them. Keep that zoom over the place's width.
+    const float minimap_points = (float)width_units / unscaledw * pw;
+    const float across = (float)scale * map_outside_w / minimap_points;
+    const int width = (int)(map_outside_w * WOOFIOS_MAP_LINE_SCALE);
+    const int height = (int)(map_outside_h * WOOFIOS_MAP_LINE_SCALE);
+    if (width < 2 || height < 2 || width > INT16_MAX || height > INT16_MAX
+        || across < 1.0f || across > 1.0e6f)
+    {
+        return 0;
+    }
+    map_lines_count = 0;
+    AM_MiniRecorder(width, height, (fixed_t)across, RecordMapLine);
+    map_lines_noted = true;
+    return 1;
+}
+
+int WoofIOS_GetMapLines(const WoofIOS_MapLine **lines, uint32_t *serial)
+{
+    if (!map_lines_ready)
+    {
+        return -1;
+    }
+    *lines = map_lines;
+    *serial = map_lines_serial;
+    return map_lines_count;
+}
+
 void WoofIOS_MarkFrameDrawn(bool in_level)
 {
+    map_lines_ready = map_lines_noted && in_level;
+    if (map_lines_ready)
+    {
+        map_lines_serial++;
+    }
+    map_lines_noted = false;
     minimap_drawn = minimap_noted && in_level;
     if (minimap_drawn)
     {

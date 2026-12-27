@@ -1253,6 +1253,25 @@ only ever runs once):
   minimap is the widget's own, and the clamp moves it only after the list
   has placed it.
 
+- `am_map.c` `AM_MiniRecorder` and `st_stuff.c` `DrawMiniMap` (issue #765),
+  `#ifdef WOOF_IOS`, with the buffer in `woof_ios.c` -- the minimap handed
+  to the app as line segments where the app has room for it outside the
+  picture. `AM_MiniRecorder` points `AM_drawFline` at a recorder for the
+  length of one `AM_MiniDrawer` call and puts it back, so the view, the
+  zoom and every decision about what is on the map are the minimap's own
+  code; `DrawView` skips the crosshair and the mark numbers while recording,
+  the two things it draws without `AM_drawFline`. In `DrawMiniMap`, when the
+  app has set a place (`WoofIOS_SetMapOutside`), `WoofIOS_RecordMinimap`
+  runs in place of the #754 clamp and the drawing, in the real pass only;
+  the widget's extent is still reported. `WoofIOS_MarkFrameDrawn` makes the
+  recorded frame the one `WoofIOS_GetMapLines` answers with. Because the
+  hook is where the widget is drawn, strict mode, a WAD's own SBARDEF and
+  the full map being up switch the outside map off exactly as they switch
+  the minimap off. `MapStripScreenTests` (UI) is the check. On a re-vendor:
+  anything upstream adds to `DrawView` that draws without `AM_drawFline`
+  needs the same skip, or it lands in the picture's corner while the map
+  is outside.
+
 Related (not upstream files): `Scripts/build-engine.sh` passes
 `-DCMAKE_FIND_ROOT_PATH="$OUT/$platform"` in addition to
 `-DCMAKE_PREFIX_PATH`. When `CMAKE_SYSTEM_NAME=iOS`, CMake restricts

@@ -335,6 +335,10 @@ static boolean stopped = true;
 static void AM_drawFline_Vanilla(am_viewstate_t *am, fline_t* fl, int color);
 static void AM_drawFline_Smooth(am_viewstate_t *am, fline_t* fl, int color);
 void (*AM_drawFline)(am_viewstate_t*, fline_t*, int) = AM_drawFline_Vanilla;
+#ifdef WOOF_IOS
+// Waddle patch (#765): set while AM_MiniRecorder draws. See there.
+static void (*am_record_line)(int, int, int, int, int);
+#endif
 
 // [crispy/Woof!] automap rotate mode and square aspect ratio need these early on
 static boolean automaprotate = false;
@@ -2697,6 +2701,15 @@ static void DrawView(am_viewstate_t *am)
     {
         AM_drawThings(am, cur_mapcolor_sprt, 0); // jff 1/5/98 default double IDDT sprite
     }
+#ifdef WOOF_IOS
+    // Waddle patch (#765): these two draw into the picture with V_FillRect
+    // and V_DrawPatch, not through AM_drawFline, so a recorded view has
+    // neither. The minimap never draws the crosshair anyway.
+    if (am_record_line)
+    {
+        return;
+    }
+#endif
     AM_drawCrosshair(am, cur_mapcolor_hair); // jff 1/7/98 default crosshair color
     AM_drawMarks(am);
 }
@@ -2712,6 +2725,29 @@ void AM_Drawer(void)
 {
     DrawView(&am_view[AM_VIEW_FULL]);
 }
+
+#ifdef WOOF_IOS
+// Waddle patch (#765): the minimap, handed to `line` segment by segment
+// instead of drawn. The same view and the same DrawView as AM_MiniDrawer, so
+// what is on it is decided where it always is; only the last step, putting
+// dots in the framebuffer, is replaced. Coordinates are in a width x height
+// window with its origin top left, clipped to it.
+static void AM_drawFline_Record(am_viewstate_t *am, fline_t *fl, int color)
+{
+    am_record_line(fl->a.x, fl->a.y, fl->b.x, fl->b.y, color);
+}
+
+void AM_MiniRecorder(int width, int height, fixed_t scale,
+                     void (*line)(int, int, int, int, int))
+{
+    void (*const draw)(am_viewstate_t *, fline_t *, int) = AM_drawFline;
+    am_record_line = line;
+    AM_drawFline = AM_drawFline_Record;
+    AM_MiniDrawer(0, 0, width, height, scale);
+    AM_drawFline = draw;
+    am_record_line = NULL;
+}
+#endif
 
 void AM_MiniDrawer(int x, int y, int width, int height, fixed_t scale)
 {
