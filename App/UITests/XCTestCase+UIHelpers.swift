@@ -198,21 +198,79 @@ extension XCTestCase {
     /// window's right, the centre is on the shelf, and swiping the app
     /// scrolled the shelf while the row stayed below the panel's fold
     /// (issue #519). Pass the scroll view that holds `element`.
+    ///
+    /// A swipe is a flick, and a flick can throw a row past. At the largest
+    /// text size on a phone the Settings list ends three rows below Hidden
+    /// Games, so a flick that reaches the list's end leaves that row under
+    /// the navigation bar, inside the window and "hittable": the tap went to
+    /// the bar, which scrolled the list back to its top (run 52067405440).
+    /// So a row under a bar at the top is not on screen either, and a row
+    /// that is in the tree and within a drag of its place is brought there
+    /// by a slow drag of the distance it is short by, in either direction.
+    /// A row further off than that is still swiped towards.
     func scrollTo(_ element: XCUIElement, in app: XCUIApplication, swiping container: XCUIElement? = nil,
                   maxSwipes: Int = 6, file: StaticString = #filePath, line: UInt = #line) {
         var swipes = 0
-        while !isFullyOnScreen(element, in: app) && swipes < maxSwipes {
-            (container ?? app).swipeUp()
+        while swipes < maxSwipes {
+            let placement = placement(of: element, in: app)
+            if placement == .onScreen { break }
+            let target = container ?? app
+            let reach = target.frame.intersection(app.windows.firstMatch.frame).height * 0.6
+            if case .short(let distance) = placement, abs(distance) <= reach {
+                drag(target, by: distance, in: app)
+            } else if case .short(let distance) = placement, distance < 0 {
+                target.swipeDown()
+            } else {
+                target.swipeUp()
+            }
             swipes += 1
         }
         XCTAssertTrue(element.waitForExistence(timeout: 2), "\(element) never scrolled into view", file: file, line: line)
     }
 
-    /// Whether a tap on `element` lands on the element proper: it exists, is
-    /// hittable, and its whole frame is inside the app's window.
-    private func isFullyOnScreen(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-        guard element.exists, element.isHittable else { return false }
-        return app.windows.firstMatch.frame.contains(element.frame)
+    /// Where `element` is for a tap: on screen (it exists, is hittable, and
+    /// its whole frame is inside the app's window and below any navigation
+    /// bar over it), short of that by a distance its list can be dragged
+    /// (positive when the content has to move up), or neither.
+    private enum Placement: Equatable {
+        case onScreen
+        case short(by: CGFloat)
+        case elsewhere
+    }
+
+    private func placement(of element: XCUIElement, in app: XCUIApplication) -> Placement {
+        guard element.exists else { return .elsewhere }
+        let window = app.windows.firstMatch.frame
+        let frame = element.frame
+        // The bars that lie over the element's own columns, at the window's
+        // top: on an iPad the shelf's bar is beside the panel, not over it.
+        let top = app.navigationBars.allElementsBoundByIndex.map { $0.frame }
+            .filter { $0.minX < frame.maxX && $0.maxX > frame.minX && $0.maxY < window.midY }
+            .map { $0.maxY }.max() ?? window.minY
+        let visible = CGRect(x: window.minX, y: top, width: window.width, height: window.maxY - top)
+        // A row taller than what is left of the window never fits in it;
+        // leave that to the swipes and the tap, as before.
+        guard frame.height <= visible.height else {
+            return element.isHittable && window.contains(frame) ? .onScreen : .elsewhere
+        }
+        let margin: CGFloat = 12
+        if frame.minY < visible.minY { return .short(by: frame.minY - visible.minY - margin) }
+        if frame.maxY > visible.maxY { return .short(by: frame.maxY - visible.maxY + margin) }
+        return element.isHittable && window.contains(frame) ? .onScreen : .elsewhere
+    }
+
+    /// Moves the content of `container` by `distance` points (up when
+    /// positive) with a slow drag that ends in a hold, so nothing coasts.
+    /// A scroll view starts to follow a touch only after its first ten
+    /// points, which the drag adds.
+    private func drag(_ container: XCUIElement, by distance: CGFloat, in app: XCUIApplication) {
+        let window = app.windows.firstMatch.frame
+        let area = container.frame.intersection(window)
+        let travel = (abs(distance) + 10) * (distance < 0 ? -1 : 1)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let from = origin.withOffset(CGVector(dx: area.midX, dy: area.midY + travel / 2))
+        let to = origin.withOffset(CGVector(dx: area.midX, dy: area.midY - travel / 2))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
     /// `element`'s label from a single accessibility snapshot, or nil when
