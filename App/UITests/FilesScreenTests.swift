@@ -47,7 +47,11 @@ final class FilesScreenTests: XCTestCase {
         app.buttons["touchSchemeMenu"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "touchSchemePicker").firstMatch
             .waitForExistence(timeout: 5), "Settings never appeared")
-        scrollTo(app.buttons["filesButton"], in: app, maxSwipes: 10)
+        // The list itself is swiped, not the app: on an iPad Settings is a
+        // column at the window's right, and a swipe from the window's centre
+        // scrolls the shelf beside it (run 52039523248).
+        let settingsList = app.collectionViews["settingsList"]
+        scrollTo(app.buttons["filesButton"], in: app, swiping: settingsList, maxSwipes: 10)
         app.buttons["filesButton"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "filesScreen").firstMatch
             .waitForExistence(timeout: 5), "Files screen never appeared")
