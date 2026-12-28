@@ -269,8 +269,9 @@ const char *WoofIOS_DebugLevelStateNow(void);
 const char *WoofIOS_DebugAutomapBounds(void);
 
 // Debug readout for the map outside the picture (#765): "maplines=<n>
-// square=<w>x<h>". n is the most segments one frame of this process handed
-// over. w and h are what a square of map lines comes out as through the
+// square=<w>x<h> inpicture=<k>". n is the most segments one frame of this
+// process handed over. k is the frames of the last session that drew the
+// minimap in the picture; in a window with a place outside it must be 0. w and h are what a square of map lines comes out as through the
 // recorder, in the units of WoofIOS_GetMapLines; they must be equal, or the
 // app draws a map of the wrong shape. Reads the minimap's view as the last
 // recorded frame left it, so it is good after a session as well.
@@ -613,7 +614,11 @@ bool WoofIOS_GetMinimapRect(float *x, float *y, float *w, float *h);
 //
 // WoofIOS_SetMapOutside: the size, in window points, of the place the app
 // will draw the map in; zero or less for none, which puts the minimap back in
-// the picture. Kept across sessions; call it whenever the layout changes.
+// the picture. Call it whenever the layout changes, and at least once in
+// every session, as early as the app knows: a session starts not knowing,
+// and until this is called it draws no minimap in either place, so that the
+// map does not start in the picture and jump out of it. (Left uncalled, the
+// minimap is drawn in the picture after about two seconds of level.)
 //
 // WoofIOS_GetMapLines: the segments of the last finished frame, or -1 when
 // that frame recorded none (no place set, and every case in which

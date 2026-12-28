@@ -1814,10 +1814,13 @@ static void DrawMiniMap(int x1, int y1, int *x2, int *y2, boolean dry,
         extern int WoofIOS_RecordMinimap(int, int, int);
         extern void WoofIOS_ClampMinimapOrigin(int *, int *, int, int, int, int);
         extern void WoofIOS_NoteMinimapDrawn(int, int, int, int, int, int);
+        extern int WoofIOS_MinimapWaits(void);
         // No minimap of either kind over the title screen's demo loop: it
         // is a map of a level nobody is playing. A demo the player asked
-        // for (-playdemo) keeps it.
-        outside = (demoplayback && !singledemo)
+        // for (-playdemo) keeps it. And none until the app has said where
+        // the map goes: one drawn here first jumps out of the picture a
+        // moment into the session.
+        outside = (demoplayback && !singledemo) || WoofIOS_MinimapWaits()
                   || WoofIOS_RecordMinimap(width, mm->scale, video.unscaledw);
         if (!outside)
         {

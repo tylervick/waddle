@@ -226,6 +226,9 @@ const char *WoofIOS_DebugDehNow(void)
     return buf;
 }
 
+// Frames of this session in which the minimap was drawn in the picture.
+static int minimap_frames_in_picture;
+
 const char *WoofIOS_DebugMapStrip(void)
 {
     extern void AM_DebugRecordedSquare(char *buf, size_t len);
@@ -233,8 +236,8 @@ const char *WoofIOS_DebugMapStrip(void)
     static char buf[64];
     char square[32];
     AM_DebugRecordedSquare(square, sizeof(square));
-    snprintf(buf, sizeof(buf), "maplines=%d %s", WoofIOS_DebugMapLineCount(),
-             square);
+    snprintf(buf, sizeof(buf), "maplines=%d %s inpicture=%d",
+             WoofIOS_DebugMapLineCount(), square, minimap_frames_in_picture);
     return buf;
 }
 
@@ -279,6 +282,11 @@ static float minimap_rect[4];
 
 // The map outside the picture (#765): see woof_ios.h.
 static float map_outside_w, map_outside_h;
+// Whether the app has said, this session, where the map goes. Until it has,
+// no minimap is drawn anywhere (WoofIOS_MinimapWaits).
+static bool map_place_known;
+static int map_place_frames_waited;
+static uint64_t map_place_waiting_since_ns;
 static WoofIOS_MapLine *map_lines;
 static int map_lines_count, map_lines_capacity;
 static bool map_lines_noted;    // recorded in the frame now being built
@@ -302,6 +310,10 @@ static void ResetSessionCounters(void)
     map_lines_ready = false;
     minimap_noted = false;
     minimap_drawn = false;
+    minimap_frames_in_picture = 0;
+    map_outside_w = map_outside_h = 0.0f;
+    map_place_known = false;
+    map_place_frames_waited = 0;
     session_first_level_frame_ns = -1;
     session_run_started_ns = SDL_GetTicksNS();
 }
@@ -385,6 +397,7 @@ void WoofIOS_NoteMinimapDrawn(int x, int y, int w, int h, int deltaw,
     minimap_noted_rect[2] = (float)w / unscaledw * pw;
     minimap_noted_rect[3] = (float)h / 200.0f * ph;
     minimap_noted = true;
+    minimap_frames_in_picture++;
 }
 
 bool WoofIOS_GetMinimapRect(float *x, float *y, float *w, float *h)
@@ -405,6 +418,43 @@ void WoofIOS_SetMapOutside(float width_points, float height_points)
     const bool set = width_points > 0.0f && height_points > 0.0f;
     map_outside_w = set ? width_points : 0.0f;
     map_outside_h = set ? height_points : 0.0f;
+    map_place_known = true;
+}
+
+// A session that goes straight into a level (Continue, a warp) draws its
+// first frame before the app's overlay has had a turn of the run loop, and
+// the screen wipe then holds that frame for over a second. Drawn in the
+// picture's corner, the minimap sat there through the wipe and then jumped
+// out to the app's strip, with MAP going to lie over it and back. So a frame
+// the app has not yet spoken for has no minimap at all, and the map appears
+// once, where it belongs.
+//
+// The app answers from the overlay's first layout, the same turn of the run
+// loop the overlay is installed in. Should there never be an overlay, the
+// wait gives up and the minimap is drawn in the picture: after both this
+// many frames and this long, since a wipe passes time without drawing a
+// frame and a fast display draws many in little time.
+#define MAP_PLACE_PATIENCE_FRAMES 35
+#define MAP_PLACE_PATIENCE_NS 2000000000ull
+
+int WoofIOS_MinimapWaits(void)
+{
+    if (map_place_known)
+    {
+        return 0;
+    }
+    const uint64_t now = SDL_GetTicksNS();
+    if (map_place_frames_waited++ == 0)
+    {
+        map_place_waiting_since_ns = now;
+    }
+    if (map_place_frames_waited > MAP_PLACE_PATIENCE_FRAMES
+        && now - map_place_waiting_since_ns > MAP_PLACE_PATIENCE_NS)
+    {
+        map_place_known = true;
+        return 0;
+    }
+    return 1;
 }
 
 static void RecordMapLine(int x1, int y1, int x2, int y2, int color)

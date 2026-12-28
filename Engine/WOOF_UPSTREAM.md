@@ -1273,7 +1273,13 @@ only ever runs once):
   as the one asked for and hands every y over times 6/5. Neither minimap
   is drawn over the title screen's demo loop (`demoplayback &&
   !singledemo` in `DrawMiniMap`), which also takes #754's corner minimap
-  off the title screen. `AM_DebugRecordedSquare`, read as
+  off the title screen. Nor is either drawn until the app has called
+  `WoofIOS_SetMapOutside` in this session (`WoofIOS_MinimapWaits`, also in
+  `DrawMiniMap`): a session that starts in a level draws its first frame,
+  and holds it through the wipe, before the app's overlay has laid out, and
+  a minimap drawn in the picture for that frame jumped out to the strip
+  afterwards. The wait ends by itself after 35 frames and two seconds.
+  `AM_DebugRecordedSquare`, read as
   `WoofIOS_DebugMapStrip`, sends a square through the recorder and reports
   the size it comes out. `MapStripScreenTests` (UI) is the check for all
   of it. On a re-vendor: anything upstream adds to `DrawView` that draws
