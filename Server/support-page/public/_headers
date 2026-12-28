@@ -1,0 +1,11 @@
+# Two promises on the page rest on this file; test/support-page.test.mjs
+# refuses a change to either.
+#   no-transform: Cloudflare rewrites HTML on a proxied zone by default. Web
+#   Analytics adds a script, and Email Address Obfuscation hides the contact
+#   address behind one. It leaves a response with this directive alone.
+#   Content-Security-Policy: no script runs, so none could be added unnoticed.
+/*
+  Cache-Control: public, max-age=300, must-revalidate, no-transform
+  Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
