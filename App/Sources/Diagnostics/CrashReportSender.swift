@@ -20,9 +20,17 @@ enum CrashReportLimits {
         return cut
     }
 
-    /// The name as it is sent: trimmed, then cut to the limit.
+    /// What is trimmed from a name's ends: Swift's whitespace and newlines,
+    /// and U+FEFF, which they leave out and the receiver's `trim()` takes.
+    /// Without it a pasted name of nothing but U+FEFF was a name here and
+    /// empty there, so Send was offered and refused with `400` every time
+    /// (`Server/crash-report-receiver/README.md`, "One known mismatch").
+    private static let nameTrim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
+
+    /// The name as it is sent: trimmed, then cut to the limit. Empty
+    /// whenever the receiver would find it empty.
     static func name(_ typed: String) -> String {
-        clamp(typed.trimmingCharacters(in: .whitespacesAndNewlines), to: maxNameLength)
+        clamp(typed.trimmingCharacters(in: nameTrim), to: maxNameLength)
     }
 }
 

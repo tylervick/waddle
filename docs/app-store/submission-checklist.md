@@ -378,8 +378,12 @@ existing version. The dry run only says what it would create; with
       to that sheet or to `CrashReportSender` is a change to this answer.
       `App/PrivacyInfo.xcprivacy` is unchanged by it; declaring Crash Data
       and Name there anyway would mean changing the label with it, and is
-      the owner's call. Until a build sets `WADDLE_CRASH_REPORT_URL`
-      (#753) the feature is dormant and nothing is sent at all.
+      the owner's call. Release builds carry the receiver's address
+      (`WADDLE_CRASH_REPORT_URL` under Release in `App/project.yml`, held
+      by `Scripts/check-crash-report-endpoint.sh`); the receiver keeps a
+      report 30 days in a private repository, which `PRIVACY.md` says. The
+      owner decided on 2026-12-28 that the label stays "Data Not
+      Collected" with the feature live.
 - [ ] **Age rating:** answer the questionnaire exactly per the §8 table,
       which covers all 29 `ageRatingDeclaration` fields. Three answers are
       non-None — Cartoon/Fantasy Violence: Frequent/Intense; **Guns or

@@ -127,6 +127,10 @@ cat > "$FAKE/Scripts/check-feedback-capture-debug-only.sh" <<STUB
 echo "feedback \$*" >> "$TMP/guard.log"
 exit 1
 STUB
+cat > "$FAKE/Scripts/check-crash-report-endpoint.sh" <<STUB
+#!/bin/sh
+echo "endpoint \$*" >> "$TMP/guard.log"
+STUB
 chmod +x "$FAKE/Scripts/"*.sh "$TMP/guardbin/"*
 run_fake_archive() { env -u ASC_KEY_PATH -u ASC_KEY_ID -u ASC_ISSUER_ID \
                          -u BUILD_NUMBER -u EXPORT_OPTIONS_PLIST -u ARCHIVE_PRINT_ONLY \
@@ -225,6 +229,30 @@ APP7F="$(cd "$FAKE" && pwd)/Vendor/archive/Waddle.xcarchive/Products/Application
 feedback $APP7F" ] \
   || fail "the feedback capture check should read the archived app and end the run; ran: $(cat "$TMP/guard.log")"
 pass "a failing feedback capture check stops archive.sh before the export"
+
+# 7g. THE CRASH REPORT ADDRESS. The same reasoning: the archive is the only
+#     Release Info.plist anything reads, so the endpoint check must be given
+#     that bundle with --release, after the other two, and its failure must
+#     stop the run before the export.
+cat > "$FAKE/Scripts/check-feedback-capture-debug-only.sh" <<STUB
+#!/bin/sh
+echo "feedback \$*" >> "$TMP/guard.log"
+STUB
+cat > "$FAKE/Scripts/check-crash-report-endpoint.sh" <<STUB
+#!/bin/sh
+echo "endpoint \$*" >> "$TMP/guard.log"
+exit 1
+STUB
+: > "$TMP/guard.log"; echo 0 > "$TMP/notices.status"; : > "$TMP/xcodebuild.ok"
+if run_fake_archive > "$TMP/g7g" 2>&1; then
+  fail "archive.sh carried on past a failing crash report endpoint check"
+fi
+rm -f "$TMP/xcodebuild.ok"
+[ "$(tail -n 3 "$TMP/guard.log")" = "apis $APP7F
+feedback $APP7F
+endpoint --release $APP7F" ] \
+  || fail "the endpoint check should read the archived app with --release and end the run; ran: $(cat "$TMP/guard.log")"
+pass "a failing crash report endpoint check stops archive.sh before the export"
 
 # --- upload.sh ---------------------------------------------------------
 # Stub xcrun so nothing is uploaded. upload.sh does NOT reset PATH, so a

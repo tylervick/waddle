@@ -38,7 +38,7 @@ developer is a crash report, and only when you choose to send one.
   what the app was doing, and the next time you open Waddle it may ask
   whether you want to send it. The sheet shows the whole report before you
   decide. If you tap Send, the app sends three things to a small service the
-  developer runs: the name you typed (a nickname is fine), your note if you
+  developer runs, at `https://crash.waddle.page/v1/crash-report`: the name you typed (a nickname is fine), your note if you
   wrote one, and the report you were shown, which holds:
   the app version and build number; the iOS version; the device model; the
   kind of crash (the exception type and code, the signal, the start of iOS's
@@ -48,9 +48,14 @@ developer is a crash report, and only when you choose to send one.
   thread's list of positions in code, each one the name of the app or
   system library it is in, that library's build identifier (the same for
   everyone running that build), and a number. It holds no file names, no
-  game names and no identifier of you or your device. As with any connection, the service sees your IP
-  address while it handles the request; it does not store it with the report
-  or anywhere else. Nothing is sent if you tap Not Now, nothing is sent in
+  game names and no identifier of you or your device. The service, which Cloudflare hosts, saves the three things you sent, with the
+  time they arrived, as one entry in a private GitHub repository that only
+  the developer can read, and uses them only to find and fix crashes. It
+  keeps each report for 30 days and then deletes it by itself, within about
+  an hour. As with any connection, the service sees your IP address: it
+  uses the address for about a minute, to limit how many reports one
+  connection can send, and never saves it, with your report or anywhere
+  else. It keeps no log of requests. Nothing is sent if you tap Not Now, nothing is sent in
   the background, and a report that fails to send is sent again only if you
   tap Send again. Your name is remembered on your device so you need not
   retype it; you can change or clear it on the sheet. You can turn the

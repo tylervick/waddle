@@ -5,7 +5,10 @@ import Foundation
 /// The endpoint is the build setting `WADDLE_CRASH_REPORT_URL`
 /// (`App/project.yml`), which reaches the app as `WaddleCrashReportURL` in
 /// its `Info.plist`. While it is empty the whole feature is dormant: no
-/// sheet, no About rows, no request. The receiver is issue #753.
+/// sheet, no About rows, no request. It is set for Release only, to the
+/// receiver's address (`Server/crash-report-receiver`), so a Debug build is
+/// dormant unless a test aims it at loopback;
+/// `Scripts/check-crash-report-endpoint.sh` holds both.
 enum CrashReportEndpoint: Equatable, Sendable {
     /// Nothing is configured, or what is configured is not an `https` URL:
     /// the feature does not exist in this build.

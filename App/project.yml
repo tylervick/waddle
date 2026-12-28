@@ -76,11 +76,12 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         PRODUCT_BUNDLE_IDENTIFIER: com.tylervick.waddle
         # Where the crash sheet's Send posts a report (issue #750), written
-        # into Info.plist as WaddleCrashReportURL below. Empty on purpose:
-        # the receiver (issue #753) is not deployed yet, and while this is
-        # empty, or anything but an https URL, the feature is dormant (no
-        # sheet, no About rows, no request). The pull request that sets it
-        # also adds PRIVACY.md's sentence on where reports are kept.
+        # into Info.plist as WaddleCrashReportURL below. While it is empty,
+        # or anything but an https URL, the feature is dormant (no sheet, no
+        # About rows, no request). Empty here and set under Release below,
+        # so only a shipped build can reach the receiver: a Debug build, and
+        # so every test run, stays dormant unless a test aims it at loopback.
+        # Scripts/check-crash-report-endpoint.sh holds both values.
         WADDLE_CRASH_REPORT_URL: ""
       # XcodeGen's built-in application_iOS setting preset injects
       # CODE_SIGN_IDENTITY=iPhone Developer at this same (target) scope, and a
@@ -92,6 +93,10 @@ targets:
       configs:
         Release:
           CODE_SIGN_IDENTITY: "Apple Distribution"
+          # The receiver, Server/crash-report-receiver (its one route in
+          # wrangler.jsonc, and the path of its contract). Builds already
+          # installed keep posting here, so the address does not move.
+          WADDLE_CRASH_REPORT_URL: "https://crash.waddle.page/v1/crash-report"
     # Document-type registration (CFBundleDocumentTypes +
     # UTImportedTypeDeclarations, needed for "Share -> Open in Waddle" on
     # .wad files) is nested-dictionary plist content with no INFOPLIST_KEY_

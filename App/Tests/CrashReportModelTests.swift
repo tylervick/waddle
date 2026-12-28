@@ -241,18 +241,40 @@ final class CrashReportEndpointTests: XCTestCase {
         }
     }
 
-    /// The build setting reaches the built `Info.plist`, and what it holds
-    /// is nothing or an `https` URL: no build can post over plain HTTP.
+    /// The build setting reaches the built `Info.plist`. The tests run in a
+    /// Debug build, which must carry no address: with one, a test that
+    /// forgot its loopback override, on any leg, would send to the receiver
+    /// that keeps what it is sent. Only a Release build carries it
+    /// (`App/project.yml`), and `Scripts/check-crash-report-endpoint.sh`
+    /// reads that one from the archive.
     func testTheBuiltInfoPlistCarriesTheSetting() throws {
         let configured = try XCTUnwrap(
             Bundle.main.object(forInfoDictionaryKey: CrashReportEndpoint.infoPlistKey) as? String,
             "WaddleCrashReportURL is missing from the built Info.plist")
-        if !configured.isEmpty {
-            guard case .url(let url) = CrashReportEndpoint.resolve(configured: configured, testOverride: nil) else {
-                return XCTFail("WaddleCrashReportURL is set to something that is not an https URL")
-            }
-            XCTAssertEqual(url.scheme, "https")
+        #if DEBUG
+        XCTAssertEqual(configured, "", "a Debug build carries a crash report address")
+        XCTAssertEqual(CrashReportEndpoint.resolve(configured: configured, testOverride: nil), .dormant)
+        #else
+        guard case .url(let url) = CrashReportEndpoint.resolve(configured: configured, testOverride: nil) else {
+            return XCTFail("WaddleCrashReportURL is not an https URL in a Release build: \(configured)")
         }
+        XCTAssertEqual(url.scheme, "https")
+        #endif
+    }
+
+    /// The address a Release build carries is one this code takes as live,
+    /// whole: scheme, host and path as written, nothing added.
+    func testTheReceiversAddressIsLive() throws {
+        let shipped = "https://crash.waddle.page/v1/crash-report"
+        guard case .url(let url) = CrashReportEndpoint.resolve(configured: shipped, testOverride: nil) else {
+            return XCTFail("the receiver's address resolves to no endpoint")
+        }
+        XCTAssertEqual(url.absoluteString, shipped)
+        let request = try XCTUnwrap(CrashReportSender.request(to: url, name: "n", note: "", report: "r"))
+        XCTAssertEqual(request.url?.absoluteString, shipped)
+        XCTAssertEqual(request.httpMethod, "POST")
+        // A test launch aimed at it is aimed nowhere: it is not loopback.
+        XCTAssertEqual(CrashReportEndpoint.resolve(configured: shipped, testOverride: shipped), .nowhere)
     }
 }
 
@@ -442,6 +464,13 @@ final class CrashReportSenderTests: XCTestCase {
         // Never through a character: 👍🏽 is four UTF-16 units.
         XCTAssertEqual(CrashReportLimits.clamp("ab👍🏽", to: 5), "ab")
         XCTAssertEqual(CrashReportLimits.name("  " + String(repeating: "n", count: 90) + "  ").count, 80)
+        // The receiver trims with JavaScript's trim(), which takes U+FEFF
+        // where Swift's whitespace set does not. A name it would find empty
+        // is empty here, and one it would trim is sent already trimmed.
+        XCTAssertEqual(CrashReportLimits.name("\u{FEFF}"), "")
+        XCTAssertEqual(CrashReportLimits.name(" \u{FEFF}\n\u{FEFF} "), "")
+        XCTAssertEqual(CrashReportLimits.name("\u{FEFF} Pinky \u{FEFF}"), "Pinky")
+        XCTAssertEqual(CrashReportLimits.name("Pin\u{FEFF}ky"), "Pin\u{FEFF}ky")
 
         let url = URL(string: "https://reports.example.com/x")!
         let longNote = String(repeating: "é", count: 5000)
@@ -655,6 +684,9 @@ final class CrashReportOfferTests: XCTestCase {
         XCTAssertEqual(sheet.name, "")
         XCTAssertFalse(sheet.canSend)
         sheet.name = "   \n"
+        XCTAssertFalse(sheet.canSend)
+        // Empty to the receiver, so no name here either.
+        sheet.name = "\u{FEFF}"
         XCTAssertFalse(sheet.canSend)
         sheet.name = " Pinky"
         XCTAssertTrue(sheet.canSend)

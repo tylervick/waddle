@@ -93,6 +93,10 @@ xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
 # The feedback capture is Debug-only, and the "Data Not Collected" label
 # depends on that: refuse an archive that contains any of it (issue #689).
 "$ROOT/Scripts/check-feedback-capture-debug-only.sh" "$ARCHIVE/Products/Applications/Waddle.app"
+# Crash reports go to the receiver's address and nowhere else, and a build
+# without it would ship with the feature silently off: refuse an archive
+# whose Info.plist says anything but that address (issue #750).
+"$ROOT/Scripts/check-crash-report-endpoint.sh" --release "$ARCHIVE/Products/Applications/Waddle.app"
 rm -rf "$ROOT/Vendor/archive/export"
 # The export MUST use the system rsync (/usr/bin/rsync, openrsync). A Homebrew
 # rsync 3.4.x earlier on PATH makes Xcode's IPA-copy step die with

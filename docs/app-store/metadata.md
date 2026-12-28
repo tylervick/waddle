@@ -229,14 +229,14 @@ Reading the **Answer** column:
 
 | Questionnaire item | API field | Answer | Rationale |
 |---|---|---|---|
-| Parental Controls | `parentalControls` | **No** | The app ships no parental-control feature of its own, and there is nothing to gate: no purchases, no accounts, and no network use but a download of a link the player pastes. OS-level Screen Time still applies, but that is not the app offering controls |
+| Parental Controls | `parentalControls` | **No** | The app ships no parental-control feature of its own, and there is nothing to gate: no purchases, no accounts, and no network use but a download the player asks for and a crash report the player chooses to send (#750). OS-level Screen Time still applies, but that is not the app offering controls |
 | Age Assurance | `ageAssurance` | **No** | No age gate, age estimation, or ID check anywhere in the app |
 
 ### Capabilities
 
 | Questionnaire item | API field | Answer | Rationale |
 |---|---|---|---|
-| Unrestricted Web Access | `unrestrictedWebAccess` | **No** | The app embeds no browser or web view and shows no web content. Its only network request is a download of one https link the player pastes (Add → From a Link…, #500), whose bytes go straight to the importer and are refused if they are a web page. The owner reviews this answer before the first submission that ships #500, and again if the in-app web view (#501) ever ships, which would make it **Yes** |
+| Unrestricted Web Access | `unrestrictedWebAccess` | **No** | The app embeds no browser or web view and shows no web content. Its network requests are a download of one https link the player pastes (Add → From a Link…, #500), whose bytes go straight to the importer and are refused if they are a web page, the Get Freedoom download (#552), and one POST of a crash report when the player taps Send (#750), whose answer is a status and is never shown. The owner reviews this answer before the first submission that ships #500, and again if the in-app web view (#501) ever ships, which would make it **Yes** |
 | User-Generated Content | `userGeneratedContent` | **No** | Imported WADs are local files the user chooses; they stay on device and are never uploaded, shared, or hosted, so no user's content can reach another user |
 | Social Media | `socialMedia` | **No** | No feeds, profiles, follows, or sharing |
 | Age-Restricted Social Media | `socialMediaAgeRestricted` | **No** | N/A — follows from Social Media = No |
@@ -429,8 +429,9 @@ before any of those ships.
 
 ## 9. Export compliance
 
-The app implements no encryption. Its only network connection is an
-HTTPS download, through `URLSession`, of a link the player pastes (#500);
+The app implements no encryption. Its network connections are HTTPS
+requests through `URLSession`: a download the player asks for (#500, #552)
+and a crash report the player chooses to send (#750);
 that is the operating system's encryption, which is exempt. The only
 cryptography linked is Apple's OS frameworks (and a SHA-1 file hash for
 deduplication, which is exempt hashing, not encryption).
