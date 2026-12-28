@@ -343,6 +343,106 @@ Current patches:
   **Drop this entry when a Woof pin contains `beceb3c6`**: the merge then
   takes upstream's identical lines. The seam and its test can stay.
 
+- `src/deh_text.c`, `src/i_system.h` — issue #741, a backport of upstream
+  `2e06c7fa` ("Fix crash with negative Dehacked Text parameters",
+  fabiangreffrath/woof#3126, 2026-12-18, from
+  chocolate-doom/chocolate-doom#1835), which postdates the pin.
+  `DEH_TextStart` trusted the two lengths on a DeHackEd `Text` line:
+  `Text -1 4` allocated `malloc(0)` and wrote the terminator one byte before
+  it, `Text -5 4` asked for `(size_t)-4` bytes, got `NULL` and wrote through
+  it, and neither result was checked. A negative length is now a parse error
+  ("Parse error on section start", as for a malformed line) and both buffers
+  come from `I_Malloc`, a new one-line macro over `I_Realloc` in
+  `i_system.h`, which ends in `I_Error` instead of returning `NULL`. The
+  whole upstream commit is taken, verbatim and not under `WOOF_IOS`.
+  `PatchTextLengthTests` loads such patches with `-deh` and checks the
+  warning and that the `Misc` section after the bad line still applies
+  (`WoofIOS_DebugDehNow`'s `inithealth=`). It counts warnings through one
+  iOS-only addition, kept under `WOOF_IOS`: `DEH_PrintMessage`
+  (`src/deh_io.c`) counts its `VB_WARNING` calls, `DEH_ResetSession`
+  restarts the count, and `WoofIOS_DebugDehNow` reports it as `dehwarn=`.
+  **Drop this entry when a Woof pin contains `2e06c7fa`**:
+  the merge then takes upstream's identical lines. The warning count and the
+  test can stay.
+
+- `src/v_patch.c` — issue #704, a backport of upstream `28e36f51` ("fix
+  various PNG handling issues", fabiangreffrath/woof#3089, 2026-12-09),
+  which postdates the pin. `DecodePNG` decoded a paletted PNG in its native
+  bit depth, so one with 1, 2 or 4 bits per pixel filled
+  `width * height * depth / 8` bytes (rows padded) and was then read as one
+  byte per pixel, past the end of that heap buffer; `translate` had one
+  entry per PNG palette entry and was indexed by pixel values, which may be
+  larger; `V_CachePatchNum` ignored `spng_get_unknown_chunks`'s result and
+  read a `grAb` chunk's data without checking it; and the RGB and RGBA sizes
+  were `image_size / 3` and `/ 4`, never compared with the dimensions.
+  **Taken: upstream's whole `src/v_patch.c` diff**, verbatim and not under
+  `WOOF_IOS` (the diff applies to the pinned file unchanged): paletted
+  images under 8 bits decoded as RGBA through libspng; a decoded size that
+  is not `width * height * bytes_per_pixel` refused; dimensions of 0 or over
+  16384 and unknown colour types refused; `translate` sized `PLAYPAL_SIZE`
+  and identity-filled, the palette capped at 256 entries; the unknown-chunk
+  call and chunk data checked, and the `grAb` offsets read with `memcpy`;
+  `InitPNG` freeing its context on every failure; and the `PUT*` macros
+  wrapped in `do { } while (0)`.
+  **Three places differ from upstream on purpose (the third is below), each under `WOOF_IOS` with
+  upstream's lines kept in the `#else`** (the flaws are still on upstream
+  master, 2026-12-23, where `28e36f51` is the last commit to the file):
+  1. *The tall-patch conversion in `V_LinearToTransPatch` stays the pinned
+     one.* Upstream's rewrite sets `row_off = 255` at row 254 and lets the
+     post of an opaque pixel there take it as its topdelta; 255 is the byte
+     that ends a column, so every reader stops and a PNG 255 or more pixels
+     tall with an opaque pixel at row 254 loses every row from 254 down
+     (2x256 loses two rows, 2x512 loses 258). Where row 254 is transparent
+     the counter wraps a row late, so a post that starts further down lands
+     one row early for each 254 rows above it. The pinned loop converts
+     these correctly, and it is not a crash fix either way.
+  2. *A paletted PNG under 8 bits keeps its `tRNS` transparency.* Upstream
+     asks libspng for RGBA without `SPNG_DECODE_TRNS`, so every pixel
+     arrives opaque, while `V_CachePatchNum` has already taken the
+     transparent PNG palette index as the colour key and the pixels that map
+     to that number in the game's palette are the ones left out. Before
+     `28e36f51` such a picture was garbage, with one exception that made
+     this a regression: a 1-pixel-wide picture whose pixels are all index 0,
+     transparent (a blank 1x1 placeholder), packs to zero bytes and was read
+     correctly. Waddle passes `SPNG_DECODE_TRNS` for these and clears the
+     colour key, so the RGBA branch finds the transparent pixels (alpha
+     under 128, as for a true-colour PNG) and picks a key among the game's
+     colours.
+  **Also taken: `tnt1a0` going back from `.png` to `.lmp`**, upstream's
+  13-byte file as it is, at the pinned tree's path
+  (`base/all-all/sprites/`, with its `base/CMakeLists.txt` line). It is a
+  crash-class fix, though upstream's message does not say so: `DummyPatch`,
+  which stands a copy of `TNT1A0` in for every PNG `V_CachePatchNum`
+  refuses, copies `W_LumpLength(TNT1A0)` bytes, the length of the lump as
+  stored, out of the patch made of it. With the pinned 1136-byte PNG that
+  read 1123 bytes past a 13-byte block for every refused PNG (cut short,
+  no width, over 16384), and this backport sends more files that way. With
+  the `.lmp` the two lengths are equal.
+  3. *`DummyPatch` differs from upstream too* (under `WOOF_IOS`, upstream's
+     lines in the `#else`), because the `.lmp` covers woof.pk3's `TNT1A0`
+     only and a WAD may bring its own as a PNG. It copies `V_LumpSize()`
+     bytes, the size of the patch, and records that as the refused lump's
+     size; and when the lump being refused is `TNT1A0` itself it builds
+     the blank 1x1 patch instead of asking for `TNT1A0` again, which
+     upstream does without end until the stack runs out. Both are still so
+     on upstream master, 2026-12-23.
+  **Left, as neither is a crash fix:** the MinGW `PRINTF_ATTR` in
+  `src/doomtype.h` and two log lines in `src/i_oalsound.c`.
+  `PNGPatchBitDepthTests` loads PWADs holding a 4-bit paletted PNG, one
+  whose pixels run past its palette, a 2x300 PNG, a 2-bit one with `tRNS`,
+  a blank 1x1 1-bit one, refused PNGs beside a PNG `TNT1A0`, and a refused
+  `TNT1A0`, and compares the patch the engine made of each through
+  `WoofIOS_DebugPatchProbe` (woof_ios.c, iOS-only, read only when
+  `WADDLE_TEST_PATCH_PROBE` is set; `Z_DebugBlockSize` in z_zone.c lets it
+  say when a patch's block is longer than the patch). Its second case
+  fails on each of upstream's behaviours 1 and 2, its third and fourth on
+  3. **When a Woof pin contains `28e36f51`**, take upstream's files
+  (`tnt1a0.lmp` then arrives at upstream's own path) and re-apply the three
+  `WOOF_IOS` blocks, unless upstream has by then fixed them (run the
+  test's last three cases against upstream's lines to find out); the two
+  files left out come with the merge. Drop this entry only once the
+  blocks are gone. The probe and its test can stay.
+
 - `src/r_data.c`, `src/r_data.h`, `src/p_switch.c`, `src/p_spec.h`,
   `src/kf_file.c`, `src/kf_legacy.c`, `src/p_saveg.c` — issue #594: a save
   names every floor, ceiling and wall picture by its number in the flat and
@@ -593,6 +693,13 @@ only ever runs once):
   What the Freedoom sequence cannot make fail is tracked, not fixed: #268
   (automap, HUD and SDL-object state), #269 (per-session memory growth), #270
   (DEHACKED tables, including `deh_strings.c`'s substitution hash table).
+  The same checkpoint reads what the process does with the six signals that
+  are a crash (`WoofIOS_DebugSignalDispositions()`, issue #750): upstream's
+  `I_Signal()` is called only from the `i_main.c` this build leaves out, it
+  must stay uncalled so that iOS writes the crash report, and
+  `WaddleUITests/CrashSignalDispositionTests` requires every one to be the
+  default. A re-vendor that brings a new caller of `I_Signal()`, or a signal
+  handler of another kind, fails it.
 
 - `src/p_setup.c`, `src/g_compatibility.c`, `src/m_arena.c` -- memory that
   grew with every session (issue #269). `P_Init` reserved five fresh playsim
@@ -1120,6 +1227,31 @@ only ever runs once):
     would rewrite a name the engine still reads.
   `MenuStateAcrossSessionsTests.testEpisodeMenuListsTheMapSetsOwnEpisodeFirst`
   and `testEpisodeOrderForOtherKindsOfMapSet` are the checks.
+
+- `st_stuff.c` `DrawMiniMap` (issue #754), `#ifdef WOOF_IOS`, with its
+  bookkeeping in `woof_ios.c` -- two calls in one
+  block, made only when the widget is really drawn. A list measures its
+  members in a dry pass from (0, 0), where the coordinates are relative to
+  the list and not places in the picture, so that pass is left as upstream
+  has it. `WoofIOS_ClampMinimapOrigin` moves the widget's
+  top-left right and down to the window point the app named with
+  `WoofIOS_SetMinimapOrigin` (the safe area's corner, a margin in), never
+  left or up from where the status bar data put it and never out of the
+  picture: upstream draws it 2 units from the picture's edge, which on a
+  closed iPhone Duo on its side is under the system's status column and on
+  an upright phone is against the glass. `WoofIOS_NoteMinimapDrawn` then records where, in window points;
+  `WoofIOS_MarkFrameDrawn` turns that into "the last finished frame drew a
+  minimap here", which `WoofIOS_GetMinimapRect` answers. The app lays its
+  MAP button over that rect (`MinimapStandIn`), so it must be the frame's
+  truth and not a prediction: the widget is absent in strict mode, with a
+  WAD whose own SBARDEF has none, and while the full map is up. The status
+  bar data (`base/all-all/sbardef.json`, `sbhuddef.json`) is upstream's,
+  unchanged, and the setting itself is upstream's (`minimap` in `woof.cfg`,
+  off by default); the app writes it from Settings.
+  `MinimapMapButtonTests` (UI) is the end-to-end check. On a re-vendor,
+  keep both calls inside `if (!dry)`: the size a list measures for the
+  minimap is the widget's own, and the clamp moves it only after the list
+  has placed it.
 
 Related (not upstream files): `Scripts/build-engine.sh` passes
 `-DCMAKE_FIND_ROOT_PATH="$OUT/$platform"` in addition to

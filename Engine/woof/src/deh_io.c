@@ -339,6 +339,24 @@ char *DEH_ReadLine(deh_context_t *context, boolean extended)
     return context->readbuffer;
 }
 
+#ifdef WOOF_IOS
+// Debug seam for WoofIOS_DebugDehNow (woof_ios.c; issue #741): how many
+// DEH_Warning lines the patches of this session have drawn, so a test can
+// tell a line the parser refused from one it took. DEH_ResetSession
+// (deh_main.c) restarts it.
+static int deh_warnings;
+
+int DEH_DebugWarningCount(void)
+{
+    return deh_warnings;
+}
+
+void DEH_DebugResetWarningCount(void)
+{
+    deh_warnings = 0;
+}
+#endif
+
 void DEH_PrintMessage(deh_context_t *context, verbosity_t verbosity, const char *msg, ...)
 {
     char buffer[1024];
@@ -351,6 +369,12 @@ void DEH_PrintMessage(deh_context_t *context, verbosity_t verbosity, const char 
                           ? context->filename
                           : lumpinfo[context->lumpnum].wad_file;
     I_Printf(verbosity, "%s:%i: %s", location, context->linenum, buffer);
+#ifdef WOOF_IOS
+    if (verbosity == VB_WARNING)
+    {
+        ++deh_warnings;
+    }
+#endif
 }
 
 boolean DEH_HadError(deh_context_t *context)

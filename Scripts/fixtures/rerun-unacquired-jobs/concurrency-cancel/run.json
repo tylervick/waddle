@@ -1,0 +1,21 @@
+{
+  "id": 51226471708,
+  "name": "CI",
+  "path": ".github/workflows/ci.yml",
+  "event": "pull_request",
+  "status": "completed",
+  "conclusion": "cancelled",
+  "run_attempt": 1,
+  "run_number": 1349,
+  "workflow_id": 322672744,
+  "head_branch": "tylervick/issue-710-711",
+  "head_sha": "22059abd0fcc3bdb83f0071631d6bafc764dc4f8",
+  "created_at": "2026-12-23T02:16:51Z",
+  "updated_at": "2026-12-23T02:21:26Z",
+  "repository": {
+    "full_name": "tylervick/waddle"
+  },
+  "head_repository": {
+    "full_name": "tylervick/waddle"
+  }
+}

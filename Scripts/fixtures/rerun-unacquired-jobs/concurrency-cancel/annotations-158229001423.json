@@ -1,0 +1,11 @@
+[
+  {
+    "path": ".github",
+    "start_line": 1,
+    "end_line": 1,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Canceling since a higher priority waiting request for ci-refs/pull/742/merge exists",
+    "raw_details": ""
+  }
+]

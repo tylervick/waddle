@@ -39,6 +39,8 @@
 
 1 BackgroundSuspendTests
 1 CompressedNodesTests
+1 CrashReportTests
+1 CrashSignalDispositionTests
 1 DebugHUDInputTelemetryTests
 1 DemoLoopReplayTests
 1 DuoLayoutSweepTests
@@ -54,8 +56,11 @@
 1 LegacySaveLoadTests
 1 MenuRowsTests
 1 MenuStateAcrossSessionsTests
+1 MinimapMapButtonTests
 1 MusicSettingsTests
 1 OversizedDiskIconTests
+1 PNGPatchBitDepthTests
+1 PatchTextLengthTests
 1 PlayTabTests
 
 2 QuitGameTests
@@ -68,6 +73,7 @@
 2 SoundFontSessionTests
 2 TargetAppLogMirrorTests
 2 TouchControlsTests
+2 TouchLayoutEditorForegroundTests
 2 TouchLayoutEditorTests
 2 TouchMenuTests
 2 UnrecognizedIWADTests

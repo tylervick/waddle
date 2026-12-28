@@ -5,10 +5,12 @@
 #include "woof_ios.h"
 
 #include <locale.h>
+#include <math.h>
 #include <pthread.h>
 #include <setjmp.h>
 #include <stdatomic.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
@@ -213,10 +215,14 @@ const char *WoofIOS_DebugDehNow(void)
     extern int DEH_DebugFileCount(void);
     extern int M_DebugCheatsChanged(void);
     extern int DEH_DebugPartimesChanged(void);
-    static char buf[96];
-    snprintf(buf, sizeof(buf), "now dehtab=%08x dehfiles=%d cheats=%d pars=%d",
+    extern int DEH_DebugWarningCount(void);
+    static char buf[128];
+    snprintf(buf, sizeof(buf),
+             "now dehtab=%08x dehfiles=%d cheats=%d pars=%d dehwarn=%d"
+             " inithealth=%d",
              DEH_DebugTablesHash(), DEH_DebugFileCount(), M_DebugCheatsChanged(),
-             DEH_DebugPartimesChanged());
+             DEH_DebugPartimesChanged(), DEH_DebugWarningCount(),
+             deh_initial_health);
     return buf;
 }
 
@@ -250,6 +256,15 @@ static _Atomic int session_soundfont_loads;
 static uint64_t session_run_started_ns;
 static int64_t session_first_level_frame_ns = -1;
 
+// The corner minimap (#754): see woof_ios.h. All of it runs on the engine's
+// thread, which is the thread the app polls from.
+static bool minimap_origin_set;
+static float minimap_min_x, minimap_min_y;
+static bool minimap_noted;      // drawn in the frame now being built
+static bool minimap_drawn;      // drawn in the last finished frame
+static float minimap_noted_rect[4];
+static float minimap_rect[4];
+
 static void ResetSessionCounters(void)
 {
     atomic_store_explicit(&session_synth_ns, 0, memory_order_relaxed);
@@ -262,6 +277,8 @@ static void ResetSessionCounters(void)
     atomic_store_explicit(&session_underruns, 0, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_load_ns, -1, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_loads, 0, memory_order_relaxed);
+    minimap_noted = false;
+    minimap_drawn = false;
     session_first_level_frame_ns = -1;
     session_run_started_ns = SDL_GetTicksNS();
 }
@@ -303,8 +320,71 @@ void WoofIOS_CountSoundFontLoad(uint64_t ns)
     atomic_fetch_add_explicit(&session_soundfont_loads, 1, memory_order_relaxed);
 }
 
+void WoofIOS_SetMinimapOrigin(float min_x, float min_y)
+{
+    minimap_min_x = min_x;
+    minimap_min_y = min_y;
+    minimap_origin_set = true;
+}
+
+void WoofIOS_ClampMinimapOrigin(int *x, int *y, int w, int h, int deltaw,
+                                int unscaledw)
+{
+    extern boolean I_PictureRectInWindow(float *, float *, float *, float *);
+    float px, py, pw, ph;
+    if (!minimap_origin_set || unscaledw <= 0
+        || !I_PictureRectInWindow(&px, &py, &pw, &ph))
+    {
+        return;
+    }
+    const int min_x =
+        (int)ceilf((minimap_min_x - px) / pw * unscaledw) - deltaw;
+    const int min_y = (int)ceilf((minimap_min_y - py) / ph * 200.0f);
+    // Never out of the picture, and never back to the left of or above
+    // where the status bar data put it.
+    const int max_x = MAX(*x, unscaledw - deltaw - w);
+    const int max_y = MAX(*y, 200 - h);
+    *x = MIN(MAX(*x, min_x), max_x);
+    *y = MIN(MAX(*y, min_y), max_y);
+}
+
+void WoofIOS_NoteMinimapDrawn(int x, int y, int w, int h, int deltaw,
+                              int unscaledw)
+{
+    extern boolean I_PictureRectInWindow(float *, float *, float *, float *);
+    float px, py, pw, ph;
+    if (unscaledw <= 0 || !I_PictureRectInWindow(&px, &py, &pw, &ph))
+    {
+        return;
+    }
+    minimap_noted_rect[0] = px + (float)(x + deltaw) / unscaledw * pw;
+    minimap_noted_rect[1] = py + (float)y / 200.0f * ph;
+    minimap_noted_rect[2] = (float)w / unscaledw * pw;
+    minimap_noted_rect[3] = (float)h / 200.0f * ph;
+    minimap_noted = true;
+}
+
+bool WoofIOS_GetMinimapRect(float *x, float *y, float *w, float *h)
+{
+    if (!minimap_drawn)
+    {
+        return false;
+    }
+    *x = minimap_rect[0];
+    *y = minimap_rect[1];
+    *w = minimap_rect[2];
+    *h = minimap_rect[3];
+    return true;
+}
+
 void WoofIOS_MarkFrameDrawn(bool in_level)
 {
+    minimap_drawn = minimap_noted && in_level;
+    if (minimap_drawn)
+    {
+        memcpy(minimap_rect, minimap_noted_rect, sizeof(minimap_rect));
+    }
+    minimap_noted = false;
     if (in_level && session_first_level_frame_ns < 0)
     {
         session_first_level_frame_ns =
@@ -1690,8 +1770,235 @@ static char session_start_state[256];
 static int session_start_zone_kb;
 static int session_start_lumps_kb;
 
+// --- Patch probe (issue #704; woof_ios.h) ---
+static char patch_probe[1024] = "none";
+
+static void PatchProbeAppend(int *len, const char *fmt, ...) PRINTF_ATTR(2, 3);
+static void PatchProbeAppend(int *len, const char *fmt, ...)
+{
+    if (*len >= (int)sizeof(patch_probe) - 1)
+    {
+        return;
+    }
+    va_list args;
+    va_start(args, fmt);
+    const int n = vsnprintf(patch_probe + *len, sizeof(patch_probe) - *len, fmt, args);
+    va_end(args);
+    *len = (n < 0 || *len + n >= (int)sizeof(patch_probe))
+               ? (int)sizeof(patch_probe) - 1
+               : *len + n;
+}
+
+#define PATCH_PROBE_MAX 16 // a probed patch is at most this wide and tall
+
+// One lump, as "<name>=<w>x<h>@<leftoffset>,<topoffset>:<pixels>".
+static void PatchProbeOne(int *len, const char *name)
+{
+    PatchProbeAppend(len, "%s%s=", *len ? " " : "", name);
+    int lump = W_CheckNumForName(name);
+    if (lump < 0)
+    {
+        lump = (W_CheckNumForName)(name, ns_sprites);
+    }
+    if (lump < 0)
+    {
+        PatchProbeAppend(len, "missing");
+        return;
+    }
+    // The engine's cached patch, so a PNG arrives converted to Doom picture
+    // format (or as the stand-in V_CachePatchNum gives for one it refused).
+    // Read in place when already cached, as WoofIOS_CopyWeaponSprite does.
+    const byte *patch = lumpcache[lump]
+                            ? (const byte *)lumpcache[lump]
+                            : (const byte *)V_CachePatchNum(lump, PU_CACHE);
+    const int size = V_LumpSize(lump);
+    const int patch_length = WeaponPatchLength(patch, size);
+    if (patch_length <= 0)
+    {
+        PatchProbeAppend(len, "unreadable");
+        return;
+    }
+    // What the block holds past the patch's last column, for the "+<n>"
+    // that ends the report.
+    extern size_t Z_DebugBlockSize(const void *p); // z_zone.c
+    const int extra = (int)Z_DebugBlockSize(patch) - patch_length;
+    const patch_t *header = (const patch_t *)patch;
+    const int width = SHORT(header->width), height = SHORT(header->height);
+    PatchProbeAppend(len, "%dx%d@%d,%d:", width, height,
+                     SHORT(header->leftoffset), SHORT(header->topoffset));
+    if (width > PATCH_PROBE_MAX || height <= 0)
+    {
+        PatchProbeAppend(len, "big");
+        return;
+    }
+    if (height > PATCH_PROBE_MAX)
+    {
+        // Too tall to list: each column as its runs of rows and a sum of
+        // its pixels weighted by row. Posts are placed as R_DrawMaskedColumn
+        // places them (r_things.c): a topdelta no greater than the last
+        // post's top is added to it, which is how a patch reaches past row
+        // 254.
+        PatchProbeAppend(len, "tall:");
+        for (int c = 0; c < width; c++)
+        {
+            int32_t raw_ofs;
+            memcpy(&raw_ofs, patch + 8 + 4 * c, sizeof(raw_ofs));
+            int top = -1, run_top = -1, run_len = 0, runs = 0;
+            unsigned sum = 0;
+            for (int ofs = LONG(raw_ofs); patch[ofs] != 0xff; ofs += patch[ofs + 1] + 4)
+            {
+                const int count = patch[ofs + 1];
+                top = patch[ofs] <= top ? top + patch[ofs] : patch[ofs];
+                for (int i = 0; i < count; i++)
+                {
+                    sum = (sum + (unsigned)(top + i + 1) * patch[ofs + 3 + i]) & 0xffff;
+                }
+                if (count && run_len && top == run_top + run_len)
+                {
+                    run_len += count;
+                }
+                else if (count)
+                {
+                    if (run_len)
+                    {
+                        PatchProbeAppend(len, "%s%d+%d", runs++ ? "." : "", run_top, run_len);
+                    }
+                    run_top = top;
+                    run_len = count;
+                }
+            }
+            if (run_len)
+            {
+                PatchProbeAppend(len, "%s%d+%d", runs++ ? "." : "", run_top, run_len);
+            }
+            PatchProbeAppend(len, "#%04x%s", sum, c + 1 < width ? "/" : "");
+        }
+        if (extra > 0)
+        {
+            PatchProbeAppend(len, "+%d", extra);
+        }
+        return;
+    }
+    short pixels[PATCH_PROBE_MAX * PATCH_PROBE_MAX];
+    for (int i = 0; i < width * height; i++)
+    {
+        pixels[i] = -1;
+    }
+    for (int c = 0; c < width; c++)
+    {
+        int32_t raw_ofs;
+        memcpy(&raw_ofs, patch + 8 + 4 * c, sizeof(raw_ofs));
+        // WeaponPatchLength walked every post of every column inside `size`.
+        for (int ofs = LONG(raw_ofs); patch[ofs] != 0xff; ofs += patch[ofs + 1] + 4)
+        {
+            for (int i = 0; i < patch[ofs + 1]; i++)
+            {
+                const int row = patch[ofs] + i;
+                if (row < height)
+                {
+                    pixels[row * width + c] = patch[ofs + 3 + i];
+                }
+            }
+        }
+    }
+    for (int i = 0; i < width * height; i++)
+    {
+        if (pixels[i] < 0)
+        {
+            PatchProbeAppend(len, "--");
+        }
+        else
+        {
+            PatchProbeAppend(len, "%02x", pixels[i]);
+        }
+    }
+    if (extra > 0)
+    {
+        PatchProbeAppend(len, "+%d", extra);
+    }
+}
+
+// Runs at the session-start checkpoint: every lump and the palette are
+// loaded, and nothing has been drawn yet.
+static void PatchProbeCheckpoint(void)
+{
+    snprintf(patch_probe, sizeof(patch_probe), "none");
+    const char *names = getenv("WADDLE_TEST_PATCH_PROBE");
+    if (!names || !*names)
+    {
+        return;
+    }
+    int len = 0;
+    patch_probe[0] = '\0';
+    while (*names)
+    {
+        char name[9] = {0};
+        int n = 0;
+        for (; *names && *names != ','; ++names)
+        {
+            if (n < 8)
+            {
+                name[n++] = *names;
+            }
+        }
+        if (*names == ',')
+        {
+            ++names;
+        }
+        if (n)
+        {
+            PatchProbeOne(&len, name);
+        }
+    }
+}
+
+const char *WoofIOS_DebugPatchProbe(void)
+{
+    return patch_probe;
+}
+
+// --- Fatal-signal dispositions (issue #750; woof_ios.h) ---
+static char session_start_signals[128];
+
+static void SignalDispositionsCheckpoint(void)
+{
+    static const struct
+    {
+        int sig;
+        const char *name;
+    } fatal[] = {
+        {SIGSEGV, "segv"}, {SIGBUS, "bus"}, {SIGABRT, "abrt"},
+        {SIGILL, "ill"},   {SIGFPE, "fpe"}, {SIGTRAP, "trap"},
+    };
+    int len = 0;
+    session_start_signals[0] = '\0';
+    for (size_t i = 0; i < sizeof(fatal) / sizeof(fatal[0]); ++i)
+    {
+        struct sigaction current;
+        const char *disposition = "unreadable";
+        if (sigaction(fatal[i].sig, NULL, &current) == 0)
+        {
+            // sa_handler and sa_sigaction share storage, so this reads a
+            // handler installed either way.
+            disposition = current.sa_handler == SIG_DFL   ? "default"
+                          : current.sa_handler == SIG_IGN ? "ignored"
+                                                          : "handler";
+        }
+        len += snprintf(session_start_signals + len,
+                        sizeof(session_start_signals) - len, "%s%s=%s",
+                        i ? " " : "", fatal[i].name, disposition);
+    }
+}
+
+const char *WoofIOS_DebugSignalDispositions(void)
+{
+    return session_start_signals;
+}
+
 void WoofIOS_DebugSessionStartCheckpoint(void)
 {
+    PatchProbeCheckpoint();
+    SignalDispositionsCheckpoint();
     extern const char *D_DebugSessionState(void);
     extern int DEH_DebugColorCount(void);
     extern int ST_DebugFaceCount(void);

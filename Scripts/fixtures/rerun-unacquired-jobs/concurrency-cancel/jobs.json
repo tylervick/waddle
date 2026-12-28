@@ -1,0 +1,187 @@
+{
+  "total_count": 9,
+  "jobs": [
+    {
+      "id": 158229000972,
+      "run_id": 51226471708,
+      "run_attempt": 1,
+      "name": "Unit tests (iPhone Duo)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "created_at": "2026-12-23T02:16:52Z",
+      "started_at": "2026-12-23T02:16:52Z",
+      "completed_at": "2026-12-23T02:21:25Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 158229001423,
+      "run_id": 51226471708,
+      "run_attempt": 1,
+      "name": "Unit tests (iPad)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "created_at": "2026-12-23T02:16:52Z",
+      "started_at": "2026-12-23T02:16:52Z",
+      "completed_at": "2026-12-23T02:21:25Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 158229001503,
+      "run_id": 51226471708,
+      "run_attempt": 1,
+      "name": "Build-script helpers (Ubuntu)",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-23T02:16:52Z",
+      "started_at": "2026-12-23T02:16:54Z",
+      "completed_at": "2026-12-23T02:19:06Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": 1000011106,
+      "runner_name": "GitHub Actions 1000011106",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Verify the build-script helpers that run on Ubuntu",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        }
+      ]
+    },
+    {
+      "id": 158229001521,
+      "run_id": 51226471708,
+      "run_attempt": 1,
+      "name": "Build-script helpers",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "created_at": "2026-12-23T02:16:52Z",
+      "started_at": "2026-12-23T02:16:52Z",
+      "completed_at": "2026-12-23T02:21:25Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 158229001607,
+      "run_id": 51226471708,
+      "run_attempt": 1,
+      "name": "Unit tests (iPhone)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "created_at": "2026-12-23T02:16:52Z",
+      "started_at": "2026-12-23T02:16:52Z",
+      "completed_at": "2026-12-23T02:21:25Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 158229003632,
+      "run_id": 51226471708,
+      "run_attempt": 1,
+      "name": "Detect app changes",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-23T02:16:52Z",
+      "started_at": "2026-12-23T02:16:52Z",
+      "completed_at": "2026-12-23T02:16:51Z",
+      "labels": [
+        "ubuntu-24.04"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "steps": []
+    },
+    {
+      "id": 158229004792,
+      "run_id": 51226471708,
+      "run_attempt": 1,
+      "name": "Revyl preview build",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-23T02:16:52Z",
+      "started_at": "2026-12-23T02:16:52Z",
+      "completed_at": "2026-12-23T02:16:52Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "steps": []
+    },
+    {
+      "id": 158231489931,
+      "run_id": 51226471708,
+      "run_attempt": 1,
+      "name": "Revyl current build",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "created_at": "2026-12-23T02:21:26Z",
+      "started_at": "2026-12-23T02:21:26Z",
+      "completed_at": "2026-12-23T02:21:25Z",
+      "labels": [
+        "xcode-27"
+      ],
+      "runner_id": null,
+      "runner_name": null,
+      "steps": []
+    },
+    {
+      "id": 158231490465,
+      "run_id": 51226471708,
+      "run_attempt": 1,
+      "name": "testflight",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-12-23T02:21:26Z",
+      "started_at": "2026-12-23T02:21:26Z",
+      "completed_at": "2026-12-23T02:21:25Z",
+      "labels": [],
+      "runner_id": null,
+      "runner_name": null,
+      "steps": []
+    }
+  ]
+}

@@ -109,6 +109,17 @@ const char *WoofIOS_DebugMenuGeometry(void);
 // first session reaches its game loop.
 const char *WoofIOS_DebugSessionStartState(void);
 
+// Debug/test telemetry only: what the process does with each signal that is
+// a crash, read with sigaction() when the most recent session reached its
+// game loop (the checkpoint above) --
+//   "segv=<d> bus=<d> abrt=<d> ill=<d> fpe=<d> trap=<d>"
+// where <d> is "default", "ignored" or "handler". Every one must be
+// "default": the OS writes the crash report MetricKit hands the app only
+// while nothing catches the signal first, and upstream's I_Signal(), whose
+// one caller is the i_main.c this build leaves out, would catch four of
+// them (issue #750). Empty before the first session reaches its game loop.
+const char *WoofIOS_DebugSignalDispositions(void);
+
 // Debug/test telemetry only: KB of PU_STATIC zone memory with no owner
 // pointer (module-owned tables, not cached lumps) when the most recent
 // session reached its game loop. Two title-only sessions of one game should
@@ -192,6 +203,24 @@ const char *WoofIOS_DebugGameState(void);
 // Reads only; it never fills the lump cache. Too long for the HUD strip;
 // the overlay publishes it, in Debug builds only, on its own element.
 const char *WoofIOS_DebugSurfaceState(void);
+// Debug/test telemetry only (issue #704): the patches the engine made of the
+// lumps WADDLE_TEST_PATCH_PROBE names ("LUMPA,LUMPB"; a name is looked up
+// as a global lump, then as a sprite), read once per session
+// at the session-start checkpoint, through V_CachePatchNum, so a PNG lump is
+// reported as the engine decoded it:
+//   "<name>=<w>x<h>@<leftoffset>,<topoffset>:<pixels> <name>=..."
+// <pixels> is two hex digits of palette index per pixel, row by row, "--"
+// where the patch has no post. "missing" stands for a name no lump has,
+// "unreadable" for a patch whose posts run past its buffer, and "big" for
+// the pixels of one over 16 pixels wide. One over 16 pixels tall has
+//   "tall:<column>/<column>..." for its pixels, a column being its runs of
+// rows "<top>+<count>" joined by "." and then "#<sum>", four hex digits of
+// the sum of (row + 1) * palette index over its pixels; rows are placed as
+// the renderer places them, tall-patch posts included. "+<n>" ends a patch whose
+// block of memory is n bytes longer than the patch in it. "none" when the
+// variable is unset, which is every session outside a test; nothing is read
+// then.
+const char *WoofIOS_DebugPatchProbe(void);
 // Debug/test telemetry only: the state the most recent session was handed at
 // entry, before D_DoomMain (issue #268) --
 //   "amlvl=<AM_Start's last map>/<episode> amstop=<automap stopped>
@@ -221,9 +250,11 @@ const char *WoofIOS_DebugSessionEntryState(void);
 const char *WoofIOS_DebugPlayerCheatsNow(void);
 
 // Debug/test telemetry only: the DEHACKED-patched state as it stands right
-// now -- "now dehtab=<hash> dehfiles=<n> cheats=<n> pars=<n>" (fields as in
-// WoofIOS_DebugSessionEntryState). Read after a session that loaded a patch,
-// it shows the patch took (issue #270).
+// now -- "now dehtab=<hash> dehfiles=<n> cheats=<n> pars=<n> dehwarn=<n>
+// inithealth=<n>" (fields as in WoofIOS_DebugSessionEntryState; dehwarn is
+// how many DEH_Warning lines this session's patches drew and inithealth the
+// Misc value "Initial Health", 100 unless a patch set it; issue #741). Read
+// after a session that loaded a patch, it shows the patch took (issue #270).
 const char *WoofIOS_DebugDehNow(void);
 
 // Debug/test telemetry only: "now dirtylv=<n> compres=<0|1>", p_dirty's
@@ -547,5 +578,30 @@ void WoofIOS_CountMusicBuffer(uint64_t ns, int frames, int rate, bool prefill);
 void WoofIOS_CountMusicUnderrun(void);
 void WoofIOS_CountSoundFontLoad(uint64_t ns);
 void WoofIOS_MarkFrameDrawn(bool in_level);
+
+// The corner minimap (#754). The engine draws it as a status bar widget near
+// the picture's top-left corner; the picture can run under a notch, a status
+// column or a rounded screen corner there, which the engine knows nothing of.
+//
+// WoofIOS_SetMinimapOrigin: the window point (the space
+// WoofIOS_GetPictureRect answers in) the minimap may not start left of or
+// above. It only ever moves the widget right and down from where the status
+// bar data puts it, and never out of the picture. Kept across sessions; call
+// it whenever the safe area or the window changes.
+//
+// WoofIOS_GetMinimapRect: where the last frame drew the minimap, in the same
+// window points. False, leaving the outputs untouched, when that frame drew
+// none: the setting is off, strict mode is on, the WAD's own status bar has
+// no minimap, the full map is up, or no level is on screen.
+void WoofIOS_SetMinimapOrigin(float min_x, float min_y);
+bool WoofIOS_GetMinimapRect(float *x, float *y, float *w, float *h);
+
+// Engine-internal, st_stuff.c: `x` and `y` are in status bar units (200 rows;
+// x counted from the 4:3 frame's left edge, which is `deltaw` units in from
+// the picture's left edge, the picture being `unscaledw` units wide).
+void WoofIOS_ClampMinimapOrigin(int *x, int *y, int w, int h, int deltaw,
+                                int unscaledw);
+void WoofIOS_NoteMinimapDrawn(int x, int y, int w, int h, int deltaw,
+                              int unscaledw);
 
 #endif

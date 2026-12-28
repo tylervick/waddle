@@ -92,6 +92,10 @@ NOT_SEEN_BY_UI_TESTS=(
     ':(exclude,glob)Scripts/fetch-testflight-feedback.sh'
     ':(exclude,glob)Scripts/testflight-feedback-digest.sh'
     ':(exclude,glob)Scripts/apple-insights-digest.sh'
+    # Re-runs a CI or UI Tests run whose job GitHub never gave a runner. A
+    # workflow of its own runs it on Ubuntu after a run has ended; ui-tests.yml
+    # never does.
+    ':(exclude,glob)Scripts/rerun-unacquired-jobs.sh'
     # This script. It decides whether the suite runs and is no part of what
     # the suite tests; its own suite is what checks it.
     ':(exclude,glob)Scripts/ui-tests-due.sh'

@@ -256,6 +256,18 @@ char *Z_StrDup(const char *orig, pu_tag tag)
 //-----------------------------------------------------------------------------
 
 #ifdef WOOF_IOS
+// The size a live block was allocated with, 0 for a pointer that is not
+// one. Debug seam for WoofIOS_DebugPatchProbe (issue #704).
+size_t Z_DebugBlockSize(const void *p)
+{
+  if (!p)
+  {
+    return 0;
+  }
+  const memblock_t *block = (const memblock_t *)((const char *)p - HEADER_SIZE);
+  return block->id == ZONEID ? block->size : 0;
+}
+
 // KB of live blocks under one tag that have no owner pointer: everything a
 // module allocated for itself, as opposed to cached lumps, which name
 // &lumpcache[i] as owner. Debug seam for WoofIOS_DebugSessionStartZoneKB

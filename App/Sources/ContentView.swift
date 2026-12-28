@@ -119,6 +119,17 @@ struct ContentView: View {
                             .allowsHitTesting(false)
                             .accessibilityIdentifier("musicStateLabel")
                     }
+                    // Issue #750's test: what the process does with each
+                    // crash signal, read as the session reached its game
+                    // loop. Its own switch, like the music line above.
+                    if ProcessInfo.processInfo.environment["WADDLE_DEBUG_SIGNALS"] != nil {
+                        Text(verbatim: String(cString: WoofIOS_DebugSignalDispositions()))
+                            .font(.footnote.monospaced())
+                            .padding(8)
+                            .background(.black, in: RoundedRectangle(cornerRadius: 8))
+                            .allowsHitTesting(false)
+                            .accessibilityIdentifier("signalDispositionsLabel")
+                    }
                     Text("Engine exited: \(code)")
                         .font(Theme.Typography.mono)
                         .padding(.horizontal, Theme.Spacing.md)
@@ -255,6 +266,13 @@ struct ContentView: View {
                     .accessibilityIdentifier("zipWadBuffersLabel")
                 Text(verbatim: String(cString: WoofIOS_DebugBackgroundState()))
                     .accessibilityIdentifier("backgroundStateLabel")
+                // Only under its own variable (issue #704): the stack's height
+                // is a budget every two-session test shares
+                // (docs/learnings/post-session-debug-stack-covers-the-tiles.md).
+                if ProcessInfo.processInfo.environment["WADDLE_TEST_PATCH_PROBE"] != nil {
+                    Text(verbatim: String(cString: WoofIOS_DebugPatchProbe()))
+                        .accessibilityIdentifier("patchProbeLabel")
+                }
             }
             .font(.footnote.monospaced())
             .padding(8)

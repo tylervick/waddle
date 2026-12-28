@@ -1,0 +1,99 @@
+name: Re-run jobs GitHub never started
+
+# When a CI or UI Tests run ends red only because GitHub never gave one of its
+# macOS jobs a runner, re-run that run's failed jobs, at most twice.
+#
+# Measured 2026-12-20 to 12-23: 55 of 366 `xcode-27` jobs ended `cancelled`
+# with no runner, no step and the annotation "The job was not acquired by
+# Runner of type hosted even after multiple attempts" (38 on pull requests, 14
+# on main, 2 nightly, 1 dispatched), half within 15 minutes. A pull request or
+# main went red for a reason that was not the code until a person pressed
+# re-run. Scripts/rerun-unacquired-jobs.sh holds every rule and its header
+# states them; docs/learnings/a-job-github-never-started-is-re-run-for-you.md
+# has the measurements and what this cannot do.
+#
+# `workflow_run`, not a job at the end of ci.yml and ui-tests.yml: a job
+# cannot re-run the run it is part of (a run is re-run only once it has
+# completed), and a job that waits for a Mac is the thing that is failing.
+# This starts on Ubuntu, which starts at once, after the run is over.
+#
+# WHAT RUNS HERE IS MAIN'S. A `workflow_run` workflow is read from the default
+# branch and runs with this repository's token, also for a run that a fork's
+# pull request started. So it takes nothing from that run: no checkout of its
+# commit, no artifact, no log. It checks out the default branch for the one
+# script, and passes the script two numbers. The run's name, branch and
+# annotations are fetched by the script from the API and handled as data.
+# Do not add `ref:`, an artifact download, or `${{ github.event.workflow_run.* }}`
+# inside a `run:` block.
+#
+# A change to this file or the script is first exercised when it is on main:
+# a pull request's copy never runs. Scripts/test-rerun-unacquired-jobs.sh is
+# what a pull request can check.
+on:
+  workflow_run:
+    # By NAME, as GitHub matches them: these are the `name:` of ci.yml and
+    # ui-tests.yml. Scripts/test-rerun-unacquired-jobs.sh fails if one is
+    # renamed and this is not. testflight.yml is not here: on a merge it runs
+    # inside CI's run, and a hand dispatch has a person watching it. A CI run
+    # whose lost job is the release's own (the archive) is left by the script
+    # too: its gate's answer would be reused, not asked for again.
+    workflows: ["CI", "UI Tests"]
+    types: [completed]
+
+# Nothing by default; the one job states what it needs.
+permissions: {}
+
+# One at a time for each watched run. Two attempts of a run cannot complete
+# together, so this only ever queues a redelivered event behind the first.
+# The run id is a number GitHub made.
+concurrency:
+  group: rerun-unacquired-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Re-run if a job was never acquired
+    # A run with a never-acquired job concludes `failure` (57 of the 62
+    # finished ones surveyed; the other five had been cancelled by a newer
+    # push as well, which the script leaves alone). A green run, and a run
+    # somebody or something cancelled, need no look.
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # To re-run the failed jobs of a run, and to read runs and their jobs.
+      actions: write
+      # To read a job's annotations, which is where "never acquired" is said.
+      checks: read
+      # To check out the script.
+      contents: read
+    steps:
+      # The default branch's copy, whatever the watched run was testing: no
+      # `ref:`. No credentials left behind; nothing here uses git again.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Scripts/rerun-unacquired-jobs.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Decide, and re-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Both are numbers GitHub assigns, and the script refuses anything
+          # else. They arrive as environment variables, never as text in the
+          # script below.
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          # The verdict is the script's one line of stdout; a failure has
+          # none and fails the step, with the reason on stderr.
+          verdict="$(Scripts/rerun-unacquired-jobs.sh)"
+          echo "$verdict"
+          echo "$verdict" >> "$GITHUB_STEP_SUMMARY"
+          case "$verdict" in
+            "rerun - "*) echo "::notice::$verdict" ;;
+            # The two a person has to pick up: the limit, and a lost
+            # TestFlight archive, which is never re-run from here.
+            *"automatic re-runs is spent"*|*"re-run it by hand"*) echo "::warning::$verdict" ;;
+          esac

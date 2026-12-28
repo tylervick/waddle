@@ -3,9 +3,11 @@ import MetricKit
 
 /// Persists MetricKit payloads (diagnostics: crashes, hangs, disk-write
 /// exceptions; metrics: launch time, memory, hangs, CPU) as raw JSON files.
-/// No processing, no symbolication, and -- per the privacy policy --
-/// absolutely no upload: files sit here until the user exports them or
-/// retention prunes them.
+/// No processing and no symbolication here, and nothing in this file sends
+/// anything: files sit here until the user exports them or retention prunes
+/// them. The one thing made from them is the crash sheet's report
+/// (`CrashReportText`, issue #750), which leaves the device only when the
+/// player taps Send on that sheet.
 ///
 /// One store owns one directory and one filename prefix, and prunes only what
 /// it can enumerate there. `metrics(in:)` below builds the metric-payload
@@ -119,7 +121,7 @@ final class DiagnosticsMetricSubscriber: NSObject, MXMetricManagerSubscriber {
 
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
         for payload in payloads {
-            save(payload.jsonRepresentation(), into: diagnostics)
+            saveDiagnosticPayloadData(payload.jsonRepresentation())
         }
     }
 
@@ -145,6 +147,8 @@ final class DiagnosticsMetricSubscriber: NSObject, MXMetricManagerSubscriber {
     /// cannot exercise a routing this class does not actually perform.
     func saveDiagnosticPayloadData(_ data: Data, receivedAt date: Date = Date()) {
         save(data, into: diagnostics, receivedAt: date)
+        // There may be a crash to offer (`CrashReportOffer`).
+        NotificationCenter.default.post(name: .diagnosticPayloadSaved, object: nil)
     }
 
     func saveMetricPayloadData(_ data: Data, receivedAt date: Date = Date()) {

@@ -1,0 +1,66 @@
+// The crash report receiver (issue #753). README.md beside this file says
+// what each setting is for; the ones that are promises to players are marked.
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "waddle-crash-report-receiver",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-17",
+
+	// The address the app will post to (the owner's domain; the hostname is
+	// a default the owner can change here, before any build ships it). A
+	// custom domain: Cloudflare makes the DNS record and the certificate when
+	// the Worker is deployed, which needs the zone waddle.page active in the
+	// same account. The Worker answers there and nowhere else.
+	"routes": [{ "pattern": "crash.waddle.page", "custom_domain": true }],
+	"workers_dev": false,
+	// No second, per-version address for the same code.
+	"preview_urls": false,
+
+	// PROMISE: nothing about a request is logged. Workers Logs, traces and
+	// Logpush all carry the client's IP address, country and headers, so all
+	// three are off, and said so here instead of left to their defaults.
+	// test/config.test.ts refuses a change to any of them.
+	"observability": {
+		"enabled": false,
+		"logs": { "enabled": false, "invocation_logs": false },
+		"traces": { "enabled": false }
+	},
+	"logpush": false,
+
+	// 5 requests a minute from one sender: an IPv4 address, or an IPv6 /64
+	// (src/sender-key.ts). Cloudflare keeps that as this counter's key for
+	// the length of the window, apart from any report.
+	// The count is approximate and per Cloudflare location, by the binding's
+	// own design. `namespace_id` is any integer unique in the account.
+	"ratelimits": [
+		{
+			"name": "PER_ADDRESS",
+			"namespace_id": "753",
+			"simple": { "limit": 5, "period": 60 }
+		}
+	],
+
+	// The count of reports forwarded today (one date and one number), which
+	// the rate limiting binding cannot hold: its longest window is a minute.
+	"durable_objects": {
+		"bindings": [{ "name": "DAILY", "class_name": "DailyCounter" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["DailyCounter"] }],
+
+	// Every hour, reports older than REPORT_RETENTION_DAYS are deleted from
+	// the repository (src/retention.ts), at most 40 a run.
+	"triggers": { "crons": ["17 * * * *"] },
+
+	"vars": {
+		// Reports forwarded in one UTC day before the answer becomes 429.
+		"DAILY_REPORT_LIMIT": "200",
+		// "owner/name" of the private repository reports become issues in.
+		"REPORT_GITHUB_REPOSITORY": "tylervick/waddle-crash-reports",
+		// PROMISE: days a report is kept there before its issue is deleted
+		// (src/retention.ts). PRIVACY.md will say this number.
+		"REPORT_RETENTION_DAYS": "30"
+	}
+	// One secret, set with `wrangler secret put`, never here:
+	// REPORT_GITHUB_TOKEN, a fine-grained token with Issues read and write on
+	// that one repository. It files the issues and deletes the old ones.
+}

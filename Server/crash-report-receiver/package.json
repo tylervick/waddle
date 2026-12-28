@@ -1,0 +1,17 @@
+{
+  "name": "waddle-crash-report-receiver",
+  "private": true,
+  "type": "module",
+  "description": "Receives the crash report Waddle posts when a player taps Send, and forwards it. No runtime dependencies.",
+  "scripts": {
+    "typecheck": "wrangler types && tsc --noEmit",
+    "test": "npm run typecheck && vitest run",
+    "dry-run": "wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.13.2",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
+  }
+}
