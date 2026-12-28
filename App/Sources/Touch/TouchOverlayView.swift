@@ -673,6 +673,18 @@ final class TouchOverlayView: UIView {
         }
     }
 
+    /// Hidden (a controller or a hardware keyboard is connected) there is no
+    /// strip, shown there may be one, and the engine has to hear either at
+    /// once: hiding a view lays nothing out, and until the next poll the
+    /// engine would go on recording a map for a strip nobody can see while
+    /// the picture's corner has none.
+    override var isHidden: Bool {
+        didSet {
+            guard isHidden != oldValue else { return }
+            placeMapStrip()
+        }
+    }
+
     fileprivate func mapStripTick() {
         mapStrip.takeFrame()
     }

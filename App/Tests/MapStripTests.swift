@@ -186,4 +186,25 @@ final class MapStripTests: XCTestCase {
         XCTAssertEqual(view.accessibilityIdentifier, "mapStrip")
         XCTAssertEqual(view.accessibilityLabel, "Map")
     }
+
+    /// A controller or a hardware keyboard hides the overlay, and a hidden
+    /// overlay has no strip: the engine draws its minimap in the picture
+    /// then. Hiding it has to say so at once. Left to the next poll, the
+    /// engine went on recording a map for a strip nobody could see, and
+    /// the corner minimap came a quarter of a second late.
+    @MainActor
+    func testHidingTheOverlayTakesTheStripAwayAtOnce() throws {
+        let view = TouchOverlayView(gamepad: TouchGamepad(), scheme: .modern, tuning: .default,
+                                    debugHUDEnabled: false, layouts: TouchOverlayLayoutSet())
+        view.frame = CGRect(x: 0, y: 0, width: 440, height: 956)
+        view.layoutIfNeeded()
+        let strip = try XCTUnwrap(view.subviews.first { $0.accessibilityIdentifier == "mapStrip" })
+        XCTAssertGreaterThanOrEqual(strip.frame.width, MapStrip.minimumWidth, "the fixture has no strip")
+
+        view.isHidden = true
+        XCTAssertEqual(strip.frame, .zero, "a hidden overlay still claims a strip")
+        view.isHidden = false
+        XCTAssertGreaterThanOrEqual(strip.frame.width, MapStrip.minimumWidth, "the strip did not come back")
+        view.removeFromSuperview()
+    }
 }

@@ -126,16 +126,19 @@ final class OverlayPresenter {
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         window.addSubview(view)
         overlay = view
-        // Laid out now, not on the run loop's next turn: the first layout
-        // tells the engine where the map goes (`placeMapStrip`), and a
-        // session that starts in a level draws its first frame, and holds
-        // it through the melt, before that turn comes.
-        view.layoutIfNeeded()
 
         pollTimer?.invalidate()
         pollTimer = nil
 
         applyPolicy()
+        // Laid out now, not on the run loop's next turn: the first layout
+        // tells the engine where the map goes (`placeMapStrip`), and a
+        // session that starts in a level draws its first frame, and holds
+        // it through the melt, before that turn comes. After the policy,
+        // which hides the overlay when a controller or a keyboard is
+        // connected: a hidden overlay has no strip, and a layout before it
+        // was hidden would tell the engine it had one.
+        view.layoutIfNeeded()
         #if DEBUG
         startTestTypingIfRequested()
         #endif
