@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Waddle help and privacy</title>
+<meta name="description" content="Help, contact and privacy for Waddle, the WAD player for iPhone and iPad.">
+<style>
+:root{color-scheme:dark;--bg:#0e0e10;--card:#1e1e21;--ink:#f4f3f1;--soft:#b9afa6;--go:#77ff6f;--line:#ffffff1f}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+a{color:var(--go);text-underline-offset:3px}
+a:focus-visible{outline:3px solid var(--go);outline-offset:3px;border-radius:4px}
+h1,h2,h3,p,ul{margin:0}
+.in{max-width:1040px;margin:auto;padding-inline:20px}
+.wall{background:#2a1c12 url(wall.png) center top/192px auto;image-rendering:pixelated;border-bottom:3px solid #000}
+.wall .in{padding-block:clamp(56px,11vw,112px) clamp(48px,9vw,96px);text-align:center}
+.wall img{display:block;width:min(445px,84%);height:auto;margin:auto;image-rendering:pixelated;filter:drop-shadow(3px 0 0 #000) drop-shadow(-3px 0 0 #000) drop-shadow(0 3px 0 #000) drop-shadow(0 -3px 0 #000)}
+.pool{height:clamp(64px,11vw,112px);background:#12300f url(pool.png) center top/128px auto;image-rendering:pixelated}
+.top{padding-block:36px 8px;display:grid;gap:14px}
+h1{font-size:clamp(32px,6vw,46px);line-height:1.08;letter-spacing:-.015em}
+h2{font-size:clamp(27px,4.4vw,36px);line-height:1.12;letter-spacing:-.01em}
+h3{font-size:19px;line-height:1.3}
+.lead{font-size:19px;max-width:38em;color:var(--ink)}
+nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+nav a{display:flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-weight:600;text-decoration:none}
+nav a:first-child{background:var(--go);color:#000}
+section{padding-block:44px 8px}
+section>h2+p{margin-top:12px;max-width:40em}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:22px}
+.card{background:var(--card);border-radius:16px;box-shadow:inset 0 0 0 1px var(--line);padding:20px}
+.card p,.card ul{margin-top:8px}
+.card p,.card li{color:#dcd8d4}
+.card b,li b{color:var(--ink)}
+.mail{display:inline-block;font-size:clamp(21px,5.6vw,28px);font-weight:700;padding-block:6px}
+ul{padding-left:1.15em}
+li+li{margin-top:6px}
+.soft{color:var(--soft);font-size:15px}
+.sends{list-style:none;padding:0;margin-top:22px;border-top:1px solid var(--line)}
+.sends li{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,5fr) minmax(0,4fr);gap:6px 24px;padding-block:16px;margin:0;border-bottom:1px solid var(--line)}
+.sends b{color:var(--go)}
+.sends i{font-style:normal;color:var(--soft)}
+.prose{margin-top:34px}
+.prose h3{margin-bottom:8px}
+footer{margin-top:52px;background:#12300f url(pool.png) center top/128px auto;image-rendering:pixelated}
+footer div{background:#0b0d0bdd}
+footer .in{background:none;padding-block:28px 40px;font-size:15px;color:#d5dcd3;display:grid;gap:8px}
+@media(max-width:720px){.two{grid-template-columns:minmax(0,1fr)}.sends li{grid-template-columns:minmax(0,1fr)}section{padding-top:36px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wall"><div class="in"><img src="wordmark.png" width="89" height="15" alt="Waddle"></div></div>
+  <div class="pool"></div>
+</header>
+<main class="in">
+  <div class="top">
+    <h1>Help and privacy</h1>
+    <p class="lead">Waddle plays classic Doom-engine games, called WADs, on iPhone and iPad. Here is how to get help, and exactly what the app sends and when.</p>
+    <nav aria-label="On this page"><a href="#contact">Contact</a><a href="#help">Common questions</a><a href="#privacy">Privacy</a></nav>
+  </div>
+
+  <section id="contact">
+    <h2>Get in touch</h2>
+    <div class="two">
+      <div class="card">
+        <h3>Email</h3>
+        <a class="mail" href="mailto:apple@milo.cat?subject=Waddle">apple@milo.cat</a>
+        <p>In the app, <b>Settings › About › Send feedback</b> starts the email for you and attaches a diagnostics file. You can remove the file before you send.</p>
+      </div>
+      <div class="card">
+        <h3>Report a bug</h3>
+        <p><a href="https://github.com/tylervick/waddle/issues">See known issues or open a new one on GitHub</a>. You need a GitHub account, and anything you post there is public.</p>
+        <p>It helps to say what you did, what happened, and the version shown in <b>Settings › About</b>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="help">
+    <h2>Common questions</h2>
+    <div class="two">
+      <div class="card">
+        <h3>Where are the games?</h3>
+        <p>Waddle comes without any. Tap <b>Get</b> on the <b>Get Freedoom</b> tile for two complete free games, a 24.1 MB download. You can also add WAD files you own.</p>
+        <p>If you hid the tile, bring it back in <b>Settings › Hidden Games</b>.</p>
+      </div>
+      <div class="card">
+        <h3>How do I add a WAD?</h3>
+        <ul>
+          <li>Tap <b>+</b>, then <b>From Files…</b> or <b>From a Link…</b></li>
+          <li>Share the file to Waddle from another app.</li>
+          <li>Put it in Waddle’s folder in the Files app, then close Waddle and open it again.</li>
+        </ul>
+        <p>Waddle takes .wad, .deh, .bex and .zip files, and .sf2 and .sf3 for music. PK3 mods aren’t supported.</p>
+      </div>
+      <div class="card">
+        <h3>My file didn’t import</h3>
+        <p>If you put it in Waddle’s folder, look in the <b>Import Failed</b> folder there. Files that Waddle can’t read are moved to it, not deleted.</p>
+      </div>
+      <div class="card">
+        <h3>It says “Couldn’t run this game”</h3>
+        <p>The WAD often needs a different base game. Touch and hold its tile, choose <b>Details</b>, and pick another one under <b>Base game</b>. For a Doom II map set, that is Doom II or Freedoom Phase 2.</p>
+      </div>
+      <div class="card">
+        <h3>Can I change the controls?</h3>
+        <p>Yes. <b>Settings › Touch Controls</b> switches between Classic and Modern. <b>Settings › Control Feel › Edit Layout…</b> lets you move and resize the buttons. If a change doesn’t show, leave the game and start it again.</p>
+        <p>With a game controller connected, the touch buttons hide by themselves.</p>
+      </div>
+      <div class="card">
+        <h3>What happens to my saves?</h3>
+        <p>Each game keeps its own, on that device. Waddle doesn’t sync them to your other devices. Deleting a game also deletes its saves.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="privacy">
+    <h2>Waddle collects nothing on its own</h2>
+    <p>There are no accounts, ads, analytics or tracking. The app goes online only when you ask it to, and these are all the ways information can leave it:</p>
+    <ul class="sends">
+      <li><b>You download a game</b><span>A plain request for that file. It names the app as “Waddle” and says nothing about you or your device.</span><i>GitHub for Freedoom, or the site in the link you gave</i></li>
+      <li><b>You tap Open GitHub to report a bug</b><span>The app version, iOS version and device model, to fill in the form. Nothing is posted until you submit it.</span><i>GitHub, and everyone once you submit</i></li>
+      <li><b>You send a feedback email</b><span>Your message and email address, plus the diagnostics file unless you remove it.</span><i>Waddle’s developer</i></li>
+      <li><b>You share a diagnostics file</b><span>Recent game logs, app events, crash reports, device details, the names of your games and WAD files, and counts of how you use the app.</span><i>Whoever you share it with</i></li>
+      <li><b>You tap Send on a crash report</b><span>Your name or nickname, your note, and the report shown on screen.</span><i>Waddle’s developer, as described below</i></li>
+    </ul>
+    <p class="soft" style="margin-top:14px">Any server you connect to can see your IP address.</p>
+
+    <div class="prose">
+      <h3>Crash reports</h3>
+      <p>If Waddle closes unexpectedly, versions that include crash reporting can ask, the next time you open the app, whether you want to send a report. You see all of it first, and nothing is sent unless you tap <b>Send</b>.</p>
+      <div class="two">
+        <div class="card">
+          <h3>What a report holds</h3>
+          <ul>
+            <li>The name you type. A nickname is fine.</li>
+            <li>Your note, if you write one.</li>
+            <li>The app version, iOS version and device model.</li>
+            <li>The kind of crash, and the period it happened in.</li>
+            <li>Where in the app’s code and Apple’s it stopped.</li>
+          </ul>
+          <p>It holds no game names, no file names, and nothing that identifies your device.</p>
+        </div>
+        <div class="card">
+          <h3>Where it goes</h3>
+          <p>A small service hosted by Cloudflare receives the report and saves it, with the time it arrived, in a private GitHub repository. It is used only to find and fix crashes.</p>
+          <p>The service uses your IP address for about a minute, to limit how many reports one connection can send. It never saves the address with your report.</p>
+        </div>
+        <div class="card">
+          <h3>How long it is kept</h3>
+          <p>30 days. After that, the service deletes the report from that repository by itself.</p>
+        </div>
+        <div class="card">
+          <h3>How to turn it off</h3>
+          <p>Tap <b>Don’t Ask Again</b> on the report, or turn off <b>Ask to Send Crash Reports</b> in <b>Settings › About</b>.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="prose">
+      <h3>What stays on your device</h3>
+      <p>Your games, saves and settings stay on your iPhone or iPad. So do the usage counts and logs, which leave it only in a diagnostics file you choose to send. If you back up your device, your games and saves can be in that backup. The logs and counts are left out of it.</p>
+    </div>
+    <div class="prose">
+      <h3>If you test Waddle through TestFlight</h3>
+      <p>Apple passes the feedback you send in TestFlight to Waddle’s developer. Your comment, device model and iOS version are kept in a private GitHub repository. If you report a bug, it may be described on Waddle’s public GitHub page in the developer’s own words.</p>
+      <p>Until December 2026, testers’ comments were posted on that public page, without names.</p>
+    </div>
+    <div class="prose">
+      <h3>Apple and this website</h3>
+      <p>The App Store may collect its own install and crash figures, under <a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a>. This website uses no cookies or analytics. Cloudflare hosts it and sees your IP address when you visit.</p>
+    </div>
+    <p class="soft" style="margin-top:30px">Last updated December 26, 2026. If any of this changes, this page will change with it.</p>
+  </section>
+</main>
+<footer><div><p class="in"><span>Waddle is free software under the GNU GPL v3. <a href="https://github.com/tylervick/waddle">Read the source code</a>.</span><span>The wall, the liquid and the lettering come from <a href="https://freedoom.github.io/">Freedoom</a>, © 2001–2024 Contributors to the Freedoom project (<a href="https://github.com/tylervick/waddle/blob/main/App/Resources/Licenses/FREEDOOM-BSD.txt">license</a>).</span><span>Waddle is not affiliated with or endorsed by id Software or Bethesda.</span></p></div></footer>
+</body>
+</html>

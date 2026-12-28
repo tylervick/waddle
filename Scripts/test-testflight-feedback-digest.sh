@@ -48,6 +48,12 @@ while [ \$# -gt 0 ]; do
     esac
     shift
 done
+# GET repos/<r> --jq .private -> $TMP/private (default true).
+if [ "\$endpoint" = repos/example/repo ] && [ "\$method" = GET ] && [ "\$jq" = .private ]; then
+    [ -f "$TMP/fail-visibility" ] && { echo "stub gh: HTTP 404" >&2; exit 1; }
+    if [ -f "$TMP/private" ]; then cat "$TMP/private"; else echo true; fi
+    exit 0
+fi
 case "\$endpoint" in repos/*/issues/*/comments*) ;; *) echo "stub gh: unhandled endpoint: \$endpoint" >&2; exit 64 ;; esac
 echo "\$method \$endpoint" >> "$TMP/gh.log"
 if [ "\$method" = GET ]; then
@@ -109,7 +115,7 @@ run_digest() { # [env assignments...]
         DIGEST_REPO=example/repo DIGEST_ISSUE=42 FETCH_SCRIPT="$TMP/bin/fake-fetch" "$@" \
         "$ROOT/Scripts/testflight-feedback-digest.sh"
 }
-reset_world() { rm -rf "$TMP/posted"; mkdir -p "$TMP/posted"; rm -f "$TMP/gh.log" "$TMP/poster" "$TMP"/fail-*; }
+reset_world() { rm -rf "$TMP/posted"; mkdir -p "$TMP/posted"; rm -f "$TMP/gh.log" "$TMP/poster" "$TMP/private" "$TMP"/fail-*; }
 posted_count() { ls "$TMP"/posted/*.md 2>/dev/null | wc -l | tr -d ' '; }
 # The lines of a posted body that a CommonMark renderer would NOT put inside
 # a fenced code block -- the lines where Markdown, HTML, mentions and
@@ -338,7 +344,7 @@ run_digest DIGEST_BYTES=5000 >/dev/null 2>&1 || fail "case 12: second digest exi
 rm -f "$TMP"/fixtures/comment-*.txt
 pass "a submission larger than the whole budget is truncated, not left to wedge the queue"
 
-# 13. #299 is public and unlocked: a marker in a comment by anyone outside
+# 13. A marker in a comment by anyone outside
 #     the trusted set must not count, or a stranger could hide a submission
 #     for good. shot-1's marker here is in a stranger's comment, so shot-1 is
 #     still posted.
@@ -494,5 +500,44 @@ grep -A1 -xF '  ` second line `' "$body" | tail -1 | grep -qx '' || fail "case 2
 grep -qxF '  ` new paragraph `' "$body" || fail "case 21: the second paragraph is missing"
 rm -f "$TMP"/fixtures/comment-*.txt
 pass "a long paragraph is posted as wrapping code spans with hard breaks"
+
+# 22. What a tester wrote is private. A digest repository that is public, or
+#     whose visibility cannot be read, gets nothing: no comment, and no read
+#     of the feedback either.
+reset_world
+printf 'shot-1\n' > "$TMP/fixtures/pending.txt"
+for answer in false "" null; do
+    echo "$answer" > "$TMP/private"
+    if out="$(run_digest 2>&1)"; then fail "case 22: a repository whose private is '$answer' was accepted"; fi
+    grep -q 'error: example/repo is not a private repository' <<<"$out" || fail "case 22: wrong error for '$answer': $out"
+    [ "$(posted_count)" = 0 ] || fail "case 22: feedback was posted to a public repository"
+done
+rm -f "$TMP/private"; touch "$TMP/fail-visibility"
+if out="$(run_digest 2>&1)"; then fail "case 22: an unreadable visibility exited 0"; fi
+grep -q 'error: could not read whether example/repo is private' <<<"$out" || fail "case 22: wrong error: $out"
+[ "$(posted_count)" = 0 ] || fail "case 22: feedback was posted with the visibility unknown"
+pass "a digest repository that is not private gets nothing"
+
+# 23. The log of a workflow run in this public repository is public: a run
+#     that posts prints how many, and nothing a tester wrote or sent.
+reset_world
+printf 'shot-secret\n' > "$TMP/fixtures/pending.txt"
+printf 'my private words' > "$TMP/fixtures/comment-shot-secret.txt"
+out="$(run_digest 2>&1)" || fail "case 23: digest exited non-zero: $out"
+grep -q 'my private words' "$TMP/posted/001.md" || fail "case 23: the comment did not reach the digest"
+grep -q 'Posted 1 submission' <<<"$out" || fail "case 23: the count is missing: $out"
+for leak in 'my private words' 'shot-secret' 'iPhone17,1'; do
+    grep -qF -- "$leak" <<<"$out" && fail "case 23: '$leak' was printed to the log: $out"
+done
+rm -f "$TMP"/fixtures/comment-*.txt
+pass "a tester's words, device and submission id never reach the log"
+
+# 24. The workflow posts to the private repository, with a token of its own
+#     and no write access to this one.
+workflow="$ROOT/.github/workflows/testflight-feedback.yml"
+grep -qx '          DIGEST_REPO: tylervick/waddle-crash-reports' "$workflow" || fail "case 24: the workflow's DIGEST_REPO is not the private repository"
+grep -q 'issues: write' "$workflow" && fail "case 24: the workflow can write issues in this public repository"
+grep -q 'GITHUB_TOKEN\|github\.token' "$workflow" && fail "case 24: the workflow uses this repository's own token"
+pass "the workflow posts to the private repository only"
 
 echo "All testflight-feedback-digest tests passed."

@@ -237,6 +237,9 @@ commit_path .coderabbit.yaml "chore: the CodeRabbit config"
 # The crash report receiver, a Cloudflare Worker with its own deploy (#753).
 commit_path Server/crash-report-receiver/src/index.ts "feat(server): the crash report receiver"
 commit_path Server/crash-report-receiver/package-lock.json "chore(deps): the receiver's tools"
+# The support page, static files with their own deploy too.
+commit_path Server/support-page/public/index.html "docs(support): the help and privacy page"
+commit_path Server/support-page/wrangler.jsonc "feat(server): where the page is served"
 run
 [ "$RUN_STATUS" -eq 0 ] || fail "13: exited $RUN_STATUS: $RUN_ERR"
 [ "$RUN_OUT" = "no" ] || fail "13: said '$RUN_OUT', want no -- none of these paths reaches the binary"
