@@ -493,13 +493,16 @@ final class AdjustControlsSessionTests: XCTestCase {
 
         // With the menu up a drag in the stick column is the stick, and
         // steers the menu's cursor for as long as it is held.
+        // The seam fires in the middle of a long hold: a slow runner took
+        // 1.6 s from this line to the finger going down, and a post made
+        // before that finds nothing held.
         let poster = DispatchQueue(label: "adjust-controls-seam")
-        poster.asyncAfter(deadline: .now() + 1.5) {
+        poster.asyncAfter(deadline: .now() + 5) {
             notify_post("com.tylervick.waddle.test.adjust-controls")
         }
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.62))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.80))
-        start.press(forDuration: 0.2, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 3.5)
+        start.press(forDuration: 0.2, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 9)
 
         let marker = adjustingMarker(app)
         XCTAssertTrue(marker.waitForExistence(timeout: 5), "the seam did not bring the editor up")
