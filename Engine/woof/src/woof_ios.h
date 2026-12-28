@@ -429,6 +429,26 @@ bool WoofIOS_IsMenuMessageShowing(void);
 // overlay can open the menu on a tap (console "press any button").
 bool WoofIOS_IsAttractMode(void);
 
+// --- Arranging the touch controls over the paused game (issue 748) ---
+// The app's layout editor runs over the player's own level while Doom's menu
+// is open. The menu stays open for as long as it does, which is what keeps
+// the level paused (G_Ticker and P_Ticker skip a single-player level while
+// menuactive), and is only not drawn.
+//
+// WoofIOS_IsPlayersLevel: a level the player is playing. False on the title
+// screen, in a demo, at an intermission and in a finale.
+// WoofIOS_SetMenuUndrawn: true stops M_Drawer drawing the open menu (its
+// background shade included); false draws it again. Ignored while no menu is
+// open, and put back to false by anything that closes the menu and by the
+// start of every session. A Y/N prompt is drawn regardless.
+// WoofIOS_CloseMenu: closes every menu at once, from any depth, as choosing
+// an item that returns to the game does (MN_ClearMenus, which also clears the
+// game's held inputs). Nothing while no menu is open.
+bool WoofIOS_IsPlayersLevel(void);
+void WoofIOS_SetMenuUndrawn(bool undrawn);
+bool WoofIOS_IsMenuUndrawn(void);
+void WoofIOS_CloseMenu(void);
+
 // --- Weapon-select grid ---
 // The overlay's grid of the nine weapons, in engine order (wp_fist,
 // wp_pistol, wp_shotgun, wp_chaingun, wp_missile, wp_plasma, wp_bfg,

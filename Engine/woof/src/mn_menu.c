@@ -112,6 +112,26 @@ static boolean customskill_active;
 boolean menu_pause_demos;
 backdrop_t menu_backdrop;
 
+#ifdef WOOF_IOS
+// The menu is open and M_Drawer draws none of it, while the app arranges the
+// touch controls over the paused game (issue 748). The menu is still the
+// thing that pauses the level, by the rule G_Ticker and P_Ticker have always
+// had, so there is no second pause to undo; MN_ClearMenus puts this back,
+// whatever closed the menu. Never set while no menu is open, and a message
+// (messageToPrint) is drawn regardless: it has to be answered.
+static boolean menu_undrawn;
+
+void MN_SetUndrawn(boolean undrawn)
+{
+    menu_undrawn = undrawn && menuactive;
+}
+
+boolean MN_Undrawn(void)
+{
+    return menu_undrawn;
+}
+#endif
+
 int bigfont_priority = -1;
 
 #define SKULLXOFF        -32
@@ -2151,6 +2171,9 @@ void MN_ClearMenus(void)
     customskill_active = false;
     print_warning_about_changes = 0; // killough 8/15/98
     default_verify = 0;              // killough 10/98
+#ifdef WOOF_IOS
+    menu_undrawn = false;
+#endif
 
     // if (!netgame && usergame && paused)
     //     sendpause = true;
@@ -3810,6 +3833,13 @@ void M_Drawer(void)
     {
         return;
     }
+
+#ifdef WOOF_IOS
+    if (menu_undrawn)
+    {
+        return;
+    }
+#endif
 
     if (MN_MenuIsShaded())
     {

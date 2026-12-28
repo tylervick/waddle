@@ -706,6 +706,10 @@ int WoofIOS_Run(int argc, char **argv)
     touch_menu_tap_writes = 0;
     touch_menu_tap_dropped = 0;
     touch_menu_tap_held = false;
+    {
+        extern void MN_SetUndrawn(boolean); // mn_menu.c
+        MN_SetUndrawn(false);
+    }
 
     // gamestate has no initialiser, so a fresh process starts at 0, which is
     // GS_LEVEL, and a later session starts with whatever the last one ended
@@ -1328,6 +1332,35 @@ bool WoofIOS_IsMenuMessageShowing(void)
 {
     extern boolean MN_MenuMessageShowing(void);
     return MN_MenuMessageShowing() != 0;
+}
+
+// --- Arranging the touch controls over the paused game (issue 748) ---
+// See woof_ios.h. All main-thread-only, like the touch functions.
+bool WoofIOS_IsPlayersLevel(void)
+{
+    extern boolean demoplayback; // doomstat.h
+    return gamestate == GS_LEVEL && !demoplayback;
+}
+
+void WoofIOS_SetMenuUndrawn(bool undrawn)
+{
+    extern void MN_SetUndrawn(boolean); // mn_menu.c
+    MN_SetUndrawn(undrawn);
+}
+
+bool WoofIOS_IsMenuUndrawn(void)
+{
+    extern boolean MN_Undrawn(void); // mn_menu.c
+    return MN_Undrawn() != 0;
+}
+
+void WoofIOS_CloseMenu(void)
+{
+    extern void MN_ClearMenus(void); // mn_internal.h
+    if (menuactive)
+    {
+        MN_ClearMenus();
+    }
 }
 
 // Title screen or a demo, with no menu up: a tap there opens the menu

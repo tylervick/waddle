@@ -1302,6 +1302,25 @@ falling back to the vendored `third-party/libebur128` source, producing
 a `woof` static-library target with a link *requirement* that never
 turns into an actual archive our xcframework assembly can merge — the
 app's final link then fails with undefined `ebur128_*` symbols.
+- `src/mn_menu.c`, `src/woof_ios.c` / `src/woof_ios.h` (issue #748) -- the
+  layout editor that runs over the player's own paused game. All `WOOF_IOS`.
+  `mn_menu.c` gains one static, `menu_undrawn`, with `MN_SetUndrawn` /
+  `MN_Undrawn`: while it is set `M_Drawer` returns after its `!menuactive`
+  check, so the open menu, its shade and its cursor are not drawn and the
+  menu is otherwise exactly as open as it was. That is the point: the level
+  stays paused by upstream's own rule (`G_Ticker` and `P_Ticker` skip a
+  single-player level while `menuactive`), with no pause key pressed and no
+  PAUSE graphic. `MN_SetUndrawn` refuses while no menu is open,
+  `MN_ClearMenus` clears it whatever closed the menu, and `WoofIOS_Run`
+  clears it at every session start. A message (`messageToPrint`) is drawn
+  regardless. `woof_ios.c` adds `WoofIOS_SetMenuUndrawn`,
+  `WoofIOS_IsMenuUndrawn`, `WoofIOS_CloseMenu` (`MN_ClearMenus` while a menu
+  is open: Done returns to play from any menu depth, with `G_ClearInput`'s
+  clean slate) and `WoofIOS_IsPlayersLevel` (`GS_LEVEL` and not
+  `demoplayback`). On a re-vendor: `M_Drawer`'s early return must stay
+  after the message branch and before `MN_MenuIsShaded()`, and
+  `MN_ClearMenus` must keep the reset. `AdjustControlsSessionTests` is the
+  check.
 
 ## Updating to a new upstream pin
 
