@@ -91,7 +91,13 @@ final class TouchLayoutEditorDraft {
     /// Starts over from the saved layouts with nothing selected and nothing
     /// to undo, dropping whatever an editor closed with Cancel left here.
     func begin(defaults: UserDefaults = .standard) {
-        history = TouchLayoutEditHistory(.current(defaults: defaults))
+        begin(with: .current(defaults: defaults))
+    }
+
+    /// The same from `layouts`: the editor over the paused game (issue
+    /// #748) starts from what the session is drawing.
+    func begin(with layouts: TouchOverlayLayoutSet) {
+        history = TouchLayoutEditHistory(layouts)
         selection = nil
         isHolding = false
         isResizing = false

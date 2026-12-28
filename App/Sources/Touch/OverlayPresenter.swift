@@ -28,6 +28,9 @@ final class OverlayPresenter {
 
     private let gamepad = TouchGamepad()
     private var overlay: TouchOverlayView?
+    /// The layout editor that runs over the paused game (issue #748), put
+    /// up by the overlay's Adjust Controls button.
+    let liveEditor = TouchLayoutLiveEditor()
     private var pollTimer: Timer?
     private var observerTokens: [NSObjectProtocol] = []
     /// The scheme to install with, supplied by `begin(scheme:)` — replaces the
@@ -57,6 +60,9 @@ final class OverlayPresenter {
         #if DEBUG
         stopTestTyping()
         #endif
+        // The session is over under the editor: what is on screen is saved,
+        // and nothing of the editor outlives the overlay.
+        liveEditor.leave()
         overlay?.removeFromSuperview()
         overlay = nil
         gamepad.detach()
@@ -111,9 +117,8 @@ final class OverlayPresenter {
         // all three layouts, since which one is drawn follows the window's
         // shape and that changes on a turn (issue #677). Not under the
         // read-once rule (issue #747): this is what the session starts
-        // with, and `setSessionLayouts(_:)` can give the installed overlay
-        // another set while it runs. Nothing in the app does yet, so a
-        // layout saved during a session still waits for the next one.
+        // with, and the editor over the paused game gives the installed
+        // overlay another set while it runs (issue #748).
         let layouts = TouchOverlayLayoutSet.current()
         // Ring or grid, under the same read-once rule.
         let weaponSelectorStyle = WeaponSelectorStyle.current()
@@ -126,6 +131,10 @@ final class OverlayPresenter {
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         window.addSubview(view)
         overlay = view
+        view.onAdjustControls = { [weak self, weak view] in
+            guard let self, let view else { return }
+            self.liveEditor.begin(over: view)
+        }
 
         pollTimer?.invalidate()
         pollTimer = nil
@@ -277,6 +286,9 @@ final class OverlayPresenter {
             autoUse = policy.autoUseEnabled
         }
         overlay?.isHidden = !shown
+        // A controller or a keyboard took the overlay's place: there are no
+        // touch controls on screen to adjust.
+        if !shown { liveEditor.leave() }
         // Auto-use (issue #114) is the overlay's affordance: on with it, off
         // when physical input hides it. Same decision as the visibility.
         WoofIOS_SetAutoUse(autoUse)

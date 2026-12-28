@@ -48,7 +48,7 @@ final class FeedbackNoteSheet: FeedbackSheetPresenting {
                  cancel: @escaping @MainActor () -> Void) {
         guard window == nil, let scene = FeedbackSnapshot.launcherWindow?.windowScene else { return }
         previousKeyWindow = scene.keyWindow
-        let root = FeedbackOverlayController()
+        let root = OverlayWindowController()
         let window = UIWindow(windowScene: scene)
         window.rootViewController = root
         // Over SDL's window, and under its error box, which is at the alert

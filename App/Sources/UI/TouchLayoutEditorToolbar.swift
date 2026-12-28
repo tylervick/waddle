@@ -3,6 +3,10 @@ import SwiftUI
 /// The layout editor's one pill, top centre: close, undo, redo, the layouts
 /// menu and Done.
 ///
+/// Over the paused game (issue #748) it is the same pill with less in it:
+/// undo, redo, a hairline and Done. There is nothing to close without
+/// saving there, and no layouts menu, so `close` and `layouts` are nil.
+///
 /// Five things in one row at every text size. It was five words and arrows
 /// in five arrangements, chosen by width, because words grow with the
 /// player's text and the band between MAP and MENU on a phone held upright
@@ -41,34 +45,40 @@ struct TouchLayoutEditorToolbar: View {
     var layoutsSymbol = "rectangle.portrait"
     var layoutsLabel = "Layouts"
     var isShowingLayouts = false
-    let close: () -> Void
+    /// Nil leaves the button out.
+    let close: (() -> Void)?
     var undo: () -> Void = {}
     var redo: () -> Void = {}
-    var layouts: () -> Void = {}
+    /// Nil leaves the menu's button, and the hairline before it, out.
+    var layouts: (() -> Void)? = {}
     let done: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            button("Close", "xmark", "layoutEditorCancelButton", action: close)
+            if let close {
+                button("Close", "xmark", "layoutEditorCancelButton", action: close)
+            }
             button("Undo", "arrow.uturn.backward", "layoutEditorUndoButton", enabled: canUndo, action: undo)
             button("Redo", "arrow.uturn.forward", "layoutEditorRedoButton", enabled: canRedo, action: redo)
-            separator
-            Button(action: layouts) {
-                HStack(spacing: 4) {
-                    Image(systemName: layoutsSymbol)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold))
-                        .rotationEffect(.degrees(isShowingLayouts ? 180 : 0))
+            if let layouts {
+                separator
+                Button(action: layouts) {
+                    HStack(spacing: 4) {
+                        Image(systemName: layoutsSymbol)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                            .rotationEffect(.degrees(isShowingLayouts ? 180 : 0))
+                    }
+                    .padding(.horizontal, 6)
+                    .frame(minHeight: 32)
+                    .background(.white.opacity(isShowingLayouts ? 0.16 : 0), in: Capsule())
+                    .padding(.horizontal, 2)
+                    .frame(minHeight: Self.height)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 6)
-                .frame(minHeight: 32)
-                .background(.white.opacity(isShowingLayouts ? 0.16 : 0), in: Capsule())
-                .padding(.horizontal, 2)
-                .frame(minHeight: Self.height)
-                .contentShape(Rectangle())
+                .accessibilityLabel(layoutsLabel)
+                .accessibilityIdentifier("layoutEditorLayoutsButton")
+                .accessibilityShowsLargeContentViewer { Label("Layouts", systemImage: layoutsSymbol) }
             }
-            .accessibilityLabel(layoutsLabel)
-            .accessibilityIdentifier("layoutEditorLayoutsButton")
-            .accessibilityShowsLargeContentViewer { Label("Layouts", systemImage: layoutsSymbol) }
             separator
             Button(action: done) {
                 Text("Done").fontWeight(.semibold).lineLimit(1).fixedSize()

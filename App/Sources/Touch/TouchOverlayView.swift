@@ -300,6 +300,7 @@ final class TouchOverlayView: UIView {
         assert(buttons.map(\.accessibilityIdentifier) == TouchOverlayControl.drawOrder.map(\.rawValue),
                "TouchOverlayControl.drawOrder must list the buttons in the order they are added")
         installWeaponSelector()
+        installAdjustControls()
 
         // Always on -- independent of debugHUDEnabled below, which is
         // opt-in and off by default. This one is a correctness fix (see
@@ -428,6 +429,10 @@ final class TouchOverlayView: UIView {
         if let token = testHalfOpenToggleToken {
             notify_cancel(token)
             testHalfOpenToggleToken = nil
+        }
+        if let token = testAdjustToken {
+            notify_cancel(token)
+            testAdjustToken = nil
         }
         #endif
         if keyboard.isVisible { keyboard.dismiss() }
@@ -603,6 +608,7 @@ final class TouchOverlayView: UIView {
             self?.dropMenuTouchesIfMenuClosed()
             self?.pollWeaponSelector()
             self?.pollControlHints()
+            self?.pollAdjustControls()
         }
         RunLoop.main.add(timer, forMode: .common)
         menuPolicyTimer = timer
@@ -622,7 +628,13 @@ final class TouchOverlayView: UIView {
 
     private func updateAutomapAvailability() {
         let hideForMenu = WoofIOS_IsMenuActive()
-        buttons.first { $0.accessibilityIdentifier == "automapButton" }?.isHidden = hideForMenu
+        // While the controls are adjusted over the paused game the editor's
+        // canvas draws all six, MAP included, and none of these is there to
+        // be pressed (issue #748).
+        for button in buttons {
+            let hidden = isAdjusting || (hideForMenu && button.accessibilityIdentifier == "automapButton")
+            if button.isHidden != hidden { button.isHidden = hidden }
+        }
     }
 
     // MARK: The map outside the picture (issue #765)
@@ -729,7 +741,7 @@ final class TouchOverlayView: UIView {
     /// The engine side also gates the answer itself, so a press that lands
     /// in the poll's 0.25 s window after the prompt closed is dropped there.
     private func updatePromptButtons() {
-        let showing = gamepad.isMenuMessageShowing
+        let showing = gamepad.isMenuMessageShowing && !isAdjusting
         promptNoButton.isHidden = !showing
         promptYesButton.isHidden = !showing
     }
@@ -938,11 +950,16 @@ final class TouchOverlayView: UIView {
     /// resizes the window continuously during a drag, so a cached copy would
     /// be stale exactly when it matters.
     private var layout: TouchOverlayLayout {
-        TouchOverlayLayout(bounds: bounds, safeAreaInsets: safeAreaInsets,
-                           hudReserve: debugHUDEnabled ? debugHUDStripHeight : 0,
-                           overrides: layouts[layoutShape],
-                           pictureRect: pictureRect,
-                           controlsArea: halfOpenSplit?.controlsArea)
+        liveGeometry.layout(layouts[layoutShape])
+    }
+
+    /// What the layout is computed from, for the editor that runs over the
+    /// paused game (issue #748): given this, its canvas draws each control
+    /// where this view does.
+    var liveGeometry: TouchLayoutLiveGeometry {
+        TouchLayoutLiveGeometry(bounds: bounds, safeAreaInsets: safeAreaInsets,
+                                hudReserve: debugHUDEnabled ? debugHUDStripHeight : 0,
+                                pictureRect: pictureRect, split: halfOpenSplit)
     }
 
     /// Which of the player's three layouts this window draws (issue #677).
@@ -1046,6 +1063,8 @@ final class TouchOverlayView: UIView {
         promptNoButton.frame = prompt.no
         promptYesButton.frame = prompt.yes
         layoutWeaponSelector()
+        placeAdjustControls()
+        if isAdjusting { onAdjustingGeometry?(liveGeometry) }
     }
 
     /// Live routing decision for the current geometry. Recomputed per
@@ -1084,6 +1103,14 @@ final class TouchOverlayView: UIView {
     /// that after the tap that started the wait.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
+        // Adjust Controls is drawn over everything, and ≡ is the way out of
+        // the menu: where the player has put ≡ under the capsule, a touch on
+        // ≡'s circle is still ≡'s.
+        if hit === adjustButton,
+           let menu = buttons.first(where: { $0.accessibilityIdentifier == TouchOverlayControl.menu.rawValue }),
+           !menu.isHidden, menu.point(inside: convert(point, to: menu), with: event) {
+            return menu
+        }
         guard let button = hit as? OverlayButton,
               let id = button.accessibilityIdentifier,
               let control = TouchOverlayControl(rawValue: id),
@@ -1101,6 +1128,10 @@ final class TouchOverlayView: UIView {
         // touches fall through into stick/turn assignment, steering the
         // player. The tracking call must still run first so a tap can dismiss
         // while the keyboard is active, not only summon it.
+        // Nothing reaches the game while the controls are adjusted (issue
+        // #748). The editor's window is over this one and takes every touch;
+        // this is for one that finds its way here all the same.
+        if isAdjusting { return }
         let wasKeyboardActive = keyboardActive
         noteTouchDownForControlHints()
         updateSummonTracking(began: touches)
@@ -1198,7 +1229,7 @@ final class TouchOverlayView: UIView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if keyboardActive { return }
+        if keyboardActive || isAdjusting { return }
         // A stick that was already held when a key-binding row began to
         // wait: moving it now would be bound to the row as a pad direction
         // (issue #462). It stays where it is until the finger lifts.
@@ -1484,7 +1515,7 @@ final class TouchOverlayView: UIView {
     private func performWeaponGrid(_ effects: [WeaponSelectModel.Effect]) {
         for effect in effects {
             switch effect {
-            case .releaseHeldInputs: releaseHeldInputsForWeaponSelector()
+            case .releaseHeldInputs: releaseHeldInputs()
             case .select(let index): gamepad.selectWeapon(index)
             case .selectBest: gamepad.selectBestWeapon()
             }
@@ -1495,13 +1526,14 @@ final class TouchOverlayView: UIView {
     private func performWeaponRing(_ effects: [WeaponRingModel.Effect]) {
         for effect in effects {
             switch effect {
-            case .releaseHeldInputs: releaseHeldInputsForWeaponSelector()
+            case .releaseHeldInputs: releaseHeldInputs()
             case .select(let weapon): gamepad.selectWeapon(weapon)
             }
         }
     }
 
-    /// Opening lets go of everything a finger was holding, each with its
+    /// Opening the selector, or the editor over the paused game (issue
+    /// #748), lets go of everything a finger was holding, each with its
     /// paired up or zero write (see
     /// docs/learnings/soft-keyboard-keydown-keyup-pairing.md), so nothing
     /// stays latched under the selector. Every track is forgotten as well as
@@ -1511,7 +1543,7 @@ final class TouchOverlayView: UIView {
     /// fingers as their "closed under a finger" paths do; and the attract-tap
     /// candidate, whose lift would otherwise still open the menu. The
     /// four-finger summon count is not gameplay input and is left alone.
-    private func releaseHeldInputsForWeaponSelector() {
+    private func releaseHeldInputs() {
         releaseStick()
         releaseTurn()
         gamepad.setFireTrigger(down: false)
@@ -1621,7 +1653,7 @@ final class TouchOverlayView: UIView {
     /// while the finger stays where it was). With the setting off the engine
     /// is not asked.
     private func pollControlHints() {
-        let canOpen = hintModel.enabled && !weaponSelectorOpen && weaponGridSlots() != nil
+        let canOpen = hintModel.enabled && !isAdjusting && !weaponSelectorOpen && weaponGridSlots() != nil
         let touching = !summonTouches.isEmpty || buttons.contains { $0.isTouched }
         hintModel.tick(at: ProcessInfo.processInfo.systemUptime, canOpen: canOpen, touching: touching)
         showControlHints()
@@ -1634,6 +1666,183 @@ final class TouchOverlayView: UIView {
         controlHintsMarker.accessibilityValue = hints.moveAndAim ? "weapons move aim" : "weapons"
         controlHintsMarker.isHidden = !hints.weapons
         #endif
+    }
+
+    // MARK: Adjusting the controls over the paused game (issue #748)
+
+    private let adjustButton = AdjustControlsButton()
+    /// The player tapped Adjust Controls, and it may still be offered.
+    var onAdjustControls: (() -> Void)?
+    /// While adjusting: the geometry after a layout pass or a poll, changed
+    /// or not.
+    var onAdjustingGeometry: ((TouchLayoutLiveGeometry) -> Void)?
+    /// While adjusting: Doom's menu is no longer open in the player's level,
+    /// so nothing holds the game still under the editor and it must go.
+    var onAdjustingEnded: (() -> Void)?
+    /// The editor is up over this view: the six buttons are its to draw,
+    /// and no touch here reaches the game.
+    private(set) var isAdjusting = false
+    #if DEBUG
+    /// In the tree only while adjusting, for a UI test: whether the engine
+    /// is drawing its menu, and how many tracks (a stick, a turn) entering
+    /// let go of: "menu=undrawn released=1".
+    private let adjustingMarker = UIView()
+    private var tracksReleasedByAdjusting = 0
+    private var testAdjustToken: Int32?
+    /// Posted by a UI test to tap Adjust Controls from its own process,
+    /// which is the only way it can while its one finger holds the stick.
+    static let testAdjustNotification = "com.tylervick.waddle.test.adjust-controls"
+    #endif
+
+    /// Called once from `init`, last, so the capsule is drawn over the
+    /// buttons and the selector.
+    private func installAdjustControls() {
+        adjustButton.isHidden = true
+        adjustButton.onTap = { [weak self] in
+            // Asked again here and not left to the poll's last answer: a
+            // prompt can come up inside its quarter second.
+            guard let self, self.canOfferAdjusting else { return }
+            self.onAdjustControls?()
+        }
+        addSubview(adjustButton)
+        #if DEBUG
+        adjustingMarker.frame = CGRect(x: 26, y: 2, width: 2, height: 2)
+        adjustingMarker.accessibilityIdentifier = "controlsAdjusting"
+        adjustingMarker.isAccessibilityElement = true
+        adjustingMarker.isUserInteractionEnabled = false
+        adjustingMarker.isHidden = true
+        addSubview(adjustingMarker)
+        var token: Int32 = 0
+        let status = notify_register_dispatch(Self.testAdjustNotification, &token, .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.adjustButton.onTap?() }
+        }
+        if status == 0 { testAdjustToken = token }
+        #endif
+    }
+
+    /// Whether the button is offered (issue #748, rule 2): Doom's menu is
+    /// open over the player's own level, with no prompt up, no key binding
+    /// waiting and no save name being typed, and the menu draws nothing
+    /// under where the button stands. Never on the title screen, in a demo,
+    /// at an intermission or in a finale, and never while this view is
+    /// hidden for a controller.
+    private var canOfferAdjusting: Bool {
+        guard !isHidden, !isAdjusting, !keyboardActive, menuIsOpenOverPlayersLevel,
+              !gamepad.isMenuMessageShowing, !gamepad.isBindingPending,
+              gamepad.currentTextInputContext() != .saveName else { return false }
+        return !menuDrawsUnder(adjustButtonFrame)
+    }
+
+    /// Doom's menu is open over a level the player is playing: what holds
+    /// the game still under the editor.
+    private var menuIsOpenOverPlayersLevel: Bool {
+        #if DEBUG
+        if let menuIsOpenOverPlayersLevelForTesting { return menuIsOpenOverPlayersLevelForTesting }
+        #endif
+        return WoofIOS_IsMenuActive() && gamepad.isPlayersLevel
+    }
+
+    #if DEBUG
+    /// Test seam: a unit test has no engine to open a menu in.
+    var menuIsOpenOverPlayersLevelForTesting: Bool?
+    /// Test seam: what the policy timer does about the button and the
+    /// editor, now.
+    func pollAdjustControlsForTesting() { pollAdjustControls() }
+    var adjustControlsButtonForTesting: AdjustControlsButton { adjustButton }
+    #endif
+
+    private var adjustButtonFrame: CGRect {
+        let geometry = liveGeometry
+        return AdjustControlsPlacement.buttonFrame(in: geometry.chromeArea, layout: geometry.layout())
+    }
+
+    /// How far apart the points are that `menuDrawsUnder` asks about: closer
+    /// than the smallest thing a menu draws and takes a press on.
+    private static let menuSampleStep: CGFloat = 8
+
+    /// Whether the menu page on screen draws an item a press would act on
+    /// anywhere in `frame` (rule 3): there the button is not shown, and the
+    /// row keeps its tap. The main menu's rows report nothing here and are
+    /// not under the button in any window (`AdjustControlsPlacementTests`).
+    private func menuDrawsUnder(_ frame: CGRect) -> Bool {
+        let step = Self.menuSampleStep
+        var y = frame.minY
+        while y <= frame.maxY {
+            var x = frame.minX
+            while x <= frame.maxX {
+                if gamepad.isDrawnMenuItem(at: CGPoint(x: x, y: y)) { return true }
+                x = x < frame.maxX ? min(x + step, frame.maxX) : .infinity
+            }
+            y = y < frame.maxY ? min(y + step, frame.maxY) : .infinity
+        }
+        return false
+    }
+
+    private func placeAdjustControls() {
+        let frame = adjustButtonFrame
+        if adjustButton.frame != frame { adjustButton.frame = frame }
+    }
+
+    /// From the policy timer: shows or hides the button, and while
+    /// adjusting watches that the menu that pauses the game is still open.
+    private func pollAdjustControls() {
+        if isAdjusting {
+            if isHidden || !menuIsOpenOverPlayersLevel {
+                onAdjustingEnded?()
+            } else {
+                onAdjustingGeometry?(liveGeometry)
+            }
+        }
+        placeAdjustControls()
+        let offered = canOfferAdjusting
+        if adjustButton.isHidden == offered { adjustButton.isHidden = !offered }
+        #if DEBUG
+        adjustingMarker.isHidden = !isAdjusting
+        adjustingMarker.accessibilityValue =
+            "menu=\(gamepad.isMenuUndrawn ? "undrawn" : "drawn") released=\(tracksReleasedByAdjusting)"
+        #endif
+    }
+
+    /// The editor is going up over this view. Everything held is let go,
+    /// each with its paired release, the soft keyboard and the weapon
+    /// selector close, and the buttons, the prompt pair and the hints are
+    /// put away until `endAdjusting()`. Returns false, having done nothing,
+    /// where the button may not be offered.
+    @discardableResult
+    func beginAdjusting() -> Bool {
+        guard canOfferAdjusting else { return false }
+        if keyboard.isVisible { dismissKeyboard() }
+        closeWeaponSelector()
+        #if DEBUG
+        let held = [stickTouch, turnTouch].compactMap { $0 }.count
+        #endif
+        releaseHeldInputs()
+        #if DEBUG
+        tracksReleasedByAdjusting = held - [stickTouch, turnTouch].compactMap { $0 }.count
+        #endif
+        hintModel.touchDown()
+        showControlHints()
+        isAdjusting = true
+        adjustButton.isHidden = true
+        updateAutomapAvailability()
+        updatePromptButtons()
+        #if DEBUG
+        adjustingMarker.isHidden = false
+        #endif
+        return true
+    }
+
+    /// The editor is gone: the buttons are this view's again, where the
+    /// layouts now have them.
+    func endAdjusting() {
+        guard isAdjusting else { return }
+        isAdjusting = false
+        updateAutomapAvailability()
+        updatePromptButtons()
+        #if DEBUG
+        adjustingMarker.isHidden = true
+        #endif
+        setNeedsLayout()
     }
 
     // MARK: Automap gestures (issue #113)

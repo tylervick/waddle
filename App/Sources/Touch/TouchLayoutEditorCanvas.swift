@@ -21,6 +21,13 @@ import UIKit
 /// else is changed about it, the host changes on the chip it shows beside
 /// the button (`TouchLayoutEditorChip`).
 ///
+/// The same canvas is the editor over the paused game (issue #748), built
+/// with `isLive`: no still, since the player's own frame is behind it under
+/// a little black, the buttons drawn as play draws them and under play's
+/// identifiers, and the layout computed from what the session's overlay
+/// reports (`geometry`) and not predicted. Every mark, every touch and
+/// every rule below is the one editor's.
+///
 /// Pure UIKit like `TouchOverlayView`, and hosted by `TouchLayoutEditorView`.
 /// The buttons do not take touches here (`isUserInteractionEnabled = false`),
 /// and neither do the marks or the handle:
@@ -58,12 +65,28 @@ final class TouchLayoutEditorCanvas: UIView {
         didSet { if layouts != oldValue { setNeedsLayout() } }
     }
 
-    /// Which of the three is on screen. Never Tabletop: the editor has no
-    /// half-open pose of its own, and editing that layout is issue #681.
-    /// From the bounds alone, as the session takes it: the canvas fills
-    /// the window as the overlay does, and the two have different safe areas.
+    /// Which of the three is on screen. In the Settings editor never
+    /// Tabletop: it has no half-open pose of its own, and editing that
+    /// layout there is issue #681. From the bounds alone, as the session
+    /// takes it: the canvas fills the window as the overlay does, and the
+    /// two have different safe areas. Over the paused game it is the shape
+    /// play is drawing, Tabletop included.
     var shape: TouchLayoutShape {
-        TouchLayoutShape(bounds: bounds)
+        geometry?.shape ?? TouchLayoutShape(bounds: bounds)
+    }
+
+    /// Over the paused game (issue #748).
+    let isLive: Bool
+
+    /// How much of the player's frame is taken away behind the controls
+    /// while they are adjusted over it.
+    static let liveDim: CGFloat = 0.28
+
+    /// What the session's overlay lays out by, while this canvas is over
+    /// it: the layout here is then that one, to the point. Nil in the
+    /// Settings editor, which predicts.
+    var geometry: TouchLayoutLiveGeometry? {
+        didSet { if geometry != oldValue { setNeedsLayout() } }
     }
 
     /// Called when a layout pass finds the canvas in another shape than
@@ -205,14 +228,15 @@ final class TouchLayoutEditorCanvas: UIView {
         self.init(layouts: TouchOverlayLayoutSet(all: overrides))
     }
 
-    init(layouts: TouchOverlayLayoutSet) {
+    init(layouts: TouchOverlayLayoutSet, isLive: Bool = false) {
         self.layouts = layouts
+        self.isLive = isLive
         super.init(frame: .zero)
-        backgroundColor = .black
+        backgroundColor = isLive ? UIColor.black.withAlphaComponent(Self.liveDim) : .black
         isMultipleTouchEnabled = true
-        accessibilityIdentifier = "touchLayoutEditor"
+        accessibilityIdentifier = isLive ? "liveLayoutEditor" : "touchLayoutEditor"
 
-        addSubview(backdrop)
+        if !isLive { addSubview(backdrop) }
 
         // Stacked as the session stacks them, and left that way: a dragged
         // button is not brought to the front, because in play it will not be.
@@ -220,16 +244,20 @@ final class TouchLayoutEditorCanvas: UIView {
             let button = OverlayButton(title: Self.titles[control] ?? control.rawValue,
                                        size: control.baseDiameter) { _ in }
             button.isUserInteractionEnabled = false // the canvas owns the drag
-            button.accessibilityIdentifier = Self.identifier(for: control)
+            // Over the paused game they keep the session's identifiers: they
+            // are the session's controls, where play will draw them.
+            button.accessibilityIdentifier = isLive ? control.rawValue : Self.identifier(for: control)
             // In play VoiceOver hands touches on a button straight through
             // (`OverlayButton`). Here a double tap chooses the button, as
             // it does any other, and the handle and the chip are where it
             // is then changed.
             button.accessibilityTraits = .button
             button.accessibilityLabel = Self.names[control]
-            // No ring in the editor, selected or not (issue #746): what
-            // marks a button here is drawn round it, by `marks`.
-            button.layer.borderWidth = 0
+            // No ring in the Settings editor, selected or not (issue #746):
+            // what marks a button here is drawn round it, by `marks`. Over
+            // the paused game a button is drawn exactly as play draws it,
+            // which is with its own thin edge.
+            if !isLive { button.layer.borderWidth = 0 }
             buttons[control] = button
             addSubview(button)
         }
@@ -260,7 +288,8 @@ final class TouchLayoutEditorCanvas: UIView {
     /// to ask where the picture is, so the editor uses the layout's own
     /// prediction, which is also what a session starts from.
     private var layout: TouchOverlayLayout {
-        TouchOverlayLayout(bounds: bounds, safeAreaInsets: safeAreaInsets, hudReserve: 0,
+        if let geometry { return geometry.layout(overrides) }
+        return TouchOverlayLayout(bounds: bounds, safeAreaInsets: safeAreaInsets, hudReserve: 0,
                            overrides: overrides,
                            pictureRect: TouchOverlayLayout.predictedPictureRect(in: bounds))
     }
@@ -284,8 +313,10 @@ final class TouchLayoutEditorCanvas: UIView {
         // Where the picture will be drawn, not the window: in a letterboxed
         // window those are different places (issue #351), and the still's
         // status bar is then where the layout says the bar is.
-        backdrop.frame = bounds
-        backdrop.place(picture: TouchOverlayLayout.predictedPictureRect(in: bounds))
+        if !isLive {
+            backdrop.frame = bounds
+            backdrop.place(picture: TouchOverlayLayout.predictedPictureRect(in: bounds))
+        }
         marks.frame = bounds
         for (control, button) in buttons {
             button.frame = layout.frame(for: control)
@@ -468,7 +499,9 @@ final class TouchLayoutEditorCanvas: UIView {
     /// One thin line for each line in force, inside the safe area. Nothing
     /// names what it lines up with: the line runs through it.
     private func drawGuides() {
-        let safe = bounds.inset(by: safeAreaInsets)
+        // Where the controls can be: the safe area, and over the paused
+        // game only what the session's layout uses of it.
+        let safe = geometry.map { $0.layout().usableRect } ?? bounds.inset(by: safeAreaInsets)
         marks.guides = guides.map { TouchLayoutEditorMarks.ends(of: $0, in: safe) }
     }
 
