@@ -84,8 +84,11 @@ final class HiddenGamesScreenTests: XCTestCase {
         // the row hanging off the window's bottom edge, the first row is by
         // then out of the lazy list, and a list found by it is not found for
         // the second swipe (run 48721814092).
+        // By slow drags, not swipes: a third swipe reached the list's end,
+        // which leaves this row half behind the navigation bar, and the tap
+        // went to the bar (run 52067405440).
         let settingsList = app.collectionViews["settingsList"]
-        scrollTo(app.buttons["hiddenGamesButton"], in: app, swiping: settingsList, maxSwipes: 10)
+        dragIntoView(app.buttons["hiddenGamesButton"], in: app, dragging: settingsList)
         app.buttons["hiddenGamesButton"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "hiddenGamesScreen").firstMatch
             .waitForExistence(timeout: 5), "Hidden Games screen never appeared")

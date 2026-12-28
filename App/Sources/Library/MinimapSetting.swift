@@ -21,7 +21,7 @@ enum MinimapSetting {
     }
 
     static let title = "Show Minimap"
-    static let footer = "A small map in the corner of the game picture that follows you. It takes the place of the MAP button: tap it to open the full map."
+    static let footer = "A small map that follows you. Where there is room outside the game picture it is drawn there. Otherwise it is in the picture's corner and takes the place of the MAP button: tap it to open the full map."
     static let notSavedTitle = "Minimap not changed"
     static let unreadableMessage =
         "Waddle couldn't read the engine's settings file, so it was left as it is and the minimap didn't change."
