@@ -13,8 +13,9 @@ output.
 
 The shape that has none of those costs: **the delivery object is the state.**
 `Scripts/testflight-feedback-digest.sh` posts one comment per run to the
-pinned digest issue #299, with one hidden `<!-- tf-feedback-id: <id> -->`
-marker per submission, and rebuilds the fetcher's state file from the
+digest issue (#299 here until 2026-12-26, since then one in the private
+`tylervick/waddle-crash-reports`), with one hidden
+`<!-- tf-feedback-id: <id> -->` marker per submission, and rebuilds the fetcher's state file from the
 markers already in the issue before fetching. Posting the comment is the
 output and the state write in a single step, so there is no window in which
 output was delivered and state was not, or state was written and output was
@@ -32,6 +33,11 @@ because each is a quiet failure otherwise:
 - **Bound the output per run and defer the rest.** A broken fetcher or a
   long backlog cannot flood the issue, and the deferred items are posted on
   the next run rather than dropped. Case 4.
+
+When the digest moved to a private repository, moving the comment was not
+enough: the script also printed the posted body, and **the log of a workflow
+run in a public repository is public**. It prints counts only now, and refuses
+a digest repository GitHub does not call private. Cases 22 and 23.
 
 Reuse this shape for anything scheduled that must say "new since last time"
 from a stateless runner: let the thing you post carry the ids you posted.
