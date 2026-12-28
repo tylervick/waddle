@@ -99,13 +99,30 @@ final class MapStripScreenTests: XCTestCase {
         // rows are shown 6/5 tall; the strip's points are square, so the
         // recorder has to undo it. The probe sends a square about the
         // minimap's centre down the path every map line takes.
+        let numbers = try readout(app)
+        XCTAssertGreaterThan(numbers.lines, 0, "no line was ever handed over")
+        XCTAssertGreaterThan(numbers.square.width, 20, "the probe square was not drawn")
+        XCTAssertEqual(numbers.square.width, numbers.square.height, accuracy: 2, "a square room is not square")
+        XCTAssertEqual(numbers.framesInPicture, 0, Self.jumped)
+    }
+
+    /// The session these tests start goes straight into a level, as Continue
+    /// does. Its first frame is drawn before the overlay has had a turn of
+    /// the run loop, and the melt holds that frame for over a second. The
+    /// engine drew its minimap in the picture's corner for it, MAP went to
+    /// lie over that, and then the map moved out to the strip and MAP back.
+    private static let jumped = "the minimap was drawn in the picture in a window with a strip: it jumps from there to the strip"
+
+    private struct Unreadable: Error { let label: String }
+
+    /// The engine's readout of the last session, on the launcher after it.
+    @MainActor
+    private func readout(_ app: XCUIApplication) throws -> (lines: Int, square: CGSize, framesInPicture: Int) {
         let label = app.staticTexts["mapStripLabel"]
         XCTAssertTrue(label.waitForExistence(timeout: 10), "no map strip readout")
         let numbers = label.label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-        guard numbers.count == 3 else { return XCTFail("unreadable: \(label.label)") }
-        XCTAssertGreaterThan(numbers[0], 0, "no line was ever handed over: \(label.label)")
-        XCTAssertGreaterThan(numbers[1], 20, "the probe square was not drawn: \(label.label)")
-        XCTAssertEqual(numbers[1], numbers[2], accuracy: 2, "a square room is not square: \(label.label)")
+        guard numbers.count == 4 else { throw Unreadable(label: label.label) }
+        return (numbers[0], CGSize(width: numbers[1], height: numbers[2]), numbers[3])
     }
 
     /// Standing half open (the test seam's 40 pt band across the middle),
@@ -130,6 +147,7 @@ final class MapStripScreenTests: XCTestCase {
         XCTAssertEqual(map.width, menu.width, accuracy: 1, "MAP is not the ordinary button: \(map)")
 
         endSession(app)
+        XCTAssertEqual(try readout(app).framesInPicture, 0, Self.jumped)
     }
 
     /// The title screen plays demos behind it, and the engine draws the

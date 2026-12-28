@@ -44,7 +44,10 @@ overlay to remain visible even when input devices are connected.
       the same map in the band above the picture. Turned on its side
       mid-session: the corner minimap of the previous item, and back. A
       square room is square on the strip, as on the full map. Nothing is
-      drawn in either place over the title screen's demo
+      drawn in either place over the title screen's demo. Started with
+      Continue, straight into a level: the map appears once, in the strip,
+      when the melt ends; it is never in the picture's corner first, and MAP
+      does not move
 - [ ] Weapon prev/next cycles; MAP toggles automap (previously silently did
       nothing — was wired to an unbound button); ≡ opens the menu;
       tapping an item opens it, and the stick + FIRE/USE still navigate it

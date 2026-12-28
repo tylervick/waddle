@@ -126,6 +126,11 @@ final class OverlayPresenter {
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         window.addSubview(view)
         overlay = view
+        // Laid out now, not on the run loop's next turn: the first layout
+        // tells the engine where the map goes (`placeMapStrip`), and a
+        // session that starts in a level draws its first frame, and holds
+        // it through the melt, before that turn comes.
+        view.layoutIfNeeded()
 
         pollTimer?.invalidate()
         pollTimer = nil
