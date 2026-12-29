@@ -308,7 +308,9 @@ void D_Display (void)
   // and no earlier: I_StartDisplay above pumps events, and a turn that
   // arrives in that pump changes the window and the picture; so can
   // I_ResetScreen. Asked before them, the frame was drawn in the new
-  // picture by the answer for the old one.
+  // picture by the answer for the old one. This is the question that puts
+  // the app's controls up, on a frame of any kind; it is not the last
+  // chance for events to arrive, so it is asked again above ST_Drawer.
   {
       extern void WoofIOS_BeforeFrame(void);
       WoofIOS_BeforeFrame();
@@ -380,7 +382,25 @@ void D_Display (void)
     }
 
   if (gamestate == GS_LEVEL && gametic)
-    ST_Drawer();
+    {
+#ifdef WOOF_IOS
+      // Waddle patch (#754, #765): asked again, directly above the one
+      // drawer that draws the map. R_RenderPlayerView, between the first
+      // question and here, calls NetUpdate four times, and NetUpdate pumps
+      // events (BuildNewTic, I_StartTic) whenever a tic has come due; a turn
+      // delivered there would have its minimap drawn by the answer for the
+      // window before it. Nothing between here and the minimap lets events
+      // in. The NetUpdate below ST_Drawer can still deliver a turn, to a
+      // frame that is already drawn: that frame was composed before the
+      // turn existed, its map is where its picture is, and the next frame
+      // asks.
+      {
+          extern void WoofIOS_BeforeFrame(void);
+          WoofIOS_BeforeFrame();
+      }
+#endif
+      ST_Drawer();
+    }
 
   if (wi_overlay)
     WI_drawOverlayStats();

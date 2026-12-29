@@ -119,6 +119,15 @@ final class MapStripView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// For the debug readout the UI tests read (`heldstale=` in
+    /// `mapStripLabel`): the frames of the last session that the engine was
+    /// about to hold on screen through a wipe while this view still had
+    /// that frame's map to draw.
+    @MainActor static var heldStale = 0
+
+    /// Whether the map taken last has yet to be drawn.
+    var hasAMapToDraw: Bool { !isHidden && layer.needsDisplay() }
+
     /// Takes the engine's last frame. True while there is a map; false,
     /// hiding the view, when that frame recorded none. The engine says when
     /// there is a frame to take (`WoofIOS_MapHost.map_shown`). Must run on

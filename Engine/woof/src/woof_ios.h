@@ -634,7 +634,10 @@ void WoofIOS_MarkFrameDrawn(bool in_level);
 // went, moved, or a frame's segments are ready), the engine calls
 // `map_shown`, and the app reads WoofIOS_GetMinimapRect and
 // WoofIOS_GetMapLines. A frame the screen wipe is about to bring in counts
-// from when the wipe starts, not from when it ends.
+// from when the wipe starts, not from when it ends, and `held` is true for
+// it: the engine will show that frame for over a second without letting the
+// run loop turn, so whatever the app changes for it has to be committed
+// before `map_shown` returns.
 //
 // Main thread only, like everything here. Set the host before WoofIOS_Run
 // and clear it (NULL) after; the place is forgotten when a session starts.
@@ -661,7 +664,7 @@ typedef struct
 typedef struct
 {
     bool (*place_map)(const WoofIOS_FrameGeometry *geometry);
-    void (*map_shown)(void);
+    void (*map_shown)(bool held);
 } WoofIOS_MapHost;
 
 void WoofIOS_SetMapHost(const WoofIOS_MapHost *host);
@@ -692,8 +695,9 @@ typedef struct
 int WoofIOS_GetMapLines(const WoofIOS_MapLine **lines, uint32_t *serial);
 
 // Engine-internal, d_main.c. WoofIOS_BeforeFrame: asks the host where the
-// map goes when it has to, before anything of a frame is drawn and after
-// everything in D_Display that can change the window or the picture.
+// map goes when it has to. Called twice a frame: before anything is drawn,
+// and again directly above the status bar, which is what draws the map,
+// because the renderer between the two lets events in (NetUpdate).
 // WoofIOS_MapFrameComposed: a frame is drawn and about to be brought in by a
 // screen wipe; what it shows of the map counts from now.
 void WoofIOS_BeforeFrame(void);

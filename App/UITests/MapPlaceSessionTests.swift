@@ -131,6 +131,9 @@ final class MapPlaceSessionTests: XCTestCase {
         XCTAssertEqual(map["unanswered"], 0,
                        "a frame was drawn before the app had said where the map goes: \(map.text)",
                        file: file, line: line)
+        XCTAssertEqual(map["heldstale"], 0,
+                       "a frame went into the screen melt with the last frame's map still in the strip: \(map.text)",
+                       file: file, line: line)
     }
 
     /// Upright, where the map has the band above the picture.

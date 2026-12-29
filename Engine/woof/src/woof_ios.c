@@ -643,7 +643,7 @@ static void CountMapFrame(void)
 }
 
 // What the frame just drawn shows of the map becomes what the app is told.
-static void FinishMapFrame(bool in_level)
+static void FinishMapFrame(bool in_level, bool held)
 {
     if (in_level)
     {
@@ -677,7 +677,7 @@ static void FinishMapFrame(bool in_level)
     minimap_noted = false;
     if (changed && map_host.map_shown)
     {
-        map_host.map_shown();
+        map_host.map_shown(held);
     }
 }
 
@@ -685,7 +685,7 @@ void WoofIOS_MapFrameComposed(void)
 {
     extern boolean screenvisible;
     extern gamestate_t gamestate; // doomstat.h
-    FinishMapFrame(screenvisible && gamestate == GS_LEVEL);
+    FinishMapFrame(screenvisible && gamestate == GS_LEVEL, true);
     map_frame_composed = true;
 }
 
@@ -693,7 +693,7 @@ void WoofIOS_MarkFrameDrawn(bool in_level)
 {
     if (!map_frame_composed)
     {
-        FinishMapFrame(in_level);
+        FinishMapFrame(in_level, false);
     }
     map_frame_composed = false;
     if (in_level && session_first_level_frame_ns < 0)

@@ -55,10 +55,11 @@ final class OverlayPresenter {
                     OverlayPresenter.shared.engineAsksWhereTheMapGoes(geometry.pointee)
                 }
             },
-            map_shown: {
-                MainActor.assumeIsolated { OverlayPresenter.shared.overlay?.engineShowedMap() }
+            map_shown: { held in
+                MainActor.assumeIsolated { OverlayPresenter.shared.overlay?.engineShowedMap(heldOnScreen: held) }
             })
         WoofIOS_SetMapHost(&host)
+        MapStripView.heldStale = 0
 
         registerNotificationObservers()
     }

@@ -46,7 +46,7 @@ The other direction is the same idea: the engine calls `map_shown` after a
 frame that changed what is shown of the map, instead of being asked on a
 timer whether one did.
 
-## Three details that are easy to get wrong
+## Details that are easy to get wrong
 
 - **The answer can change the question.** On a Duo standing half open the
   layout pass confines the picture to the upper half, which is a new
@@ -58,17 +58,32 @@ timer whether one did.
   the app commits what it changed with `CATransaction.flush()`; left to the
   run loop, the strip and MAP would turn up when the melt was over.
 
-- **Ask after the frame's last event pump, not at the top of it.**
+- **Events arrive in the middle of a frame, in more than one place.**
   `D_Display` begins with `I_StartDisplay`, which pumps events for
   low-latency input. A turn delivered in that pump changes the window and
   the picture after a question asked above it, and UIKit lays the overlay
   out in the same pump against the picture it last heard of. That frame
   drew the corner minimap in an upright picture, about one run in two on an
   iPhone 18 Pro simulator and never on a Pro Max; CI found it, not the
-  local runs. The question now sits below `I_StartDisplay`,
-  `I_ResetScreen` and `R_ExecuteSetViewSize`, directly above the first
-  drawer. `firstmove=` in the readout says what moved the minimap: its
+  local runs. So the first question sits below `I_StartDisplay`,
+  `I_ResetScreen` and `R_ExecuteSetViewSize`. That is still not the last
+  pump: `R_RenderPlayerView` calls `NetUpdate` four times, and `NetUpdate`
+  pumps events whenever a tic has come due (`BuildNewTic`, `I_StartTic`); a
+  reviewer found it by reading, it was never seen. So the question is asked
+  a second time directly above `ST_Drawer`, the one drawer that draws the
+  map, and nothing between there and the minimap lets events in. A turn
+  that arrives after that reaches a frame already drawn, whose map is where
+  its picture is; the next frame asks. When placing such a question, grep
+  for `NetUpdate` and `SDL_PumpEvents` between it and the drawing it
+  governs. `firstmove=` in the readout says what moved the minimap: its
   rect, the app's corner, the window and the picture, before and after.
+- **A frame can be held with the map already in its place.** A wipe from
+  one level straight to another (a load inside a level, `idclev`, a restart
+  after death) leaves the strip where it was, so nothing "appeared" and
+  the app committed nothing: the strip showed the last level's map for the
+  length of the melt. `map_shown` now says when its frame is about to be
+  held, and the app commits for every such frame. `heldstale=` in the
+  readout counts the held frames whose map was still waiting to be drawn.
 
 ## What is still polled, and why
 

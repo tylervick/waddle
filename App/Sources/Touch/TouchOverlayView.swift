@@ -690,20 +690,28 @@ final class TouchOverlayView: UIView {
 
     /// A frame changed what is shown of the map. The strip takes its lines,
     /// which is all there is to do for most frames. When the map appeared,
-    /// went or moved, MAP goes over the minimap in the picture or back, and
-    /// the change is committed now, not on the run loop's next turn: a frame
-    /// brought in by the screen melt is shown for over a second before that
-    /// turn comes.
-    func engineShowedMap() {
+    /// went or moved, MAP goes over the minimap in the picture or back.
+    ///
+    /// What changed is committed now, not on the run loop's next turn, in
+    /// two cases: MAP or the strip came or went, and the engine is about to
+    /// hold this frame on screen (`heldOnScreen`, the screen melt, which
+    /// shows one frame for over a second before that turn comes). The
+    /// second covers a melt from one level straight to another, where the
+    /// strip stays where it is and would show the last level's map.
+    func engineShowedMap(heldOnScreen: Bool) {
         let stripWasHidden = mapStrip.isHidden
         if mapPlacement?.strip != nil {
             mapStrip.takeFrame()
         }
+        defer { if heldOnScreen, mapStrip.hasAMapToDraw { MapStripView.heldStale += 1 } }
         let inPicture = MinimapInPicture(rect: engineMinimapRect(), fullMapUp: WoofIOS_IsAutomapActive())
-        guard inPicture != minimapInPicture || stripWasHidden != mapStrip.isHidden else { return }
-        updateAutomapAvailability()
-        placeAutomapButton()
-        CATransaction.flush()
+        if inPicture != minimapInPicture || stripWasHidden != mapStrip.isHidden {
+            updateAutomapAvailability()
+            placeAutomapButton()
+            CATransaction.flush()
+        } else if heldOnScreen {
+            CATransaction.flush()
+        }
     }
 
     /// What `placeAutomapButton` last placed MAP by.
