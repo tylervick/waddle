@@ -287,7 +287,10 @@ const char *WoofIOS_DebugAutomapBounds(void);
 // c, d and e are 0: the map is in one place from its first frame. f is how
 // many levels those frames were of, one after another. A seventh field,
 // unanswered=<g>, counts the frames drawn while a host was set and had not
-// yet said where the map goes; with the app's controls up it is 0.
+// yet said where the map goes; with the app's controls up it is 0. When e is
+// not 0 the readout ends in firstmove=<...>, one token: the minimap's rect,
+// the corner the app gave, the window and the picture, each before and after
+// the first such change, and the frame's number. Whichever moved is the cause.
 const char *WoofIOS_DebugMapStrip(void);
 
 // Debug/test telemetry only: what the engine sees of the overlay's input,
@@ -689,7 +692,8 @@ typedef struct
 int WoofIOS_GetMapLines(const WoofIOS_MapLine **lines, uint32_t *serial);
 
 // Engine-internal, d_main.c. WoofIOS_BeforeFrame: asks the host where the
-// map goes when it has to, before anything of a frame is drawn.
+// map goes when it has to, before anything of a frame is drawn and after
+// everything in D_Display that can change the window or the picture.
 // WoofIOS_MapFrameComposed: a frame is drawn and about to be brought in by a
 // screen wipe; what it shows of the map counts from now.
 void WoofIOS_BeforeFrame(void);

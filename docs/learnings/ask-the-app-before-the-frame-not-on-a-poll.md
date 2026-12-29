@@ -46,7 +46,7 @@ The other direction is the same idea: the engine calls `map_shown` after a
 frame that changed what is shown of the map, instead of being asked on a
 timer whether one did.
 
-## Two details that are easy to get wrong
+## Three details that are easy to get wrong
 
 - **The answer can change the question.** On a Duo standing half open the
   layout pass confines the picture to the upper half, which is a new
@@ -57,6 +57,18 @@ timer whether one did.
   the map's frame is ended before the loop (`WoofIOS_MapFrameComposed`), and
   the app commits what it changed with `CATransaction.flush()`; left to the
   run loop, the strip and MAP would turn up when the melt was over.
+
+- **Ask after the frame's last event pump, not at the top of it.**
+  `D_Display` begins with `I_StartDisplay`, which pumps events for
+  low-latency input. A turn delivered in that pump changes the window and
+  the picture after a question asked above it, and UIKit lays the overlay
+  out in the same pump against the picture it last heard of. That frame
+  drew the corner minimap in an upright picture, about one run in two on an
+  iPhone 18 Pro simulator and never on a Pro Max; CI found it, not the
+  local runs. The question now sits below `I_StartDisplay`,
+  `I_ResetScreen` and `R_ExecuteSetViewSize`, directly above the first
+  drawer. `firstmove=` in the readout says what moved the minimap: its
+  rect, the app's corner, the window and the picture, before and after.
 
 ## What is still polled, and why
 

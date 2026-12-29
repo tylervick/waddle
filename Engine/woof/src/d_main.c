@@ -267,15 +267,6 @@ void D_Display (void)
   if (nodrawers)                    // for comparative timing / profiling
     return;
 
-#ifdef WOOF_IOS
-  // Waddle patch (#754, #765): the app says where the map goes before
-  // anything of a frame is drawn. See WoofIOS_MapHost in woof_ios.h.
-  {
-      extern void WoofIOS_BeforeFrame(void);
-      WoofIOS_BeforeFrame();
-  }
-#endif
-
   if (uncapped)
   {
     // [AM] Figure out how far into the current tic we're in as a fixed_t.
@@ -310,6 +301,19 @@ void D_Display (void)
       oldgamestate = GS_NONE;            // force background redraw
       borderdrawcount = true;
     }
+
+#ifdef WOOF_IOS
+  // Waddle patch (#754, #765): the app says where the map goes before
+  // anything of a frame is drawn. See WoofIOS_MapHost in woof_ios.h. Here
+  // and no earlier: I_StartDisplay above pumps events, and a turn that
+  // arrives in that pump changes the window and the picture; so can
+  // I_ResetScreen. Asked before them, the frame was drawn in the new
+  // picture by the answer for the old one.
+  {
+      extern void WoofIOS_BeforeFrame(void);
+      WoofIOS_BeforeFrame();
+  }
+#endif
 
   if (gamestate == GS_LEVEL && gametic)
     ST_Erase();

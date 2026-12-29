@@ -1293,7 +1293,8 @@ only ever runs once):
 
 - `d_main.c` `D_Display` (issues #754, #765), `#ifdef WOOF_IOS`, with
   `WoofIOS_MapHost` in `woof_ios.c` -- two calls. `WoofIOS_BeforeFrame`,
-  before anything of a frame is drawn, asks the app where the map goes
+  before anything of a frame is drawn and after the frame's last event
+  pump, asks the app where the map goes
   whenever the window or the picture is not what it last asked about (the
   session's first frame included), and the app answers with
   `WoofIOS_SetMapPlace` before the call returns; the app's overlay is
@@ -1309,7 +1310,11 @@ only ever runs once):
   place is forgotten at the start of every session (`ResetSessionCounters`).
   `MapPlaceSessionTests` (UI) is the check, by the counts in
   `WoofIOS_DebugMapStrip`. On a re-vendor: `WoofIOS_BeforeFrame` stays
-  ahead of `wipe_StartScreen` and of every drawer, and
+  after everything in `D_Display` that can change the window or the picture
+  (`I_StartDisplay`, which pumps events, `I_ResetScreen`,
+  `R_ExecuteSetViewSize`) and ahead of every drawer; asked before
+  `I_StartDisplay`, a turn that arrived in its pump was drawn by the answer
+  for the window before it. And
   `WoofIOS_MapFrameComposed` stays between the frame's last drawer and the
   wipe loop.
 

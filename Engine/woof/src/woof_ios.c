@@ -241,11 +241,16 @@ static struct
     int level;        // the level of the last such frame
 } map_count;
 
+// The first time the minimap in the picture changed its rect, said in full:
+// its rect, the corner the app gave and the window and picture, each before
+// and after. Which of the three moved is who moved it.
+static char map_first_move[300];
+
 const char *WoofIOS_DebugMapStrip(void)
 {
     extern void AM_DebugRecordedSquare(char *buf, size_t len);
     extern int WoofIOS_DebugMapLineCount(void);
-    static char buf[220];
+    static char buf[560];
     char square[32];
     AM_DebugRecordedSquare(square, sizeof(square));
     snprintf(buf, sizeof(buf),
@@ -254,6 +259,12 @@ const char *WoofIOS_DebugMapStrip(void)
              WoofIOS_DebugMapLineCount(), square, map_count.in_picture,
              map_count.recorded, map_count.empty, map_count.handovers,
              map_count.corner_moves, map_count.levels, map_count.unanswered);
+    if (map_first_move[0])
+    {
+        const size_t used = strlen(buf);
+        snprintf(buf + used, sizeof(buf) - used, " firstmove=%s",
+                 map_first_move);
+    }
     return buf;
 }
 
@@ -325,6 +336,7 @@ static void ResetSessionCounters(void)
     minimap_noted = false;
     minimap_drawn = false;
     memset(&map_count, 0, sizeof(map_count));
+    map_first_move[0] = '\0';
     // A session starts not having asked, and with the place nobody gave it:
     // the minimap in the picture, where the status bar data puts it.
     memset(&map_place, 0, sizeof(map_place));
@@ -561,6 +573,9 @@ int WoofIOS_GetMapLines(const WoofIOS_MapLine **lines, uint32_t *serial)
 
 static void CountMapFrame(void)
 {
+    // What the last frame with the minimap in the picture was drawn by.
+    static float last_corner[2];
+    static WoofIOS_FrameGeometry last_geometry;
     const int home = minimap_noted ? 1 : map_lines_noted ? 2 : 0;
     const int level = gameepisode * 100 + gamemap;
     if (level != map_count.level)
@@ -582,6 +597,32 @@ static void CountMapFrame(void)
                 }
             }
         }
+        WoofIOS_FrameGeometry geometry = {0};
+        FrameGeometry(&geometry);
+        if (map_count.corner_moves == 1 && !map_first_move[0])
+        {
+            snprintf(map_first_move, sizeof(map_first_move),
+                     "rect:%.0f,%.0f,%.0f,%.0f>%.0f,%.0f,%.0f,%.0f"
+                     ";corner:%.0f,%.0f>%.0f,%.0f"
+                     ";window:%.0fx%.0f>%.0fx%.0f"
+                     ";picture:%.0f,%.0f,%.0f,%.0f>%.0f,%.0f,%.0f,%.0f"
+                     ";frame:%d",
+                     minimap_rect[0], minimap_rect[1], minimap_rect[2],
+                     minimap_rect[3], minimap_noted_rect[0],
+                     minimap_noted_rect[1], minimap_noted_rect[2],
+                     minimap_noted_rect[3], last_corner[0], last_corner[1],
+                     map_place.corner_x, map_place.corner_y,
+                     last_geometry.window_w, last_geometry.window_h,
+                     geometry.window_w, geometry.window_h,
+                     last_geometry.picture_x, last_geometry.picture_y,
+                     last_geometry.picture_w, last_geometry.picture_h,
+                     geometry.picture_x, geometry.picture_y,
+                     geometry.picture_w, geometry.picture_h,
+                     map_count.in_picture);
+        }
+        last_corner[0] = map_place.corner_x;
+        last_corner[1] = map_place.corner_y;
+        last_geometry = geometry;
     }
     else if (home == 2)
     {
