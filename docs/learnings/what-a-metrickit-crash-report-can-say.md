@@ -94,12 +94,16 @@ Two things that cost time making the suite:
 
 ## What must not change without the App Store label changing
 
-The label stays "Data Not Collected" only while the sheet meets all four of
-Apple's optional-disclosure criteria (issue #750 has the table, and
-`docs/app-store/submission-checklist.md` the short form). In code that means:
-one request per tap of Send and no other (`CrashReportSender`), no retry and
-no queue, no redirect followed, nothing in the body but `schema`, `name`,
-`note` and `report`, the report on the sheet byte for byte, and no
-identifier of the device or the install anywhere. `CrashReportModelTests`
+The label is "Crash Data, not linked to the player" (the owner's decision of
+2026-12-29, replacing "Data Not Collected"; `App/PrivacyInfo.xcprivacy`
+declares the same, and `docs/app-store/submission-checklist.md` has the
+answers). "Not linked" and `PRIVACY.md` hold only while a report is
+anonymous and sent by the player's own tap. In code that means: one request
+per tap of Send and no other (`CrashReportSender`), no retry and no queue, no
+redirect followed, nothing in the body but `schema`, `name`, `note` and
+`report`, `name` always the fixed word "anonymous" (the sheet asks for no
+name; the receiver's schema 1 still requires the member), the report on the
+sheet byte for byte, and no identifier of the device or the install
+anywhere. `CrashReportModelTests`
 and the UI class `CrashReportTests` (a listener on loopback that counts
 connections) hold each of them.

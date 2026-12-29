@@ -197,9 +197,10 @@ mod" would promise something import does not do.
 - **Privacy Policy URL:**
   https://github.com/tylervick/waddle/blob/main/PRIVACY.md — `PRIVACY.md`
   at the repo root (decided 2026-07-18). The app collects nothing on its
-  own (see `App/PrivacyInfo.xcprivacy`), and the one thing it can send the
-  developer is a crash report the player chooses to send (#750); the policy
-  says both in plain language.
+  own, and the one thing it can send the developer is an anonymous crash
+  report the player chooses to send (#750), which is the label's and
+  `App/PrivacyInfo.xcprivacy`'s one entry: Crash Data, not linked to the
+  player. The policy says both in plain language.
 
 ## 7. Category
 
@@ -241,7 +242,7 @@ Reading the **Answer** column:
 | Social Media | `socialMedia` | **No** | No feeds, profiles, follows, or sharing |
 | Age-Restricted Social Media | `socialMediaAgeRestricted` | **No** | N/A — follows from Social Media = No |
 | Messaging and Chat | `messagingAndChat` | **No** | No chat, no comments, no networked or local multiplayer (the port exposes no netgame surface) |
-| Advertising | `advertising` | **No** | No ads and no ad SDKs; `App/PrivacyInfo.xcprivacy` declares no tracking and no collected data types |
+| Advertising | `advertising` | **No** | No ads and no ad SDKs; `App/PrivacyInfo.xcprivacy` declares no tracking, and its one collected data type is the crash report a player chooses to send, used only to fix crashes |
 
 ### Mature themes
 

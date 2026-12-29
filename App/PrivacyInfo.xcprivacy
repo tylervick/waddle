@@ -6,8 +6,26 @@
     <false/>
     <key>NSPrivacyTrackingDomains</key>
     <array/>
+    <!-- The one thing the app sends its developer: a crash report the
+         player chooses to send from the crash sheet (issue #750). It
+         carries no name and no identifier, so it is not linked to the
+         player, and it is used only to fix crashes. This is the App Store
+         label "Crash Data, not linked to you"; change the two together. -->
     <key>NSPrivacyCollectedDataTypes</key>
-    <array/>
+    <array>
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeCrashData</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypeTracking</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array>
+                <string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+            </array>
+        </dict>
+    </array>
     <key>NSPrivacyAccessedAPITypes</key>
     <array>
         <dict>

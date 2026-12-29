@@ -99,8 +99,8 @@ xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
 # against: refuse it if a required-reason API it references is undeclared, or
 # a declared one is unused (issue #564).
 "$ROOT/Scripts/check-required-reason-apis.sh" "$ARCHIVE/Products/Applications/Waddle.app"
-# The feedback capture is Debug-only, and the "Data Not Collected" label
-# depends on that: refuse an archive that contains any of it (issue #689).
+# The feedback capture is Debug-only, and the App Store label, which
+# declares crash data and nothing else, depends on that: refuse an archive that contains any of it (issue #689).
 "$ROOT/Scripts/check-feedback-capture-debug-only.sh" "$ARCHIVE/Products/Applications/Waddle.app"
 # Crash reports go to the receiver's address and nowhere else, and a build
 # without it would ship with the feature silently off: refuse an archive

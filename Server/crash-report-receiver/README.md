@@ -27,26 +27,19 @@ refused, so the app cannot start sending more without `src/contract.ts`
 changing on purpose. The app's half is
 `App/Sources/Diagnostics/CrashReportSender.swift`; change the two together.
 
-**The name's trimming, which differs and is reconciled in the app.** The
-receiver trims with JavaScript's `trim()`, and Swift's
-`.whitespacesAndNewlines` is a different set in three characters (review of
-pull request 757):
+**The name, which the app no longer asks for.** Reports are anonymous
+since pull request 773: the crash sheet has no name field, and the app sends
+the fixed word `anonymous` as `name` in every report
+(`CrashReportSender.anonymousName`), because this receiver still requires
+the member and answers `400` without it. So the stored reports all read
+"anonymous" under Name, and the receiver's trimming of the name, which
+differs from Swift's in three characters (review of pull request 757), no
+longer meets anything a player typed.
 
-| Character | Swift's set trims it | JavaScript trims it |
-|---|---|---|
-| U+FEFF (byte order mark) | no | yes |
-| U+200B (zero-width space) | yes | no |
-| U+0085 (next line) | yes | no |
-
-Only the first matters: a name made of nothing but U+FEFF, which a paste
-can produce, would be a name to the app and empty here, so Send would be
-offered and answered `400` every time. The app therefore trims U+FEFF as
-well (`CrashReportLimits.name`, since pull request 773), so every name it
-offers to send is one this receiver finds non-empty, and a name it finds
-empty is never sent. The other two are trimmed by the app and not here,
-which only means the app sends a slightly shorter name. The receiver
-refusing a name nobody can read is right and stays. A change to either
-side's trimming has to keep that: nothing the app sends may be empty here.
+Removing the member is a change to this receiver, and its order matters:
+the receiver must first accept a report both with and without `name`, and
+be deployed, before any build of the app stops sending it. A build already
+on a phone keeps sending the member for as long as it is installed.
 
 | Case | Status |
 |---|---|

@@ -255,9 +255,10 @@ targets:
         buildPhase: resources
       # Privacy manifest (App Store requirement). App-scoped settings only
       # — scheme/tuning/debug toggles via UserDefaults (reason CA92.1); no
-      # tracking, no data collection. The only network use is a download of
-      # a link the player gives (#500), which collects nothing, so
-      # NSPrivacyCollectedDataTypes stays empty. A loose file reference
+      # tracking. A download of a link the player gives (#500) collects
+      # nothing; the crash report a player chooses to send (#750) is the one
+      # entry in NSPrivacyCollectedDataTypes: Crash Data, not linked, the
+      # same as the App Store label. A loose file reference
       # lands it at the bundle root, where App Store Connect expects it.
       - path: PrivacyInfo.xcprivacy
         type: file

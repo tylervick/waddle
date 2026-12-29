@@ -1,7 +1,10 @@
 # Waddle Privacy Policy
 
 Waddle collects nothing on its own. The one thing it can send to its
-developer is a crash report, and only when you choose to send one.
+developer is a crash report, and only when you choose to send one. A crash
+report is anonymous: the app asks for no name and sends nothing that says
+who you are. On the App Store, Waddle's privacy label lists it as Crash
+Data, not linked to you.
 
 - The app connects to the network for two things, each only when you ask:
   to send a crash report when you tap Send (described below), and to
@@ -37,9 +40,11 @@ developer is a crash report, and only when you choose to send one.
 - **Crash reports.** If Waddle closes unexpectedly, iOS saves a report of
   what the app was doing, and the next time you open Waddle it may ask
   whether you want to send it. The sheet shows the whole report before you
-  decide. If you tap Send, the app sends three things to a small service the
-  developer runs, at `https://crash.waddle.page/v1/crash-report`: the name you typed (a nickname is fine), your note if you
-  wrote one, and the report you were shown, which holds:
+  decide. If you tap Send, the app sends two things to a small service the
+  developer runs, at `https://crash.waddle.page/v1/crash-report`: your note
+  if you wrote one, and the report you were shown. It asks for no name and
+  keeps none; where the service expects a name, every report carries the
+  same fixed word, "anonymous". The report holds:
   the app version and build number; the iOS version; the device model; the
   kind of crash (the exception type and code, the signal, the start of iOS's
   termination reason and, for an Objective-C exception, the name of its
@@ -48,9 +53,9 @@ developer is a crash report, and only when you choose to send one.
   thread's list of positions in code, each one the name of the app or
   system library it is in, that library's build identifier (the same for
   everyone running that build), and a number. It holds no file names, no
-  game names and no identifier of you or your device. The service, which Cloudflare hosts, saves the three things you sent, with the
-  time they arrived, as one entry in a private GitHub repository that only
-  the developer can read, and uses them only to find and fix crashes. It
+  game names and no identifier of you or your device. The service, which Cloudflare hosts, saves what you sent, with the
+  time it arrived, as one entry in a private GitHub repository that only
+  the developer can read, and uses it only to find and fix crashes. It
   keeps each report for 30 days and then deletes it by itself, usually
   within an hour or so and within a few hours when many reports arrived on
   the same day. As with any connection, the service sees your IP address: it
@@ -58,9 +63,8 @@ developer is a crash report, and only when you choose to send one.
   connection can send, and never saves it, with your report or anywhere
   else. It keeps no log of requests. Nothing is sent if you tap Not Now, nothing is sent in
   the background, and a report that fails to send is sent again only if you
-  tap Send again. Your name is remembered on your device so you need not
-  retype it; you can change or clear it on the sheet. You can turn the
-  question off under About, Diagnostics.
+  tap Send again. Nothing you type on the sheet is kept on your device. You
+  can turn the question off under About, Diagnostics.
 - There are no analytics services, no tracking, and no third-party SDKs
   that phone home. The app keeps simple usage counts on your device, which
   leave it only inside a diagnostics file you choose to send.

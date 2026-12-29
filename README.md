@@ -111,8 +111,8 @@ downloaded: the one game the app offers to download is the freely licensed
 Freedoom, from the Freedoom project's own release, when you tap Get. This
 project is not affiliated with or
 endorsed by id Software or Bethesda. The app collects no data on its own;
-the one thing it can send its developer is a crash report you choose to
-send (see [PRIVACY.md](PRIVACY.md)).
+the one thing it can send its developer is an anonymous crash report you
+choose to send (see [PRIVACY.md](PRIVACY.md)).
 
 ## Building
 

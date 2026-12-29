@@ -8,8 +8,8 @@ extension Notification.Name {
     static let diagnosticPayloadSaved = Notification.Name("WaddleDiagnosticPayloadSaved")
 }
 
-/// What has become of each stored crash, the remembered name and the About
-/// switch (issue #750). All of it is `UserDefaults`, on this device; the
+/// What has become of each stored crash, and the About switch (issue
+/// #750). All of it is `UserDefaults`, on this device; the
 /// report text itself is never stored, and nothing records what was sent.
 struct CrashReportLedger {
     enum State: String {
@@ -23,13 +23,7 @@ struct CrashReportLedger {
     }
 
     static let statesKey = "crashReportStates"
-    static let nameKey = "crashReportName"
     static let asksKey = "askToSendCrashReports"
-
-    /// Whether the name is kept on this device after a successful send, to
-    /// fill the field the next time. The issue's default; false asks afresh
-    /// each time and is the whole change.
-    static let remembersName = true
 
     let defaults: UserDefaults
 
@@ -56,17 +50,6 @@ struct CrashReportLedger {
     var asks: Bool {
         get { defaults.object(forKey: Self.asksKey) as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: Self.asksKey) }
-    }
-
-    var rememberedName: String {
-        get { Self.remembersName ? defaults.string(forKey: Self.nameKey) ?? "" : "" }
-        nonmutating set {
-            if Self.remembersName, !newValue.isEmpty {
-                defaults.set(newValue, forKey: Self.nameKey)
-            } else {
-                defaults.removeObject(forKey: Self.nameKey)
-            }
-        }
     }
 }
 
@@ -278,7 +261,6 @@ final class CrashReportSheetModel: Identifiable {
     static let sentText = "Sent. Thank you."
 
     let crash: StoredCrash
-    var name: String
     var note = ""
     private(set) var status: Status
     @ObservationIgnored private let offer: CrashReportOffer
@@ -286,7 +268,6 @@ final class CrashReportSheetModel: Identifiable {
     init(crash: StoredCrash, offer: CrashReportOffer) {
         self.crash = crash
         self.offer = offer
-        self.name = offer.ledger.rememberedName
         // A crash already sent can be read again from About, not sent again.
         self.status = offer.ledger.state(of: crash.key) == .sent ? .sent : .idle
     }
@@ -296,10 +277,8 @@ final class CrashReportSheetModel: Identifiable {
 
     var isSending: Bool { status == .sending }
 
-    /// Send needs a name, and is spent once the report has gone.
-    var canSend: Bool {
-        (status == .idle || status == .failed) && !CrashReportLimits.name(name).isEmpty
-    }
+    /// Send is spent once the report has gone.
+    var canSend: Bool { status == .idle || status == .failed }
 
     var statusText: String? {
         switch status {
@@ -309,14 +288,10 @@ final class CrashReportSheetModel: Identifiable {
         }
     }
 
-    /// Holds the fields to what the receiver accepts, and forgets the
-    /// remembered name once the player has cleared the field.
+    /// Holds the note to what the receiver accepts.
     func fieldsChanged() {
-        let clampedName = CrashReportLimits.clamp(name, to: CrashReportLimits.maxNameLength)
-        if clampedName != name { name = clampedName }
         let clampedNote = CrashReportLimits.clamp(note, to: CrashReportLimits.maxNoteLength)
         if clampedNote != note { note = clampedNote }
-        if name.isEmpty, !offer.ledger.rememberedName.isEmpty { offer.ledger.rememberedName = "" }
     }
 
     /// The player tapped Send: one request. A failure is kept as a failure
@@ -324,12 +299,9 @@ final class CrashReportSheetModel: Identifiable {
     func send() async {
         guard canSend else { return }
         status = .sending
-        let sentName = CrashReportLimits.name(name)
-        let succeeded = await offer.sender.send(name: sentName, note: note, report: report,
-                                                to: offer.endpoint)
+        let succeeded = await offer.sender.send(note: note, report: report, to: offer.endpoint)
         if succeeded {
             offer.ledger.set(.sent, for: crash.key)
-            offer.ledger.rememberedName = sentName
             status = .sent
         } else {
             offer.ledger.set(.sendFailed, for: crash.key)
