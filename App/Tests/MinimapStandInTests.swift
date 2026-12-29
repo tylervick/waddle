@@ -134,10 +134,14 @@ final class MinimapStandInTests: XCTestCase {
 
     func testAButtonThatDrawsNothingDrawsNothing() {
         let button = makeMap()
+        XCTAssertFalse(button.art.root.isHidden, "the premise: a button draws its art")
         button.drawsNothing = true
-        XCTAssertEqual(button.backgroundColor, .clear)
+        // Everything a button draws is its art (issue #712): no fill, no
+        // ring and no caption of its own to take away.
+        XCTAssertTrue(button.art.root.isHidden, "MAP's disc and glyph are still drawn")
+        XCTAssertNil(button.backgroundColor)
         XCTAssertEqual(button.layer.borderWidth, 0)
-        XCTAssertTrue(button.subviews.allSatisfy(\.isHidden), "the MAP caption is still drawn")
+        XCTAssertEqual(button.subviews, [])
         // Not hidden and not transparent: either would stop its touches.
         XCTAssertFalse(button.isHidden)
         XCTAssertEqual(button.alpha, 1)
@@ -154,12 +158,9 @@ final class MinimapStandInTests: XCTestCase {
 
     func testAButtonGoesBackToADisc() {
         let button = makeMap()
-        let disc = (button.backgroundColor, button.layer.borderWidth)
         button.drawsNothing = true
         button.drawsNothing = false
-        XCTAssertEqual(button.backgroundColor, disc.0)
-        XCTAssertEqual(button.layer.borderWidth, disc.1)
-        XCTAssertTrue(button.subviews.allSatisfy { !$0.isHidden })
+        XCTAssertFalse(button.art.root.isHidden, "MAP's disc and glyph did not come back")
         XCTAssertNil(button.hitTest(CGPoint(x: 2, y: 2), with: nil))
     }
 

@@ -253,11 +253,11 @@ final class TouchLayoutEditorCanvas: UIView {
             // is then changed.
             button.accessibilityTraits = .button
             button.accessibilityLabel = Self.names[control]
-            // No ring in the Settings editor, selected or not (issue #746):
-            // what marks a button here is drawn round it, by `marks`. Over
-            // the paused game a button is drawn exactly as play draws it,
-            // which is with its own thin edge.
-            if !isLive { button.layer.borderWidth = 0 }
+            // No ring in the editor, selected or not (issue #746): what
+            // marks a button here is drawn round it, by `marks`. A button
+            // has none of its own either (issue #712), in play or here, so
+            // over the paused game it is still drawn as play draws it.
+            button.layer.borderWidth = 0
             buttons[control] = button
             addSubview(button)
         }
@@ -319,6 +319,8 @@ final class TouchLayoutEditorCanvas: UIView {
         }
         marks.frame = bounds
         for (control, button) in buttons {
+            button.pixelSize = layout.pixelSize
+            button.iconDiameter = layout.iconDiameter(for: control)
             button.frame = layout.frame(for: control)
             // As faint as it will be in play (issue #702).
             button.alpha = layout.opacity(for: control)
