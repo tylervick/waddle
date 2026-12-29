@@ -42,7 +42,7 @@ final class OverlayButtonAccessibilityTraitTests: XCTestCase {
     }
 
     /// The overlay's controls are individually exposed, each carrying its
-    /// on-screen title, so a VoiceOver user can enumerate them whatever the
+    /// title, so a VoiceOver user can enumerate them whatever the
     /// activation model.
     func testEachButtonIsAnAccessibilityElementLabelledWithItsTitle() {
         for title in ["FIRE", "USE", "MAP"] {
@@ -63,9 +63,10 @@ final class OverlayButtonAccessibilityTraitTests: XCTestCase {
                       + "the overlay in every in-game UI test; drop it and TouchControlsTests goes red")
     }
 
-    /// The label is the only thing a VoiceOver user gets, so it has to be the
-    /// visible title rather than a synthesized description, and it must not be
-    /// silently dropped for an unlabelled control.
+    /// The label is the only thing a VoiceOver user gets, and since issue #712
+    /// it is the only place the title is: the button draws an icon. So it has
+    /// to be the title itself, and it must not be silently dropped for an
+    /// unlabelled control.
     func testAnEmptyTitleStillProducesAnAddressableElement() {
         let button = makeButton("")
         XCTAssertTrue(button.isAccessibilityElement)

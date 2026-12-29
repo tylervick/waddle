@@ -177,6 +177,41 @@ final class TouchOverlayLayoutShapeSessionTests: XCTestCase {
         return window
     }
 
+    /// Sizes whose icon was one step smaller in the editor than in play,
+    /// where it was chosen by the diameter each of them draws (review of
+    /// pull request 722). `PixelControlArtTests` has every size and iPad;
+    /// this has the two real views.
+    func testAResizedControlHasTheSameIconInTheEditorAndInPlay() throws {
+        let cases: [(size: CGSize, control: TouchOverlayControl, diameters: [CGFloat])] = [
+            (CGSize(width: 744, height: 1133), .fire, [139, 141, 143]),
+            (CGSize(width: 744, height: 1133), .use, [108]),
+            (CGSize(width: 744, height: 1133), .weaponNext, [79, 159]),
+            (CGSize(width: 1032, height: 1376), .fire, [115, 116]),
+            (CGSize(width: 1032, height: 1376), .menu, [64, 131]),
+        ]
+        for (size, control, diameters) in cases {
+            for diameter in diameters {
+                var resized = TouchOverlayLayoutOverrides.none
+                resized.setDiameter(diameter, for: control)
+                var layouts = TouchOverlayLayoutSet.apart
+                layouts[.upright] = resized
+                let canvas = TouchLayoutEditorCanvas(layouts: layouts), overlay = overlay(layouts)
+                let windows = [
+                    try host(canvas, in: size, insets: UIEdgeInsets(top: 32, left: 0, bottom: 20, right: 0)),
+                    try host(overlay, in: size, insets: UIEdgeInsets(top: 0, left: 0, bottom: 20, right: 0)),
+                ]
+                defer { windows.forEach { $0.isHidden = true } }
+                let edited = try XCTUnwrap(canvas.subviews.compactMap { $0 as? OverlayButton }.first {
+                    $0.accessibilityIdentifier == TouchLayoutEditorCanvas.identifier(for: control)
+                })
+                let played = try XCTUnwrap(button(control, in: overlay) as? OverlayButton)
+                XCTAssertLessThan(edited.frame.width, played.frame.width, "the premise: the two scales differ")
+                XCTAssertEqual(edited.art.glyph.bounds, played.art.glyph.bounds,
+                               "\(size), \(control.rawValue) at \(diameter)")
+            }
+        }
+    }
+
     /// In one window the editor's canvas and the session's overlay name the
     /// same layout, though their safe areas differ: the editor keeps the
     /// status bar and the session hides it. With the shape taken from the
