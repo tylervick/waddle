@@ -693,6 +693,13 @@ only ever runs once):
   What the Freedoom sequence cannot make fail is tracked, not fixed: #268
   (automap, HUD and SDL-object state), #269 (per-session memory growth), #270
   (DEHACKED tables, including `deh_strings.c`'s substitution hash table).
+  The same checkpoint reads what the process does with the six signals that
+  are a crash (`WoofIOS_DebugSignalDispositions()`, issue #750): upstream's
+  `I_Signal()` is called only from the `i_main.c` this build leaves out, it
+  must stay uncalled so that iOS writes the crash report, and
+  `WaddleUITests/CrashSignalDispositionTests` requires every one to be the
+  default. A re-vendor that brings a new caller of `I_Signal()`, or a signal
+  handler of another kind, fails it.
 
 - `src/p_setup.c`, `src/g_compatibility.c`, `src/m_arena.c` -- memory that
   grew with every session (issue #269). `P_Init` reserved five fresh playsim
@@ -1220,6 +1227,59 @@ only ever runs once):
     would rewrite a name the engine still reads.
   `MenuStateAcrossSessionsTests.testEpisodeMenuListsTheMapSetsOwnEpisodeFirst`
   and `testEpisodeOrderForOtherKindsOfMapSet` are the checks.
+
+- `st_stuff.c` `DrawMiniMap` (issue #754), `#ifdef WOOF_IOS`, with its
+  bookkeeping in `woof_ios.c` -- two calls in one
+  block, made only when the widget is really drawn. A list measures its
+  members in a dry pass from (0, 0), where the coordinates are relative to
+  the list and not places in the picture, so that pass is left as upstream
+  has it. `WoofIOS_ClampMinimapOrigin` moves the widget's
+  top-left right and down to the window point the app named with
+  `WoofIOS_SetMinimapOrigin` (the safe area's corner, a margin in), never
+  left or up from where the status bar data put it and never out of the
+  picture: upstream draws it 2 units from the picture's edge, which on a
+  closed iPhone Duo on its side is under the system's status column and on
+  an upright phone is against the glass. `WoofIOS_NoteMinimapDrawn` then records where, in window points;
+  `WoofIOS_MarkFrameDrawn` turns that into "the last finished frame drew a
+  minimap here", which `WoofIOS_GetMinimapRect` answers. The app lays its
+  MAP button over that rect (`MinimapStandIn`), so it must be the frame's
+  truth and not a prediction: the widget is absent in strict mode, with a
+  WAD whose own SBARDEF has none, and while the full map is up. The status
+  bar data (`base/all-all/sbardef.json`, `sbhuddef.json`) is upstream's,
+  unchanged, and the setting itself is upstream's (`minimap` in `woof.cfg`,
+  off by default); the app writes it from Settings.
+  `MinimapMapButtonTests` (UI) is the end-to-end check. On a re-vendor,
+  keep both calls inside `if (!dry)`: the size a list measures for the
+  minimap is the widget's own, and the clamp moves it only after the list
+  has placed it.
+
+- `am_map.c` `AM_MiniRecorder` and `st_stuff.c` `DrawMiniMap` (issue #765),
+  `#ifdef WOOF_IOS`, with the buffer in `woof_ios.c` -- the minimap handed
+  to the app as line segments where the app has room for it outside the
+  picture. `AM_MiniRecorder` points `AM_drawFline` at a recorder for the
+  length of one `AM_MiniDrawer` call and puts it back, so the view, the
+  zoom and every decision about what is on the map are the minimap's own
+  code; `DrawView` skips the crosshair and the mark numbers while recording,
+  the two things it draws without `AM_drawFline`. In `DrawMiniMap`, when the
+  app has set a place (`WoofIOS_SetMapOutside`), `WoofIOS_RecordMinimap`
+  runs in place of the #754 clamp and the drawing, in the real pass only;
+  the widget's extent is still reported. `WoofIOS_MarkFrameDrawn` makes the
+  recorded frame the one `WoofIOS_GetMapLines` answers with. Because the
+  hook is where the widget is drawn, strict mode, a WAD's own SBARDEF and
+  the full map being up switch the outside map off exactly as they switch
+  the minimap off. The framebuffer's rows are shown 6/5 as tall, so with
+  aspect correction on `AM_transformPoint` draws the map 5/6 as tall; the
+  app's points are square, so the recorder draws into a window 5/6 as tall
+  as the one asked for and hands every y over times 6/5. Neither minimap
+  is drawn over the title screen's demo loop (`demoplayback &&
+  !singledemo` in `DrawMiniMap`), which also takes #754's corner minimap
+  off the title screen. `AM_DebugRecordedSquare`, read as
+  `WoofIOS_DebugMapStrip`, sends a square through the recorder and reports
+  the size it comes out. `MapStripScreenTests` (UI) is the check for all
+  of it. On a re-vendor: anything upstream adds to `DrawView` that draws
+  without `AM_drawFline` needs the same skip, or it lands in the picture's
+  corner while the map is outside; and anything else upstream squashes
+  for the picture's aspect needs undoing in the recorder.
 
 Related (not upstream files): `Scripts/build-engine.sh` passes
 `-DCMAKE_FIND_ROOT_PATH="$OUT/$platform"` in addition to

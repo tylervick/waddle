@@ -40,6 +40,10 @@ enum TouchLayoutEditorWindows {
                insets: UIEdgeInsets(top: 0, left: 84, bottom: 20, right: 0), hasHinge: true),
     ]
     static let pads = [
+        Window(name: "11-inch iPad upright", size: CGSize(width: 834, height: 1210),
+               insets: UIEdgeInsets(top: 24, left: 0, bottom: 20, right: 0)),
+        Window(name: "11-inch iPad sideways", size: CGSize(width: 1210, height: 834),
+               insets: UIEdgeInsets(top: 24, left: 0, bottom: 20, right: 0)),
         Window(name: "13-inch iPad upright", size: CGSize(width: 1032, height: 1376),
                insets: UIEdgeInsets(top: 24, left: 0, bottom: 20, right: 0)),
         Window(name: "13-inch iPad sideways", size: CGSize(width: 1376, height: 1032),

@@ -34,6 +34,10 @@ each, on the iPhone 18 Pro simulator (iOS 27.0), for one turn to landscape:
   class and a sheet changes form with it; that is the likely cause, and it
   was not taken further than that.
 
+Issue #759 took it further: the sheet was attached inside Settings'
+`NavigationStack`, and attached to the stack itself a turn no longer rebuilds
+it (`a-sheet-attached-inside-a-navigation-stack-is-rebuilt.md`).
+
 ## The rule
 
 State that must outlive a turn does not go in `@State` inside something
@@ -52,8 +56,10 @@ still reports no size. A layout with no room has a size range of one value,
 and `Slider(value:in:step:)` traps on a range narrower than its step
 (`Normalizing.init(min:max:stride:)` in the crash report). Before, a new
 editor never had a selection, so the slider was never built that early.
-`TouchLayoutEditorCard.sliderRange` leaves the slider out until
-there is a range.
+`TouchLayoutEditorCard.sliderRange` left the slider out until
+there was a range. (The card and that slider went in issue #746. The handle
+that resizes now is no `Slider`; in a window with no size it is hidden and
+steps nothing, which `testTheHandleDoesNothingInAWindowWithNoSize` holds.)
 
 Expect the same of anything else that was only ever built after the first
 layout: once its state is kept, it is built with that state at once.

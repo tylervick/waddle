@@ -13,10 +13,26 @@ final class TouchOverlayView: UIView {
     private let scheme: TouchControlScheme
     private let tuning: TouchTuning
     private let debugHUDEnabled: Bool
-    /// The player's button positions (issue #115), read once at install
-    /// like `tuning`; applied by `layout`. One layout for each shape the
-    /// window can have (issue #677), so that a turn draws the other one.
-    private let layouts: TouchOverlayLayoutSet
+    /// The player's button positions (issue #115); applied by `layout`. One
+    /// layout for each shape the window can have (issue #677), so that a
+    /// turn draws the other one.
+    ///
+    /// The one thing here that can change while a session runs (issue
+    /// #747): the scheme, the tuning, the selector's style, the hints
+    /// setting and the debug HUD flag are still what the overlay was built
+    /// with. A different set lets go of every button first, since a button
+    /// whose frame leaves the finger holding it would stay down, and then
+    /// asks for a layout pass; the buttons are drawn and hit by the new set
+    /// from that pass on, in this window's shape and in any it turns to. An
+    /// equal set does neither. The stick and the turn are not let go: no
+    /// layout places them, they are where the finger came down.
+    var layouts: TouchOverlayLayoutSet {
+        didSet {
+            guard layouts != oldValue else { return }
+            for button in buttons { button.forceRelease() }
+            setNeedsLayout()
+        }
+    }
 
     private var stickTouch: UITouch?
     // Placeholders only: both are rebuilt at the touch point, with the
@@ -399,6 +415,9 @@ final class TouchOverlayView: UIView {
     // this view the instant a session ends (on the main actor), so that's
     // the reliable, correctly-isolated place to invalidate both timers.
     override func removeFromSuperview() {
+        mapStripLink?.invalidate()
+        mapStripLink = nil
+        WoofIOS_SetMapOutside(0, 0)
         automapIdleTimer?.invalidate()
         automapIdleTimer = nil
         debugHUDTimer?.invalidate()
@@ -576,6 +595,8 @@ final class TouchOverlayView: UIView {
             self?.updatePictureRect()
             self?.followFold()
             self?.updateAutomapAvailability()
+            self?.placeMapStrip()
+            self?.placeAutomapButton()
             self?.updateKeyboardForContext()
             self?.dropAutomapGestureIfMapClosed()
             self?.updatePromptButtons()
@@ -602,6 +623,106 @@ final class TouchOverlayView: UIView {
     private func updateAutomapAvailability() {
         let hideForMenu = WoofIOS_IsMenuActive()
         buttons.first { $0.accessibilityIdentifier == "automapButton" }?.isHidden = hideForMenu
+    }
+
+    // MARK: The map outside the picture (issue #765)
+
+    private let mapStrip = MapStripView()
+    private var mapStripLink: CADisplayLink?
+
+    /// Where `MapStrip` puts the map for this layout, if anywhere. A hidden
+    /// overlay (a controller is connected) has no strip, and the engine
+    /// draws its minimap in the picture as it does without one.
+    private var mapStripRect: CGRect? {
+        guard !isHidden else { return nil }
+        let layout = self.layout
+        return MapStrip.rect(band: layout.mapStripBand,
+                             controls: TouchOverlayControl.allCases.map { layout.frame(for: $0) })
+    }
+
+    /// Puts the strip where the layout has room for it and tells the engine
+    /// its size, or that there is none. The engine then records its minimap
+    /// for the strip instead of drawing it in the picture, from its next
+    /// frame. Run on every poll and after every layout.
+    ///
+    /// The strip follows the player, so it is redrawn on the display's own
+    /// tick, not on the poll's quarter second. The tick starts with the first
+    /// map the engine hands over, so a session with Show Minimap off never
+    /// has one, and then runs for as long as there is a place for the strip:
+    /// when the full map closes, the strip is back with the engine's next
+    /// frame and not up to a quarter second later.
+    private func placeMapStrip() {
+        if mapStrip.superview == nil {
+            addSubview(mapStrip)
+            sendSubviewToBack(mapStrip)
+        }
+        guard let rect = mapStripRect else {
+            WoofIOS_SetMapOutside(0, 0)
+            if mapStrip.frame != .zero { mapStrip.frame = .zero }
+            if !mapStrip.isHidden { mapStrip.isHidden = true }
+            mapStripLink?.invalidate()
+            mapStripLink = nil
+            return
+        }
+        if mapStrip.frame != rect { mapStrip.frame = rect }
+        WoofIOS_SetMapOutside(Float(rect.width), Float(rect.height))
+        if mapStripLink == nil, mapStrip.takeFrame() {
+            let link = CADisplayLink(target: MapStripTick(self), selector: #selector(MapStripTick.tick(_:)))
+            link.add(to: .main, forMode: .common)
+            mapStripLink = link
+        }
+    }
+
+    fileprivate func mapStripTick() {
+        mapStrip.takeFrame()
+    }
+
+    // MARK: The corner minimap is the MAP button (issue #754)
+
+    private var minimapStandIn = MinimapStandIn()
+
+    /// Puts MAP where `MinimapStandIn` says: over the engine's minimap while
+    /// one is drawn, a disc in the same place while the full map hides it,
+    /// and where the layout has it otherwise. Run on every poll and after
+    /// every layout, since the layout pass has just put MAP in its ordinary
+    /// place. Also tells the engine how far in from the window's corner the
+    /// minimap has to start; the engine keeps that between frames.
+    private func placeAutomapButton() {
+        guard let map = buttons.first(where: { $0.accessibilityIdentifier == "automapButton" }) else { return }
+        let inset = safeAreaInsets
+        let origin = convert(MinimapStandIn.origin(bounds: bounds, safeAreaLeft: inset.left,
+                                                   safeAreaTop: inset.top), to: nil)
+        WoofIOS_SetMinimapOrigin(Float(origin.x), Float(origin.y))
+
+        var x: Float = 0, y: Float = 0, w: Float = 0, h: Float = 0
+        var minimap: CGRect?
+        if WoofIOS_GetMinimapRect(&x, &y, &w, &h) {
+            minimap = convert(CGRect(x: CGFloat(x), y: CGFloat(y),
+                                     width: CGFloat(w), height: CGFloat(h)), from: nil)
+        }
+        let layout = self.layout
+        var frame = layout.frame(for: .automap)
+        var alpha = layout.opacity(for: .automap)
+        var drawsNothing = false
+        switch minimapStandIn.placement(minimap: minimap, fullMapUp: WoofIOS_IsAutomapActive(),
+                                        bounds: bounds) {
+        case .ordinary:
+            break
+        case .overMinimap(let target):
+            frame = target
+            alpha = 1
+            drawsNothing = true
+        case .closeDisc(let center):
+            frame.origin = CGPoint(x: center.x - frame.width / 2, y: center.y - frame.height / 2)
+        }
+        if map.frame != frame { map.frame = frame }
+        if map.alpha != alpha { map.alpha = alpha }
+        if map.drawsNothing != drawsNothing { map.drawsNothing = drawsNothing }
+        // MAP is drawn above FIRE, USE and the weapon buttons. One of those
+        // the player has put in the minimap's corner keeps its own touches.
+        map.yieldsTo = drawsNothing
+            ? buttons.filter { $0 !== map && !$0.isHidden }.map(\.frame)
+            : []
     }
 
     /// The Yes/No pair appears with an engine prompt and leaves with it.
@@ -921,6 +1042,8 @@ final class TouchOverlayView: UIView {
             button.frame = layout.frame(for: control)
             button.alpha = layout.opacity(for: control)
         }
+        placeMapStrip()
+        placeAutomapButton()
         let prompt = layout.promptButtonFrames()
         for button in [promptNoButton, promptYesButton] { button.pixelSize = layout.pixelSize }
         promptNoButton.frame = prompt.no
@@ -1664,6 +1787,25 @@ final class OverlayButton: UIView {
         didSet { if iconDiameter != oldValue { placeArt() } }
     }
 
+    /// The button draws nothing at all and takes touches over its whole
+    /// frame: MAP while it lies over the engine's minimap (issue #754), which
+    /// is the thing the player sees and taps. Still the same accessibility
+    /// element, so VoiceOver and the UI tests find MAP where the minimap is.
+    /// Its art is hidden and shown at once, as everything of it is.
+    var drawsNothing = false {
+        didSet {
+            guard drawsNothing != oldValue else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            art.root.isHidden = drawsNothing
+            CATransaction.commit()
+        }
+    }
+
+    /// Frames, in the superview's coordinates, of the controls a button that
+    /// draws nothing gives way to where they overlap it.
+    var yieldsTo: [CGRect] = []
+
     override var frame: CGRect {
         didSet { placeArt() }
     }
@@ -1707,6 +1849,11 @@ final class OverlayButton: UIView {
     /// the inscribed circle rather than an overshooting one if the button is
     /// ever laid out non-square.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        if drawsNothing {
+            guard bounds.contains(point) else { return false }
+            let inSuperview = CGPoint(x: point.x + frame.minX, y: point.y + frame.minY)
+            return !MinimapStandIn.isOnAnotherControl(inSuperview, controls: yieldsTo)
+        }
         let radius = min(bounds.width, bounds.height) / 2
         let dx = point.x - bounds.midX
         let dy = point.y - bounds.midY
@@ -1775,7 +1922,8 @@ final class OverlayButton: UIView {
         endPress()
     }
 
-    /// Let go now, for the weapon grid opening over the controls: exactly one
+    /// Let go now, for the weapon grid opening over the controls or a new
+    /// layout about to move them (issue #747): exactly one
     /// `onPress(false)` if the button is down or still owes a delayed release
     /// (which is cancelled and sent at once), nothing otherwise. The finger
     /// may still be on the button; its eventual lift then sends nothing, so
@@ -1821,5 +1969,23 @@ final class OverlayButton: UIView {
         pending.work.cancel()
         pendingRelease = nil
         onPress(false)
+    }
+}
+
+/// A display link keeps its target alive; this one keeps only a weak hold on
+/// the overlay, so a link that outlived its session could not keep it.
+private final class MapStripTick: NSObject {
+    private weak var overlay: TouchOverlayView?
+
+    init(_ overlay: TouchOverlayView) {
+        self.overlay = overlay
+    }
+
+    @MainActor @objc func tick(_ link: CADisplayLink) {
+        guard let overlay else {
+            link.invalidate()
+            return
+        }
+        overlay.mapStripTick()
     }
 }

@@ -106,7 +106,7 @@ struct TouchLayoutPicture: View {
         .frame(width: window.size.width * scale, height: window.size.height * scale)
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(
-            window.isOnScreen ? Color(uiColor: TouchLayoutEditorStyle.selectedRing) : .white.opacity(0.35),
+            window.isOnScreen ? .white : .white.opacity(0.35),
             lineWidth: 1.5))
         .accessibilityHidden(true)
     }

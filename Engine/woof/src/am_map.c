@@ -335,6 +335,10 @@ static boolean stopped = true;
 static void AM_drawFline_Vanilla(am_viewstate_t *am, fline_t* fl, int color);
 static void AM_drawFline_Smooth(am_viewstate_t *am, fline_t* fl, int color);
 void (*AM_drawFline)(am_viewstate_t*, fline_t*, int) = AM_drawFline_Vanilla;
+#ifdef WOOF_IOS
+// Waddle patch (#765): set while AM_MiniRecorder draws. See there.
+static void (*am_record_line)(int, int, int, int, int);
+#endif
 
 // [crispy/Woof!] automap rotate mode and square aspect ratio need these early on
 static boolean automaprotate = false;
@@ -2697,6 +2701,15 @@ static void DrawView(am_viewstate_t *am)
     {
         AM_drawThings(am, cur_mapcolor_sprt, 0); // jff 1/5/98 default double IDDT sprite
     }
+#ifdef WOOF_IOS
+    // Waddle patch (#765): these two draw into the picture with V_FillRect
+    // and V_DrawPatch, not through AM_drawFline, so a recorded view has
+    // neither. The minimap never draws the crosshair anyway.
+    if (am_record_line)
+    {
+        return;
+    }
+#endif
     AM_drawCrosshair(am, cur_mapcolor_hair); // jff 1/7/98 default crosshair color
     AM_drawMarks(am);
 }
@@ -2712,6 +2725,84 @@ void AM_Drawer(void)
 {
     DrawView(&am_view[AM_VIEW_FULL]);
 }
+
+#ifdef WOOF_IOS
+// Waddle patch (#765): the minimap, handed to `line` segment by segment
+// instead of drawn. The same view and the same DrawView as AM_MiniDrawer, so
+// what is on it is decided where it always is; only the last step, putting
+// dots in the framebuffer, is replaced. Coordinates are in a width x height
+// window with its origin top left, clipped to it.
+//
+// The framebuffer's pixels are not square: its 200 rows are shown 6/5 as
+// tall. With aspect correction on (the default) AM_transformPoint therefore
+// draws everything 5/6 as tall, so that it comes out true on screen. The
+// app's points are square, so the recorder puts the 6/5 back: it draws into a
+// window 5/6 as tall as the one asked for and hands every y over times 6/5.
+// Without this a square room reached the app six wide and five tall.
+static void AM_drawFline_Record(am_viewstate_t *am, fline_t *fl, int color)
+{
+    int ay = fl->a.y, by = fl->b.y;
+    if (ADJUST_ASPECT_RATIO)
+    {
+        ay = ay * 6 / 5;
+        by = by * 6 / 5;
+    }
+    am_record_line(fl->a.x, ay, fl->b.x, by, color);
+}
+
+void AM_MiniRecorder(int width, int height, fixed_t scale,
+                     void (*line)(int, int, int, int, int))
+{
+    void (*const draw)(am_viewstate_t *, fline_t *, int) = AM_drawFline;
+    am_record_line = line;
+    AM_drawFline = AM_drawFline_Record;
+    AM_MiniDrawer(0, 0, width, ADJUST_ASPECT_RATIO ? height * 5 / 6 : height,
+                  scale);
+    AM_drawFline = draw;
+    am_record_line = NULL;
+}
+
+// Debug seam for WoofIOS_DebugMapStrip (woof_ios.c): a square of map lines
+// about the middle of the minimap's view as it was last set up, sent the way
+// AM_drawWalls sends a wall and through the recorder, and the width and
+// height it comes out with. They must be equal.
+static int am_probe_box[4];
+
+static void AM_ProbeLine(int x1, int y1, int x2, int y2, int color)
+{
+    am_probe_box[0] = MIN(am_probe_box[0], MIN(x1, x2));
+    am_probe_box[1] = MIN(am_probe_box[1], MIN(y1, y2));
+    am_probe_box[2] = MAX(am_probe_box[2], MAX(x1, x2));
+    am_probe_box[3] = MAX(am_probe_box[3], MAX(y1, y2));
+}
+
+void AM_DebugRecordedSquare(char *buf, size_t len)
+{
+    am_viewstate_t *am = &am_view[AM_VIEW_MINI];
+    void (*const draw)(am_viewstate_t *, fline_t *, int) = AM_drawFline;
+    const int64_t half = MIN(am->m_w, am->m_h) / 4;
+    const int64_t cx = am->m_x + am->m_w / 2, cy = am->m_y + am->m_h / 2;
+    const mpoint_t corner[4] = {{cx - half, cy - half}, {cx + half, cy - half},
+                                {cx + half, cy + half}, {cx - half, cy + half}};
+    am->mapcenter.x = cx;
+    am->mapcenter.y = cy;
+    am_probe_box[0] = am_probe_box[1] = INT_MAX;
+    am_probe_box[2] = am_probe_box[3] = INT_MIN;
+    am_record_line = AM_ProbeLine;
+    AM_drawFline = AM_drawFline_Record;
+    for (int i = 0; i < 4 && half > 0; i++)
+    {
+        mline_t l = {corner[i], corner[(i + 1) % 4]};
+        AM_transformPoint(am, &l.a);
+        AM_transformPoint(am, &l.b);
+        AM_drawMline(am, &l, 1);
+    }
+    AM_drawFline = draw;
+    am_record_line = NULL;
+    snprintf(buf, len, "square=%dx%d", am_probe_box[2] - am_probe_box[0],
+             am_probe_box[3] - am_probe_box[1]);
+}
+#endif
 
 void AM_MiniDrawer(int x, int y, int width, int height, fixed_t scale)
 {

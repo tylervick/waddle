@@ -27,6 +27,24 @@ overlay to remain visible even when input devices are connected.
       direction of the finger and stops when the finger stops; a two-finger
       spread zooms in and a pinch zooms out; lifting a finger mid-drag does
       not leave the map drifting
+- [ ] With Show Minimap on in Settings: the minimap is in the picture's
+      top-left corner, clear of the notch and the rounded corner, in every
+      pose; there is no MAP button; a tap on the minimap opens the full map
+      and does not move the player; a MAP button then stands where the
+      minimap was and closes the map; with the engine's strict mode on, or
+      a WAD whose status bar has no minimap, MAP is the ordinary button in
+      its usual (or player-chosen) place. With the switch off, nothing
+      differs from before
+- [ ] With Show Minimap on, a Duo standing half open: the map is in the top
+      of the lower display between MAP and the menu button, follows the
+      player, and nothing appears or leaves with a fade or a slide; the
+      picture's corner has no minimap; MAP opens the full map and the strip
+      is gone while it is up; a finger on the strip steers as it would with
+      no strip there. Upright (closed Duo, iPhone, iPad, Duo flat and tall):
+      the same map in the band above the picture. Turned on its side
+      mid-session: the corner minimap of the previous item, and back. A
+      square room is square on the strip, as on the full map. Nothing is
+      drawn in either place over the title screen's demo
 - [ ] Weapon prev/next cycles; MAP toggles automap (previously silently did
       nothing — was wired to an unbound button); ≡ opens the menu;
       tapping an item opens it, and the stick + FIRE/USE still navigate it
@@ -164,22 +182,41 @@ overlay to remain visible even when input devices are connected.
       app relaunch too. The X leaves at once with nothing changed, and asks
       before discarding otherwise. Undo and Redo take back and put back one
       gesture at a time
-- [ ] In the layout editor, tapping a button rings it in yellow and opens
-      its card beside it (`layoutEditorCardName`, `layoutEditorSizeSlider`),
-      never over it, and over another button only where there is no other
-      place. The slider resizes that button only, live, where it stands, up
-      to 160 pt at the reference scale and down to 44 pt on screen; a dashed
-      ring shows the default size. On a phone MAP, MENU and the weapon
-      buttons start under 44 pt: their slider starts at its left end, reads
-      100%, and only goes up. A button it now overlaps is ringed in red and
-      the card says which of them gets the touch, which is the one drawn on
-      top, as in play. The card is away while a button is dragged. The
-      arrows on it step through the buttons, and its Reset puts that one
+- [ ] In the layout editor, with nothing selected there are the six
+      buttons over the dimmed still and nothing else: no ring round any of
+      them, no dashed boxes and no captions. Tapping a button puts four
+      white corners round it, one round white handle
+      (`layoutEditorSizeHandle`) on the corner nearest the middle of the
+      screen, and a chip beside it (`layoutEditorChip`): the size as a
+      number (`layoutEditorChipSize`), an opacity slider
+      (`layoutEditorOpacitySlider`) and a reset arrow
+      (`layoutEditorChipReset`). Nothing is yellow. The chip is never over
+      its button, and over another only where there is no other place:
+      beside the button toward the middle on a screen held sideways, under
+      or over it upright, and never within 22 pt of the handle's centre:
+      a tap beside the handle on the chip's side does not reach Reset. With
+      FIRE selected, a tap on the middle of the previous-weapon button
+      selects that button; only a touch on the handle's disc or 4 pt round
+      it is the handle's over another button. A button grown against an
+      edge of the screen keeps all four corners on the screen. Pulling the
+      handle resizes that button only, live,
+      about its own centre, up to 160 pt at the reference scale and down to
+      44 pt on screen; while it is pulled the handle has no arrow and the
+      chip is the number alone; a dashed square shows the default size. On a
+      phone MAP, MENU and the weapon buttons start under 44 pt: they read
+      100% and only grow. A button the selected one overlaps has the same
+      corners in red. While a button is dragged the handle and the chip are
+      away, the corners travel with it, a dashed square marks where it
+      began, and one thin yellow line shows only while it is pulled onto a
+      line; nothing names the line. The reset arrow puts that one button
       back. Two fingers anywhere pinch the selected button. Done saves and
       the next session draws and presses the button at that size, after a
-      relaunch too. With VoiceOver on, a double tap on a button opens its
-      card and the slider adjusts with a swipe up or down. At the largest
-      accessibility text size the card is whole on a phone held either way
+      relaunch too. With VoiceOver on, a double tap on a button selects it,
+      the handle reads "Size" and adjusts with a swipe up or down, the chip
+      offers "Next control" and "Previous control" as actions, and its hint
+      says which button gets the touch where two overlap. At the largest
+      accessibility text size the chip is still one capsule, whole, on a
+      phone held either way
 - [ ] In the layout editor, the layouts button (`layoutEditorLayoutsButton`)
       opens a picture of each shape the device has (Portrait and Landscape;
       Closed, Open and Tabletop on an iPhone Duo), the one on screen marked.

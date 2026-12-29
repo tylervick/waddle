@@ -1,0 +1,83 @@
+name: Deploy support page
+
+# Puts Server/support-page on https://waddle.page, for everyone to read.
+#
+# Started by hand and by nothing else: merging a change to the page must not
+# publish it. Server/support-page/test/support-page.test.mjs refuses any
+# other trigger.
+#
+# It uses the environment `crash-report-receiver` and its two secrets,
+# because the token made for the receiver already covers this: the same
+# account, the same zone, the same permissions
+# (Server/crash-report-receiver/README.md, "Deploying").
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+  WRANGLER_HIDE_BANNER: "true"
+
+concurrency:
+  group: deploy-support-page
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Test and deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: crash-report-receiver
+    steps:
+      # The environment's own rule is what keeps the secrets from a branch;
+      # this is a second fence, as in deploy-crash-receiver.yml.
+      - name: Refuse any ref but main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::The support page deploys from main only; this run is on $REF."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: Server/crash-report-receiver/.node-version
+          cache: npm
+          cache-dependency-path: Server/crash-report-receiver/package-lock.json
+
+      # Refuses to publish "30 days" while the receiver deletes nothing, or
+      # "private" while testers' feedback is posted publicly.
+      - name: Test what the page says
+        working-directory: Server/support-page
+        env:
+          REQUIRE_PROMISES: "1"
+        run: node --test
+
+      - name: Install the pinned Wrangler
+        working-directory: Server/crash-report-receiver
+        run: npm ci
+
+      - name: Check the deploy's credentials
+        env:
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != "true" ] || [ "$HAS_ACCOUNT" != "true" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must both be set in the crash-report-receiver environment."
+            exit 1
+          fi
+
+      - name: Deploy
+        working-directory: Server/crash-report-receiver
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config ../support-page/wrangler.jsonc

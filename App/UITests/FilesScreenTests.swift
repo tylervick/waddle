@@ -47,7 +47,11 @@ final class FilesScreenTests: XCTestCase {
         app.buttons["touchSchemeMenu"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "touchSchemePicker").firstMatch
             .waitForExistence(timeout: 5), "Settings never appeared")
-        scrollTo(app.buttons["filesButton"], in: app, maxSwipes: 10)
+        // The list itself is dragged, not the app: on an iPad Settings is a
+        // column at the window's right, and a swipe from the window's centre
+        // scrolls the shelf beside it (run 52039523248). By slow drags, so
+        // the row is not thrown under the navigation bar (run 52067405440).
+        dragIntoView(app.buttons["filesButton"], in: app, dragging: app.collectionViews["settingsList"])
         app.buttons["filesButton"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "filesScreen").firstMatch
             .waitForExistence(timeout: 5), "Files screen never appeared")

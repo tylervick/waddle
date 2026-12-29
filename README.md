@@ -110,8 +110,9 @@ No game data is included, and no commercial game content is ever
 downloaded: the one game the app offers to download is the freely licensed
 Freedoom, from the Freedoom project's own release, when you tap Get. This
 project is not affiliated with or
-endorsed by id Software or Bethesda. The app collects no data of any kind
-(see [PRIVACY.md](PRIVACY.md)).
+endorsed by id Software or Bethesda. The app collects no data on its own;
+the one thing it can send its developer is a crash report you choose to
+send (see [PRIVACY.md](PRIVACY.md)).
 
 ## Building
 
@@ -167,8 +168,10 @@ the configured team and does not manage the build number. Full procedure:
 [`docs/app-store/submission-checklist.md`](docs/app-store/submission-checklist.md).
 
 Tester feedback comes back on its own: the **TestFlight Feedback** workflow
-posts new screenshot and crash submissions once a day to the pinned digest
-issue [#299](https://github.com/tylervick/waddle/issues/299), once each.
+posts new screenshot and crash submissions once a day to a digest issue in
+the private repository `tylervick/waddle-crash-reports`, once each. They are a
+tester's words, so do not quote them in an issue or pull request here:
+describe the bug instead.
 `Scripts/fetch-testflight-feedback.sh --download DIR` pulls the screenshots
 and crash logs for a submission listed there.
 
@@ -315,7 +318,12 @@ starting it offers that download instead of a session.
 ## Controls
 
 - **Touch:** left side of the screen is a floating movement stick. On-screen
-  buttons: FIRE, USE, weapon prev/next, automap (MAP), and menu (≡). In the
+  buttons: FIRE, USE, weapon prev/next, automap (MAP), and menu (≡). With
+  Show Minimap on in Settings, the minimap in the picture's top-left corner
+  takes MAP's place: tap it to open the full map, and tap the MAP button
+  that stands there while the map is up to close it. Where there is room
+  outside the picture (a Duo standing half open, any upright window) the
+  map is drawn there instead, takes no touches, and MAP stays a button. In the
   engine's menus, tap an item to choose it and drag a slider to set it; a
   Y/N prompt shows Yes/No buttons; tap the title screen to open the menu.
   Walking

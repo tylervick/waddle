@@ -223,8 +223,9 @@ archiving and refuses a tree it cannot check.
 - [ ] Wait for the build to finish processing (email from App Store
       Connect), then select it on the version page.
 - [ ] Tester feedback needs no pulling: `testflight-feedback.yml` posts new
-      TestFlight screenshot and crash submissions to the pinned digest issue
-      #299 daily, once each (`Scripts/testflight-feedback-digest.sh`). Run
+      TestFlight screenshot and crash submissions to the digest issue in the
+      private `tylervick/waddle-crash-reports` daily, once each
+      (`Scripts/testflight-feedback-digest.sh`). Run
       `Scripts/fetch-testflight-feedback.sh --download DIR` for a listed
       submission's screenshots and crash log.
 
@@ -329,7 +330,9 @@ existing version. The dry run only says what it would create; with
       the owner's to make, not an agent's.
 
 - [ ] **App Privacy:** "Data Not Collected" across the board — the app
-      collects nothing (matches
+      collects nothing on its own, and its one transmission to the
+      developer, the crash report a player chooses to send (#750, below),
+      is optional to disclose (matches
       `App/PrivacyInfo.xcprivacy`: `NSPrivacyCollectedDataTypes` empty,
       `NSPrivacyTracking` false, UserDefaults reason CA92.1,
       FileTimestamp C617.1, DiskSpace E174.1 and SystemBootTime 35F9.1
@@ -359,6 +362,24 @@ existing version. The dry run only says what it would create; with
       About screen's Report a bug and Send feedback (#484) do not change
       it: the player sends them, to GitHub or by mail, only when they
       choose to.
+
+      The crash report sheet (#750) is the one thing the app sends to the
+      developer, and the label holds for a different reason: it meets all
+      four of Apple's optional-disclosure criteria
+      (https://developer.apple.com/app-store/app-privacy-details/,
+      "Optional disclosure"). It is not used for tracking, nor for
+      advertising, marketing or any other purpose than fixing the crash;
+      it happens only after a crash and the game works the same whether or
+      not anything is sent; and it is provided in the app's interface, with
+      the player's name displayed in the form beside the full report, by a
+      tap on Send each time. Issue #750's table says what would break each
+      one: an identifier, a retry the player did not start, an "always
+      send" setting, anything sent that the sheet did not show. A change
+      to that sheet or to `CrashReportSender` is a change to this answer.
+      `App/PrivacyInfo.xcprivacy` is unchanged by it; declaring Crash Data
+      and Name there anyway would mean changing the label with it, and is
+      the owner's call. Until a build sets `WADDLE_CRASH_REPORT_URL`
+      (#753) the feature is dormant and nothing is sent at all.
 - [ ] **Age rating:** answer the questionnaire exactly per the §8 table,
       which covers all 29 `ageRatingDeclaration` fields. Three answers are
       non-None — Cartoon/Fantasy Violence: Frequent/Intense; **Guns or

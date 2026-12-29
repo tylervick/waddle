@@ -5,6 +5,7 @@
 #include "woof_ios.h"
 
 #include <locale.h>
+#include <math.h>
 #include <pthread.h>
 #include <setjmp.h>
 #include <stdatomic.h>
@@ -225,6 +226,18 @@ const char *WoofIOS_DebugDehNow(void)
     return buf;
 }
 
+const char *WoofIOS_DebugMapStrip(void)
+{
+    extern void AM_DebugRecordedSquare(char *buf, size_t len);
+    extern int WoofIOS_DebugMapLineCount(void);
+    static char buf[64];
+    char square[32];
+    AM_DebugRecordedSquare(square, sizeof(square));
+    snprintf(buf, sizeof(buf), "maplines=%d %s", WoofIOS_DebugMapLineCount(),
+             square);
+    return buf;
+}
+
 const char *WoofIOS_DebugAutomapBounds(void)
 {
     extern void AM_DebugBounds(char *buf, size_t len);
@@ -255,6 +268,24 @@ static _Atomic int session_soundfont_loads;
 static uint64_t session_run_started_ns;
 static int64_t session_first_level_frame_ns = -1;
 
+// The corner minimap (#754): see woof_ios.h. All of it runs on the engine's
+// thread, which is the thread the app polls from.
+static bool minimap_origin_set;
+static float minimap_min_x, minimap_min_y;
+static bool minimap_noted;      // drawn in the frame now being built
+static bool minimap_drawn;      // drawn in the last finished frame
+static float minimap_noted_rect[4];
+static float minimap_rect[4];
+
+// The map outside the picture (#765): see woof_ios.h.
+static float map_outside_w, map_outside_h;
+static WoofIOS_MapLine *map_lines;
+static int map_lines_count, map_lines_capacity;
+static bool map_lines_noted;    // recorded in the frame now being built
+static bool map_lines_ready;    // recorded in the last finished frame
+static uint32_t map_lines_serial;
+static int map_lines_most;
+
 static void ResetSessionCounters(void)
 {
     atomic_store_explicit(&session_synth_ns, 0, memory_order_relaxed);
@@ -267,6 +298,10 @@ static void ResetSessionCounters(void)
     atomic_store_explicit(&session_underruns, 0, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_load_ns, -1, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_loads, 0, memory_order_relaxed);
+    map_lines_noted = false;
+    map_lines_ready = false;
+    minimap_noted = false;
+    minimap_drawn = false;
     session_first_level_frame_ns = -1;
     session_run_started_ns = SDL_GetTicksNS();
 }
@@ -308,8 +343,152 @@ void WoofIOS_CountSoundFontLoad(uint64_t ns)
     atomic_fetch_add_explicit(&session_soundfont_loads, 1, memory_order_relaxed);
 }
 
+void WoofIOS_SetMinimapOrigin(float min_x, float min_y)
+{
+    minimap_min_x = min_x;
+    minimap_min_y = min_y;
+    minimap_origin_set = true;
+}
+
+void WoofIOS_ClampMinimapOrigin(int *x, int *y, int w, int h, int deltaw,
+                                int unscaledw)
+{
+    extern boolean I_PictureRectInWindow(float *, float *, float *, float *);
+    float px, py, pw, ph;
+    if (!minimap_origin_set || unscaledw <= 0
+        || !I_PictureRectInWindow(&px, &py, &pw, &ph))
+    {
+        return;
+    }
+    const int min_x =
+        (int)ceilf((minimap_min_x - px) / pw * unscaledw) - deltaw;
+    const int min_y = (int)ceilf((minimap_min_y - py) / ph * 200.0f);
+    // Never out of the picture, and never back to the left of or above
+    // where the status bar data put it.
+    const int max_x = MAX(*x, unscaledw - deltaw - w);
+    const int max_y = MAX(*y, 200 - h);
+    *x = MIN(MAX(*x, min_x), max_x);
+    *y = MIN(MAX(*y, min_y), max_y);
+}
+
+void WoofIOS_NoteMinimapDrawn(int x, int y, int w, int h, int deltaw,
+                              int unscaledw)
+{
+    extern boolean I_PictureRectInWindow(float *, float *, float *, float *);
+    float px, py, pw, ph;
+    if (unscaledw <= 0 || !I_PictureRectInWindow(&px, &py, &pw, &ph))
+    {
+        return;
+    }
+    minimap_noted_rect[0] = px + (float)(x + deltaw) / unscaledw * pw;
+    minimap_noted_rect[1] = py + (float)y / 200.0f * ph;
+    minimap_noted_rect[2] = (float)w / unscaledw * pw;
+    minimap_noted_rect[3] = (float)h / 200.0f * ph;
+    minimap_noted = true;
+}
+
+bool WoofIOS_GetMinimapRect(float *x, float *y, float *w, float *h)
+{
+    if (!minimap_drawn)
+    {
+        return false;
+    }
+    *x = minimap_rect[0];
+    *y = minimap_rect[1];
+    *w = minimap_rect[2];
+    *h = minimap_rect[3];
+    return true;
+}
+
+void WoofIOS_SetMapOutside(float width_points, float height_points)
+{
+    const bool set = width_points > 0.0f && height_points > 0.0f;
+    map_outside_w = set ? width_points : 0.0f;
+    map_outside_h = set ? height_points : 0.0f;
+}
+
+static void RecordMapLine(int x1, int y1, int x2, int y2, int color)
+{
+    if (map_lines_count == map_lines_capacity)
+    {
+        const int capacity = map_lines_capacity ? map_lines_capacity * 2 : 1024;
+        WoofIOS_MapLine *grown = realloc(map_lines, capacity * sizeof(*grown));
+        if (grown == NULL)
+        {
+            return;
+        }
+        map_lines = grown;
+        map_lines_capacity = capacity;
+    }
+    const byte *rgb = playpal_global->data + (color & 0xff) * 3;
+    map_lines[map_lines_count++] = (WoofIOS_MapLine){
+        .x1 = x1, .y1 = y1, .x2 = x2, .y2 = y2,
+        .r = rgb[0], .g = rgb[1], .b = rgb[2]};
+}
+
+int WoofIOS_RecordMinimap(int width_units, int scale, int unscaledw)
+{
+    extern boolean I_PictureRectInWindow(float *, float *, float *, float *);
+    extern void AM_MiniRecorder(int, int, fixed_t,
+                                void (*)(int, int, int, int, int));
+    float px, py, pw, ph;
+    if (map_outside_w <= 0.0f || width_units <= 0 || unscaledw <= 0
+        || !playpal_global || !playpal_global->data
+        || playpal_global->length < PLAYPAL_BYTES
+        || !I_PictureRectInWindow(&px, &py, &pw, &ph))
+    {
+        return 0;
+    }
+    // The minimap in the picture would be this many points wide and show
+    // `scale` map units across them. Keep that zoom over the place's width.
+    const float minimap_points = (float)width_units / unscaledw * pw;
+    const float across = (float)scale * map_outside_w / minimap_points;
+    const int width = (int)(map_outside_w * WOOFIOS_MAP_LINE_SCALE);
+    const int height = (int)(map_outside_h * WOOFIOS_MAP_LINE_SCALE);
+    if (width < 2 || height < 2 || width > INT16_MAX || height > INT16_MAX
+        || across < 1.0f || across > 1.0e6f)
+    {
+        return 0;
+    }
+    map_lines_count = 0;
+    AM_MiniRecorder(width, height, (fixed_t)across, RecordMapLine);
+    map_lines_most = MAX(map_lines_most, map_lines_count);
+    map_lines_noted = true;
+    return 1;
+}
+
+// The most segments one frame of this process recorded, for
+// WoofIOS_DebugMapStrip.
+int WoofIOS_DebugMapLineCount(void)
+{
+    return map_lines_most;
+}
+
+int WoofIOS_GetMapLines(const WoofIOS_MapLine **lines, uint32_t *serial)
+{
+    if (!map_lines_ready)
+    {
+        return -1;
+    }
+    *lines = map_lines;
+    *serial = map_lines_serial;
+    return map_lines_count;
+}
+
 void WoofIOS_MarkFrameDrawn(bool in_level)
 {
+    map_lines_ready = map_lines_noted && in_level;
+    if (map_lines_ready)
+    {
+        map_lines_serial++;
+    }
+    map_lines_noted = false;
+    minimap_drawn = minimap_noted && in_level;
+    if (minimap_drawn)
+    {
+        memcpy(minimap_rect, minimap_noted_rect, sizeof(minimap_rect));
+    }
+    minimap_noted = false;
     if (in_level && session_first_level_frame_ns < 0)
     {
         session_first_level_frame_ns =
@@ -1882,9 +2061,48 @@ const char *WoofIOS_DebugPatchProbe(void)
     return patch_probe;
 }
 
+// --- Fatal-signal dispositions (issue #750; woof_ios.h) ---
+static char session_start_signals[128];
+
+static void SignalDispositionsCheckpoint(void)
+{
+    static const struct
+    {
+        int sig;
+        const char *name;
+    } fatal[] = {
+        {SIGSEGV, "segv"}, {SIGBUS, "bus"}, {SIGABRT, "abrt"},
+        {SIGILL, "ill"},   {SIGFPE, "fpe"}, {SIGTRAP, "trap"},
+    };
+    int len = 0;
+    session_start_signals[0] = '\0';
+    for (size_t i = 0; i < sizeof(fatal) / sizeof(fatal[0]); ++i)
+    {
+        struct sigaction current;
+        const char *disposition = "unreadable";
+        if (sigaction(fatal[i].sig, NULL, &current) == 0)
+        {
+            // sa_handler and sa_sigaction share storage, so this reads a
+            // handler installed either way.
+            disposition = current.sa_handler == SIG_DFL   ? "default"
+                          : current.sa_handler == SIG_IGN ? "ignored"
+                                                          : "handler";
+        }
+        len += snprintf(session_start_signals + len,
+                        sizeof(session_start_signals) - len, "%s%s=%s",
+                        i ? " " : "", fatal[i].name, disposition);
+    }
+}
+
+const char *WoofIOS_DebugSignalDispositions(void)
+{
+    return session_start_signals;
+}
+
 void WoofIOS_DebugSessionStartCheckpoint(void)
 {
     PatchProbeCheckpoint();
+    SignalDispositionsCheckpoint();
     extern const char *D_DebugSessionState(void);
     extern int DEH_DebugColorCount(void);
     extern int ST_DebugFaceCount(void);

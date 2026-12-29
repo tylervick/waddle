@@ -23,25 +23,31 @@
 # Usage: Scripts/testflight-feedback-digest.sh
 # Env:
 #   DIGEST_ISSUE   the digest issue's number (required)
-#   DIGEST_REPO    owner/repo of that issue (default: tylervick/waddle)
+#   DIGEST_REPO    owner/repo of that issue, a PRIVATE repository (default:
+#                  tylervick/waddle-crash-reports); a public one is refused
 #   DIGEST_LIMIT   max submissions per comment (default: 20)
 #   DIGEST_BYTES   max characters in one comment, everything included
 #                  (default: 60000)
-#   GH_TOKEN       for `gh api` (issues: write)
+#   GH_TOKEN       for `gh api` (issues: write on DIGEST_REPO; a workflow's own
+#                  GITHUB_TOKEN reaches only the repository it runs in)
 #   DIGEST_TRUSTED_AUTHORS  space-separated logins whose comments are read
-#                  for markers (default: github-actions[bot], which the
-#                  workflow's GITHUB_TOKEN posts as, and the owner of
-#                  DIGEST_REPO, for a run from a person's checkout). The
-#                  set, not one login: the bot and the owner must each see
-#                  the other's markers, or each re-posts what the other did.
+#                  for markers (default: github-actions[bot], and the owner
+#                  of DIGEST_REPO, whose token the workflow and a run from a
+#                  person's checkout both post with). The set, not one login:
+#                  each poster must see the other's markers, or each re-posts
+#                  what the other did.
 #                  A post that lands under a login outside it fails the run.
 #   FETCH_SCRIPT   override the fetcher (tests use this)
 #   plus whatever the fetcher needs: ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_PATH,
 #   or ASC_JWT to override the token minter.
 #
-# The digest issue is public, so the seen-state is read only from comments by
-# a trusted login, and everything a tester wrote is escaped before it is
-# quoted: otherwise a stranger's comment, or a tester's text, could carry a
+# What a tester wrote is private (the owner's decision, 2026-12-26). It goes to
+# the digest issue and nowhere else: a DIGEST_REPO that is not private is
+# refused before anything is fetched, and nothing a tester wrote is printed,
+# because the log of a workflow run in a public repository is public too.
+#
+# The seen-state is still read only from comments by a trusted login, and
+# everything a tester wrote is escaped before it is quoted: otherwise another commenter, or a tester's text, could carry a
 # `<!-- tf-feedback-id: X -->` marker that hides submission X for good
 # (docs/learnings/digest-markers-can-be-forged-by-quoted-text.md).
 #
@@ -54,7 +60,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
-REPO="${DIGEST_REPO:-tylervick/waddle}"
+REPO="${DIGEST_REPO:-tylervick/waddle-crash-reports}"
 LIMIT="${DIGEST_LIMIT:-20}"
 FETCH="${FETCH_SCRIPT:-$ROOT/Scripts/fetch-testflight-feedback.sh}"
 ISSUE="${DIGEST_ISSUE:-}"
@@ -73,9 +79,9 @@ BODY="$WORK/body.md"
 # 1. Seen-state from the issue. Status tested directly (masked-exit-status
 #    rule): a failed listing is an error, never an empty list. An EMPTY
 #    successful listing is a fully measured zero -- the cold start.
-#    Only comments by a trusted login count: #299 is public and unlocked, and
-#    a stranger's comment carrying a marker would otherwise hide that
-#    submission for good, with nothing in the digest or the log to show it.
+#    Only comments by a trusted login count: anyone else's comment carrying a
+#    marker would otherwise hide that submission for good, with nothing in the
+#    digest or the log to show it.
 TRUSTED="${DIGEST_TRUSTED_AUTHORS:-github-actions[bot] ${REPO%%/*}}"
 #    Each login is spliced into the jq filter below, so each must be a plain
 #    GitHub login; the filter is built only from logins that passed. Globbing
@@ -90,6 +96,16 @@ for login in $TRUSTED; do
 done
 set +f
 [ -n "$FILTER" ] || { echo "error: DIGEST_TRUSTED_AUTHORS is empty; no comment could be trusted" >&2; exit 2; }
+# Asked of GitHub on every run, not assumed from the name: a repository can be
+# made public later, and the help page promises testers this stays private.
+if ! private="$(gh api "repos/$REPO" --jq .private)"; then
+    echo "error: could not read whether $REPO is private; nothing fetched" >&2
+    exit 1
+fi
+if [ "$private" != true ]; then
+    echo "error: $REPO is not a private repository; testers' feedback is not posted to a public one" >&2
+    exit 1
+fi
 if bodies="$(gh api "repos/$REPO/issues/$ISSUE/comments?per_page=100" --paginate \
         --jq ".[] | select($FILTER) | .body")"; then
     printf '%s\n' "$bodies" | grep -o '<!-- tf-feedback-id: [^ ]* -->' \
@@ -300,5 +316,5 @@ case " $TRUSTED " in
     *) echo "error: the digest was posted as '$poster', which is not in DIGEST_TRUSTED_AUTHORS ('$TRUSTED'); the next run will not see its markers -- add '$poster' to it" >&2
        exit 1 ;;
 esac
-echo "Posted $kept submission(s) to $REPO#$ISSUE ($deferred deferred to the next run):"
-cat "$BODY"
+# Counts only: this line is in a public log.
+echo "Posted $kept submission(s) to $REPO#$ISSUE ($deferred deferred to the next run)."

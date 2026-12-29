@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+# `wrangler types` writes it from wrangler.jsonc and the pinned runtime; the
+# typecheck script makes it afresh each time.
+worker-configuration.d.ts
