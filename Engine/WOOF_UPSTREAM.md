@@ -1311,12 +1311,16 @@ app's final link then fails with undefined `ebur128_*` symbols.
   stays paused by upstream's own rule (`G_Ticker` and `P_Ticker` skip a
   single-player level while `menuactive`), with no pause key pressed and no
   PAUSE graphic. `MN_SetUndrawn` refuses while no menu is open,
-  `MN_ClearMenus` clears it whatever closed the menu, and `WoofIOS_Run`
+  `MN_ClearMenus` clears it, as does the one other place that closes the
+  menu (the message responder, which sets `menuactive = false` itself), and `WoofIOS_Run`
   clears it at every session start. A message (`messageToPrint`) is drawn
   regardless. `woof_ios.c` adds `WoofIOS_SetMenuUndrawn`,
   `WoofIOS_IsMenuUndrawn`, `WoofIOS_CloseMenu` (`MN_ClearMenus` while a menu
   is open: Done returns to play from any menu depth, with `G_ClearInput`'s
-  clean slate) and `WoofIOS_IsPlayersLevel` (`GS_LEVEL` and not
+  clean slate; before it `MN_LeaveSetupForClose`, new in `mn_setup.c`, which
+  leaves a setup screen as the `MENU_ESCAPE` branch of `MN_SetupResponder`
+  does, because `MN_ClearMenus` alone leaves `setup_active` set and the next
+  main menu steered as that screen) and `WoofIOS_IsPlayersLevel` (`GS_LEVEL` and not
   `demoplayback`). On a re-vendor: `M_Drawer`'s early return must stay
   after the message branch and before `MN_MenuIsShaded()`, and
   `MN_ClearMenus` must keep the reset. `AdjustControlsSessionTests` is the

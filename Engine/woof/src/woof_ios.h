@@ -443,7 +443,8 @@ bool WoofIOS_IsAttractMode(void);
 // start of every session. A Y/N prompt is drawn regardless.
 // WoofIOS_CloseMenu: closes every menu at once, from any depth, as choosing
 // an item that returns to the game does (MN_ClearMenus, which also clears the
-// game's held inputs). Nothing while no menu is open.
+// game's held inputs), a setup screen included: that one is left first as its
+// own Escape leaves it (MN_LeaveSetupForClose). Nothing while no menu is open.
 bool WoofIOS_IsPlayersLevel(void);
 void WoofIOS_SetMenuUndrawn(bool undrawn);
 bool WoofIOS_IsMenuUndrawn(void);

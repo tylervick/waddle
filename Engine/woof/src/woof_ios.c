@@ -1357,8 +1357,12 @@ bool WoofIOS_IsMenuUndrawn(void)
 void WoofIOS_CloseMenu(void)
 {
     extern void MN_ClearMenus(void); // mn_internal.h
+    extern void MN_LeaveSetupForClose(void); // mn_setup.c
     if (menuactive)
     {
+        // A setup screen keeps its own "open" flag, which MN_ClearMenus
+        // does not know of.
+        MN_LeaveSetupForClose();
         MN_ClearMenus();
     }
 }

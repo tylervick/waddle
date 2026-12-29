@@ -3492,6 +3492,9 @@ boolean M_Responder(event_t *ev)
         I_SetSensorEventState(false);
         G_ClearInput();
         menuactive = false;
+#ifdef WOOF_IOS
+        menu_undrawn = false; // closed here and not by MN_ClearMenus
+#endif
         M_ResumeSound();
         M_StartSound(sfx_mnucls);
         return true;

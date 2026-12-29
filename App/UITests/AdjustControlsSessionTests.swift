@@ -324,6 +324,42 @@ final class AdjustControlsSessionTests: XCTestCase {
         endSession(app)
     }
 
+    /// Done from a settings screen under Options leaves all of the menu, the
+    /// settings screen included: the next ≡ opens the main menu, and its
+    /// rows are the main menu's to tap. (Closing only the menu left the
+    /// engine steering the settings screen behind a drawn main menu.)
+    @MainActor
+    func testDoneFromASettingsScreenLeavesAMenuThatWorks() throws {
+        let app = launch(warp: true)
+        let hud = try startSession(app)
+        waitForLevel(hud)
+        openMenu(app, hud)
+        var state = settled(hud)
+        XCTAssertGreaterThanOrEqual(state.targets.count, 5, "the main menu reported no items: \(lastSeenStrip)")
+        guard state.targets.count >= 5 else { return }
+        let optionsRow = state.targets[1]
+        point(app, optionsRow).tap()
+        state = waitForHUD(hud, timeout: 5) { $0.menu == "options" && !$0.targets.isEmpty }
+        XCTAssertEqual(state.menu, "options", "a tap on Options did not open it: \(lastSeenStrip)")
+        guard let first = state.targets.first else { return XCTFail("Options reported no rows: \(lastSeenStrip)") }
+        point(app, first).tap()
+        state = waitForHUD(hud, timeout: 5) { $0.menu == "setup" }
+        XCTAssertEqual(state.menu, "setup", "Options' first row opened no settings screen: \(lastSeenStrip)")
+
+        beginAdjusting(app)
+        finishAdjusting(app, hud)
+
+        app.buttons["menuButton"].tap()
+        state = waitForHUD(hud, timeout: 5) { $0.menu == "main" }
+        XCTAssertEqual(state.menu, "main",
+                       "after Done from a settings screen ≡ opened something else: \(lastSeenStrip)")
+        point(app, optionsRow).tap()
+        state = waitForHUD(hud, timeout: 5) { $0.menu == "options" }
+        XCTAssertEqual(state.menu, "options",
+                       "a tap on Options in the reopened menu did not open it: \(lastSeenStrip)")
+        endSession(app)
+    }
+
     // MARK: 3 to 6 and 9 to 11. Adjusting, and play after it
 
     /// The whole of one visit: while adjusting the game stands still and a
