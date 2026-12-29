@@ -186,4 +186,81 @@ final class MapStripTests: XCTestCase {
         XCTAssertEqual(view.accessibilityIdentifier, "mapStrip")
         XCTAssertEqual(view.accessibilityLabel, "Map")
     }
+
+    // MARK: The one decision (`MapPlacement`)
+
+    private func placement(_ layout: TouchOverlayLayout, _ size: CGSize, insets: UIEdgeInsets = .zero,
+                           controlsHidden: Bool = false) -> MapPlacement {
+        MapPlacement.decide(layout: layout, bounds: CGRect(origin: .zero, size: size),
+                            safeAreaInsets: insets, controlsHidden: controlsHidden)
+    }
+
+    /// Upright there is a strip, and it is `MapStrip`'s; on its side there
+    /// is none. Either way the corner is given, a margin in from the safe
+    /// area: it is where the minimap goes the moment there is no strip.
+    func testThePlacementIsTheStripWhereThereIsOneAndTheCornerAlways() throws {
+        let tall = CGSize(width: 440, height: 956)
+        let insets = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
+        let upright = layout(tall, insets: insets)
+        let decided = placement(upright, tall, insets: insets)
+        XCTAssertEqual(decided.strip, try XCTUnwrap(strip(upright)))
+        XCTAssertEqual(decided.corner, CGPoint(x: 8, y: 70))
+
+        let wide = CGSize(width: 956, height: 440)
+        let wideInsets = UIEdgeInsets(top: 0, left: 62, bottom: 21, right: 62)
+        let sideways = placement(layout(wide, insets: wideInsets), wide, insets: wideInsets)
+        XCTAssertNil(sideways.strip)
+        XCTAssertEqual(sideways.corner, CGPoint(x: 70, y: 8))
+    }
+
+    /// A controller or a hardware keyboard hides the overlay, and a hidden
+    /// overlay draws no strip: the minimap is the engine's, in the picture.
+    func testHiddenControlsHaveNoStrip() {
+        let tall = CGSize(width: 440, height: 956)
+        let upright = layout(tall)
+        XCTAssertNotNil(placement(upright, tall).strip, "the fixture has no strip")
+        XCTAssertNil(placement(upright, tall, controlsHidden: true).strip)
+    }
+
+    /// Hiding the overlay lays nothing out, so the overlay decides again
+    /// there and then; left to a later pass, the engine went on handing the
+    /// map to a strip nobody could see.
+    @MainActor
+    func testHidingTheOverlayTakesTheStripAwayAtOnce() throws {
+        let view = TouchOverlayView(gamepad: TouchGamepad(), scheme: .modern, tuning: .default,
+                                    debugHUDEnabled: false, layouts: TouchOverlayLayoutSet())
+        view.frame = CGRect(x: 0, y: 0, width: 440, height: 956)
+        view.layoutIfNeeded()
+        let strip = try XCTUnwrap(view.subviews.first { $0.accessibilityIdentifier == "mapStrip" })
+        XCTAssertGreaterThanOrEqual(strip.frame.width, MapStrip.minimumWidth, "the fixture has no strip")
+
+        view.isHidden = true
+        XCTAssertEqual(strip.frame, .zero, "a hidden overlay still claims a strip")
+        view.isHidden = false
+        XCTAssertGreaterThanOrEqual(strip.frame.width, MapStrip.minimumWidth, "the strip did not come back")
+        view.removeFromSuperview()
+    }
+
+    /// The engine says its picture changed before it draws, and the overlay
+    /// is laid out for that picture before the call returns: on its side the
+    /// strip is gone, upright again it is back. Nothing waits for a poll.
+    @MainActor
+    func testTheEnginesNewPictureLaysTheOverlayOutBeforeTheCallReturns() throws {
+        let view = TouchOverlayView(gamepad: TouchGamepad(), scheme: .modern, tuning: .default,
+                                    debugHUDEnabled: false, layouts: TouchOverlayLayoutSet())
+        view.frame = CGRect(x: 0, y: 0, width: 440, height: 956)
+        view.engineChangedGeometry(picture: CGRect(x: 0, y: 313, width: 440, height: 330))
+        let strip = try XCTUnwrap(view.subviews.first { $0.accessibilityIdentifier == "mapStrip" })
+        XCTAssertGreaterThanOrEqual(strip.frame.width, MapStrip.minimumWidth, "no strip above the picture")
+        XCTAssertEqual(strip.frame.maxY, 313 - MapStrip.gap, accuracy: 0.001)
+
+        // A picture that starts lower leaves the strip lower, at once.
+        view.engineChangedGeometry(picture: CGRect(x: 0, y: 400, width: 440, height: 330))
+        XCTAssertEqual(strip.frame.maxY, 400 - MapStrip.gap, accuracy: 0.001)
+
+        view.frame = CGRect(x: 0, y: 0, width: 956, height: 440)
+        view.engineChangedGeometry(picture: CGRect(x: 185, y: 0, width: 586, height: 440))
+        XCTAssertEqual(strip.frame, .zero, "a strip in a window on its side")
+        view.removeFromSuperview()
+    }
 }

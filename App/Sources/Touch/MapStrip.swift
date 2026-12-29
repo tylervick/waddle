@@ -63,6 +63,40 @@ enum MapStrip {
     }
 }
 
+/// Where the map goes, for one layout of the overlay: the one decision the
+/// engine asks the app for (`WoofIOS_MapHost`), made in one place.
+///
+/// The engine draws no frame without having asked, and asks again whenever
+/// its window or picture changes; whatever else can change the answer (the
+/// safe area, the fold, a controller hiding the controls, the player's
+/// layout) goes through the overlay's layout pass, which decides again and
+/// tells the engine. Nothing polls for it and nothing waits for it.
+///
+/// Pure, so `MapStripTests` can pin it.
+struct MapPlacement: Equatable {
+    /// The point the minimap in the picture may not start left of or above
+    /// (`MinimapStandIn.origin`), in the overlay's coordinates. Given
+    /// whether or not there is a strip: it is where the minimap goes the
+    /// moment there is none.
+    var corner: CGPoint
+    /// Where the overlay draws the map outside the picture, or nil for the
+    /// minimap in the picture's corner.
+    var strip: CGRect?
+
+    /// - Parameter controlsHidden: a controller or a hardware keyboard is
+    ///   connected and the overlay is hidden. It has no strip then, and the
+    ///   engine draws its minimap in the picture as it does without one.
+    static func decide(layout: TouchOverlayLayout, bounds: CGRect, safeAreaInsets: UIEdgeInsets,
+                       controlsHidden: Bool) -> MapPlacement {
+        let corner = MinimapStandIn.origin(bounds: bounds, safeAreaLeft: safeAreaInsets.left,
+                                           safeAreaTop: safeAreaInsets.top)
+        guard !controlsHidden else { return MapPlacement(corner: corner, strip: nil) }
+        let strip = MapStrip.rect(band: layout.mapStripBand,
+                                  controls: TouchOverlayControl.allCases.map { layout.frame(for: $0) })
+        return MapPlacement(corner: corner, strip: strip)
+    }
+}
+
 /// Strokes the engine's map segments. Nothing else: no background, no frame,
 /// no animation. Draws in the colours the engine chose for each line.
 final class MapStripView: UIView {
@@ -85,8 +119,9 @@ final class MapStripView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// Takes the engine's last finished frame. True while there is a map;
-    /// false, hiding the view, when that frame recorded none. Must run on
+    /// Takes the engine's last frame. True while there is a map; false,
+    /// hiding the view, when that frame recorded none. The engine says when
+    /// there is a frame to take (`WoofIOS_MapHost.map_shown`). Must run on
     /// the engine's thread, which is the main one.
     @discardableResult
     func takeFrame() -> Bool {

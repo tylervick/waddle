@@ -267,6 +267,15 @@ void D_Display (void)
   if (nodrawers)                    // for comparative timing / profiling
     return;
 
+#ifdef WOOF_IOS
+  // Waddle patch (#754, #765): the app says where the map goes before
+  // anything of a frame is drawn. See WoofIOS_MapHost in woof_ios.h.
+  {
+      extern void WoofIOS_BeforeFrame(void);
+      WoofIOS_BeforeFrame();
+  }
+#endif
+
   if (uncapped)
   {
     // [AM] Figure out how far into the current tic we're in as a fixed_t.
@@ -403,6 +412,16 @@ void D_Display (void)
 
   // wipe update
   wipe_EndScreen(0, 0, video.width, video.height);
+
+#ifdef WOOF_IOS
+  // Waddle patch (#754, #765): the loop below shows this frame for over a
+  // second without returning, so what it shows of the map is the app's to
+  // know now, not after it.
+  {
+      extern void WoofIOS_MapFrameComposed(void);
+      WoofIOS_MapFrameComposed();
+  }
+#endif
 
   wipestart = I_GetTime () - 1;
 

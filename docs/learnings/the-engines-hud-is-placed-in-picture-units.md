@@ -49,8 +49,8 @@ What works is to let each side say what only it knows, at run time, in
 window points:
 
 - the app tells the engine the point the element may not start left of or
-  above (`WoofIOS_SetMinimapOrigin`), and the engine moves it only as far as
-  that asks;
+  above (`WoofIOS_SetMapPlace`, called `WoofIOS_SetMinimapOrigin` when this
+  was written), and the engine moves it only as far as that asks;
 - the engine tells the app where the last frame really drew it
   (`WoofIOS_GetMinimapRect`), and the app puts its control there
   (`MinimapStandIn`).
@@ -65,3 +65,10 @@ on whether the full map is up.
 `Engine/woof/src`, so an edit to either needs `mise run build-engine` before
 the app sees it, and `Scripts/check-engine-fresh.sh` refuses the stale
 framework until then.
+
+## When each side speaks matters as much as what it says
+
+Both halves were first exchanged on a quarter-second poll, and the map
+jumped at the start of every session and after every turn. The engine now
+asks before it draws:
+[ask-the-app-before-the-frame-not-on-a-poll.md](ask-the-app-before-the-frame-not-on-a-poll.md).

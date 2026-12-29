@@ -226,15 +226,34 @@ const char *WoofIOS_DebugDehNow(void)
     return buf;
 }
 
+// What the frames of this session showed of the map, for
+// WoofIOS_DebugMapStrip. Frames are finished frames with a level on screen.
+static struct
+{
+    int in_picture;   // drew the minimap in the picture
+    int recorded;     // handed the map over for the app's place instead
+    int empty;        // ...of which handed over no line at all
+    int handovers;    // times the map went from one of those to the other
+    int corner_moves; // times the minimap in the picture changed its rect
+    int levels;       // levels those frames were of, one after another
+    int unanswered;   // drawn with a host that had not said where the map goes
+    int home;         // 0 none yet, 1 the picture, 2 the app's place
+    int level;        // the level of the last such frame
+} map_count;
+
 const char *WoofIOS_DebugMapStrip(void)
 {
     extern void AM_DebugRecordedSquare(char *buf, size_t len);
     extern int WoofIOS_DebugMapLineCount(void);
-    static char buf[64];
+    static char buf[220];
     char square[32];
     AM_DebugRecordedSquare(square, sizeof(square));
-    snprintf(buf, sizeof(buf), "maplines=%d %s", WoofIOS_DebugMapLineCount(),
-             square);
+    snprintf(buf, sizeof(buf),
+             "maplines=%d %s inpicture=%d recorded=%d empty=%d handovers=%d "
+             "cornermoves=%d levels=%d unanswered=%d",
+             WoofIOS_DebugMapLineCount(), square, map_count.in_picture,
+             map_count.recorded, map_count.empty, map_count.handovers,
+             map_count.corner_moves, map_count.levels, map_count.unanswered);
     return buf;
 }
 
@@ -270,15 +289,18 @@ static int64_t session_first_level_frame_ns = -1;
 
 // The corner minimap (#754): see woof_ios.h. All of it runs on the engine's
 // thread, which is the thread the app polls from.
-static bool minimap_origin_set;
-static float minimap_min_x, minimap_min_y;
+static WoofIOS_MapHost map_host;
+static bool map_host_answered;          // for map_host_geometry
+static WoofIOS_FrameGeometry map_host_geometry;
+static WoofIOS_MapPlace map_place;
+static bool map_place_set;              // this session
+static bool map_frame_composed;         // finished early, for a screen wipe
 static bool minimap_noted;      // drawn in the frame now being built
 static bool minimap_drawn;      // drawn in the last finished frame
 static float minimap_noted_rect[4];
 static float minimap_rect[4];
 
 // The map outside the picture (#765): see woof_ios.h.
-static float map_outside_w, map_outside_h;
 static WoofIOS_MapLine *map_lines;
 static int map_lines_count, map_lines_capacity;
 static bool map_lines_noted;    // recorded in the frame now being built
@@ -302,6 +324,13 @@ static void ResetSessionCounters(void)
     map_lines_ready = false;
     minimap_noted = false;
     minimap_drawn = false;
+    memset(&map_count, 0, sizeof(map_count));
+    // A session starts not having asked, and with the place nobody gave it:
+    // the minimap in the picture, where the status bar data puts it.
+    memset(&map_place, 0, sizeof(map_place));
+    map_place_set = false;
+    map_host_answered = false;
+    map_frame_composed = false;
     session_first_level_frame_ns = -1;
     session_run_started_ns = SDL_GetTicksNS();
 }
@@ -343,11 +372,73 @@ void WoofIOS_CountSoundFontLoad(uint64_t ns)
     atomic_fetch_add_explicit(&session_soundfont_loads, 1, memory_order_relaxed);
 }
 
-void WoofIOS_SetMinimapOrigin(float min_x, float min_y)
+void WoofIOS_SetMapHost(const WoofIOS_MapHost *host)
 {
-    minimap_min_x = min_x;
-    minimap_min_y = min_y;
-    minimap_origin_set = true;
+    if (host)
+    {
+        map_host = *host;
+    }
+    else
+    {
+        memset(&map_host, 0, sizeof(map_host));
+    }
+    map_host_answered = false;
+}
+
+void WoofIOS_SetMapPlace(const WoofIOS_MapPlace *place)
+{
+    map_place = *place;
+    if (map_place.outside_w <= 0.0f || map_place.outside_h <= 0.0f)
+    {
+        map_place.outside_w = map_place.outside_h = 0.0f;
+    }
+    map_place_set = true;
+}
+
+static bool FrameGeometry(WoofIOS_FrameGeometry *geometry)
+{
+    extern boolean I_PictureRectInWindow(float *, float *, float *, float *);
+    extern void *I_GetSDLWindow(void);
+    int w = 0, h = 0;
+    if (!I_PictureRectInWindow(&geometry->picture_x, &geometry->picture_y,
+                               &geometry->picture_w, &geometry->picture_h)
+        || !SDL_GetWindowSize(I_GetSDLWindow(), &w, &h))
+    {
+        return false;
+    }
+    geometry->window_w = (float)w;
+    geometry->window_h = (float)h;
+    return true;
+}
+
+void WoofIOS_BeforeFrame(void)
+{
+    if (!map_host.place_map)
+    {
+        return;
+    }
+    // More than once, because the answer can move the picture (the app
+    // confines it to the upper half of a Duo standing half open), and the
+    // moved picture is a new question. It settles in two.
+    for (int pass = 0; pass < 4; pass++)
+    {
+        WoofIOS_FrameGeometry geometry;
+        if (!FrameGeometry(&geometry))
+        {
+            return;
+        }
+        if (map_host_answered
+            && !memcmp(&geometry, &map_host_geometry, sizeof(geometry)))
+        {
+            return;
+        }
+        map_host_geometry = geometry;
+        map_host_answered = map_host.place_map(&geometry);
+        if (!map_host_answered)
+        {
+            return;
+        }
+    }
 }
 
 void WoofIOS_ClampMinimapOrigin(int *x, int *y, int w, int h, int deltaw,
@@ -355,14 +446,14 @@ void WoofIOS_ClampMinimapOrigin(int *x, int *y, int w, int h, int deltaw,
 {
     extern boolean I_PictureRectInWindow(float *, float *, float *, float *);
     float px, py, pw, ph;
-    if (!minimap_origin_set || unscaledw <= 0
+    if (!map_place_set || unscaledw <= 0
         || !I_PictureRectInWindow(&px, &py, &pw, &ph))
     {
         return;
     }
     const int min_x =
-        (int)ceilf((minimap_min_x - px) / pw * unscaledw) - deltaw;
-    const int min_y = (int)ceilf((minimap_min_y - py) / ph * 200.0f);
+        (int)ceilf((map_place.corner_x - px) / pw * unscaledw) - deltaw;
+    const int min_y = (int)ceilf((map_place.corner_y - py) / ph * 200.0f);
     // Never out of the picture, and never back to the left of or above
     // where the status bar data put it.
     const int max_x = MAX(*x, unscaledw - deltaw - w);
@@ -400,13 +491,6 @@ bool WoofIOS_GetMinimapRect(float *x, float *y, float *w, float *h)
     return true;
 }
 
-void WoofIOS_SetMapOutside(float width_points, float height_points)
-{
-    const bool set = width_points > 0.0f && height_points > 0.0f;
-    map_outside_w = set ? width_points : 0.0f;
-    map_outside_h = set ? height_points : 0.0f;
-}
-
 static void RecordMapLine(int x1, int y1, int x2, int y2, int color)
 {
     if (map_lines_count == map_lines_capacity)
@@ -432,7 +516,7 @@ int WoofIOS_RecordMinimap(int width_units, int scale, int unscaledw)
     extern void AM_MiniRecorder(int, int, fixed_t,
                                 void (*)(int, int, int, int, int));
     float px, py, pw, ph;
-    if (map_outside_w <= 0.0f || width_units <= 0 || unscaledw <= 0
+    if (map_place.outside_w <= 0.0f || width_units <= 0 || unscaledw <= 0
         || !playpal_global || !playpal_global->data
         || playpal_global->length < PLAYPAL_BYTES
         || !I_PictureRectInWindow(&px, &py, &pw, &ph))
@@ -442,9 +526,9 @@ int WoofIOS_RecordMinimap(int width_units, int scale, int unscaledw)
     // The minimap in the picture would be this many points wide and show
     // `scale` map units across them. Keep that zoom over the place's width.
     const float minimap_points = (float)width_units / unscaledw * pw;
-    const float across = (float)scale * map_outside_w / minimap_points;
-    const int width = (int)(map_outside_w * WOOFIOS_MAP_LINE_SCALE);
-    const int height = (int)(map_outside_h * WOOFIOS_MAP_LINE_SCALE);
+    const float across = (float)scale * map_place.outside_w / minimap_points;
+    const int width = (int)(map_place.outside_w * WOOFIOS_MAP_LINE_SCALE);
+    const int height = (int)(map_place.outside_h * WOOFIOS_MAP_LINE_SCALE);
     if (width < 2 || height < 2 || width > INT16_MAX || height > INT16_MAX
         || across < 1.0f || across > 1.0e6f)
     {
@@ -475,20 +559,102 @@ int WoofIOS_GetMapLines(const WoofIOS_MapLine **lines, uint32_t *serial)
     return map_lines_count;
 }
 
-void WoofIOS_MarkFrameDrawn(bool in_level)
+static void CountMapFrame(void)
 {
-    map_lines_ready = map_lines_noted && in_level;
-    if (map_lines_ready)
+    const int home = minimap_noted ? 1 : map_lines_noted ? 2 : 0;
+    const int level = gameepisode * 100 + gamemap;
+    if (level != map_count.level)
+    {
+        map_count.level = level;
+        map_count.levels++;
+    }
+    if (home == 1)
+    {
+        map_count.in_picture++;
+        if (minimap_drawn)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                if (fabsf(minimap_noted_rect[i] - minimap_rect[i]) > 0.5f)
+                {
+                    map_count.corner_moves++;
+                    break;
+                }
+            }
+        }
+    }
+    else if (home == 2)
+    {
+        map_count.recorded++;
+        if (map_lines_count == 0)
+        {
+            map_count.empty++;
+        }
+    }
+    if (home && map_count.home && home != map_count.home)
+    {
+        map_count.handovers++;
+    }
+    if (home)
+    {
+        map_count.home = home;
+    }
+}
+
+// What the frame just drawn shows of the map becomes what the app is told.
+static void FinishMapFrame(bool in_level)
+{
+    if (in_level)
+    {
+        CountMapFrame();
+        if (map_host.place_map && !map_host_answered)
+        {
+            map_count.unanswered++;
+        }
+    }
+    const bool lines = map_lines_noted && in_level;
+    const bool drawn = minimap_noted && in_level;
+    bool changed = lines || lines != map_lines_ready || drawn != minimap_drawn;
+    if (drawn && !changed)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            changed |= fabsf(minimap_noted_rect[i] - minimap_rect[i]) > 0.5f;
+        }
+    }
+    map_lines_ready = lines;
+    if (lines)
     {
         map_lines_serial++;
     }
     map_lines_noted = false;
-    minimap_drawn = minimap_noted && in_level;
-    if (minimap_drawn)
+    minimap_drawn = drawn;
+    if (drawn)
     {
         memcpy(minimap_rect, minimap_noted_rect, sizeof(minimap_rect));
     }
     minimap_noted = false;
+    if (changed && map_host.map_shown)
+    {
+        map_host.map_shown();
+    }
+}
+
+void WoofIOS_MapFrameComposed(void)
+{
+    extern boolean screenvisible;
+    extern gamestate_t gamestate; // doomstat.h
+    FinishMapFrame(screenvisible && gamestate == GS_LEVEL);
+    map_frame_composed = true;
+}
+
+void WoofIOS_MarkFrameDrawn(bool in_level)
+{
+    if (!map_frame_composed)
+    {
+        FinishMapFrame(in_level);
+    }
+    map_frame_composed = false;
     if (in_level && session_first_level_frame_ns < 0)
     {
         session_first_level_frame_ns =

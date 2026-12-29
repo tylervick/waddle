@@ -18,17 +18,23 @@ struct PhysicalInputPolicy: Equatable {
     var autoUseEnabled: Bool { overlayShouldShow }
 }
 
-/// Installs the touch overlay into SDL's UIWindow once the engine session
-/// creates it, and removes it when the session ends. Works because SDL pumps
-/// the main run loop during sessions, so our Timer keeps firing while
-/// WoofIOS_Run blocks.
+/// Installs the touch overlay into SDL's UIWindow before the engine session
+/// draws its first frame, and removes it when the session ends.
+///
+/// The engine asks where the map goes before it draws a frame in a window or
+/// a picture it has not asked about (`WoofIOS_MapHost`), on the main thread,
+/// which is its own. The first such question of a session is what installs
+/// the overlay, and every one lays it out, so the controls and the map's
+/// place are never a frame behind the picture. An earlier version installed
+/// from a timer, which fires only when the engine next lets the run loop
+/// turn: a session that started in a level drew its first frame, and held
+/// it through the screen melt, with no overlay to say where the map went.
 @MainActor
 final class OverlayPresenter {
     static let shared = OverlayPresenter()
 
     private let gamepad = TouchGamepad()
     private var overlay: TouchOverlayView?
-    private var pollTimer: Timer?
     private var observerTokens: [NSObjectProtocol] = []
     /// The scheme to install with, supplied by `begin(scheme:)` — replaces the
     /// old read-at-install of `TouchControlScheme.current()` so a per-item
@@ -42,18 +48,23 @@ final class OverlayPresenter {
     func begin(scheme: TouchControlScheme) {
         end() // safety: never double-install
         installScheme = scheme
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tryInstall() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        pollTimer = timer
+        var host = WoofIOS_MapHost(
+            place_map: { geometry in
+                guard let geometry else { return false }
+                return MainActor.assumeIsolated {
+                    OverlayPresenter.shared.engineAsksWhereTheMapGoes(geometry.pointee)
+                }
+            },
+            map_shown: {
+                MainActor.assumeIsolated { OverlayPresenter.shared.overlay?.engineShowedMap() }
+            })
+        WoofIOS_SetMapHost(&host)
 
         registerNotificationObservers()
     }
 
     func end() {
-        pollTimer?.invalidate()
-        pollTimer = nil
+        WoofIOS_SetMapHost(nil)
         #if DEBUG
         stopTestTyping()
         #endif
@@ -87,13 +98,30 @@ final class OverlayPresenter {
     func installOverlayForTesting(_ view: TouchOverlayView) { overlay = view }
     #endif
 
+    /// The engine is about to draw a frame whose window or picture it has
+    /// not asked about. Installs the overlay if this session has none yet
+    /// and lays it out for that frame; the layout pass tells the engine
+    /// where the map goes (`TouchOverlayView.placeMap`). False when there is
+    /// still no overlay: the engine draws its minimap in the picture for
+    /// that frame and asks again before the next.
+    private func engineAsksWhereTheMapGoes(_ geometry: WoofIOS_FrameGeometry) -> Bool {
+        tryInstall()
+        guard let overlay else { return false }
+        overlay.engineChangedGeometry(picture: CGRect(
+            x: CGFloat(geometry.picture_x), y: CGFloat(geometry.picture_y),
+            width: CGFloat(geometry.picture_w), height: CGFloat(geometry.picture_h)))
+        return true
+    }
+
     private func tryInstall() {
         guard overlay == nil,
               let pointer = WoofIOS_GetUIWindowPointer()
         else { return }
 
-        // Attach the virtual gamepad first; retries until SDL's joystick
-        // subsystem is up. Don't install the overlay before input works.
+        // Attach the virtual gamepad first. SDL's joystick subsystem is up
+        // before the engine draws, so this holds at the first question; if
+        // it ever did not, the next frame's question tries again. Don't
+        // install the overlay before input works.
         guard gamepad.attachIfPossible() else { return }
 
         let window = Unmanaged<UIWindow>.fromOpaque(pointer)
@@ -127,9 +155,9 @@ final class OverlayPresenter {
         window.addSubview(view)
         overlay = view
 
-        pollTimer?.invalidate()
-        pollTimer = nil
-
+        // Before the layout pass the caller is about to make: the policy
+        // hides the overlay when a controller or a keyboard is connected,
+        // and a hidden overlay has no place for the map outside the picture.
         applyPolicy()
         #if DEBUG
         startTestTypingIfRequested()

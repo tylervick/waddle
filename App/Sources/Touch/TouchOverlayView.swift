@@ -415,9 +415,6 @@ final class TouchOverlayView: UIView {
     // this view the instant a session ends (on the main actor), so that's
     // the reliable, correctly-isolated place to invalidate both timers.
     override func removeFromSuperview() {
-        mapStripLink?.invalidate()
-        mapStripLink = nil
-        WoofIOS_SetMapOutside(0, 0)
         automapIdleTimer?.invalidate()
         automapIdleTimer = nil
         debugHUDTimer?.invalidate()
@@ -592,11 +589,8 @@ final class TouchOverlayView: UIView {
     /// the instant WoofIOS_IsMenuActive() reports the menu closed.
     private func startMenuPolicyTimer() {
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            self?.updatePictureRect()
             self?.followFold()
             self?.updateAutomapAvailability()
-            self?.placeMapStrip()
-            self?.placeAutomapButton()
             self?.updateKeyboardForContext()
             self?.dropAutomapGestureIfMapClosed()
             self?.updatePromptButtons()
@@ -625,56 +619,107 @@ final class TouchOverlayView: UIView {
         buttons.first { $0.accessibilityIdentifier == "automapButton" }?.isHidden = hideForMenu
     }
 
-    // MARK: The map outside the picture (issue #765)
+    // MARK: Where the map goes (issues #754, #765)
 
     private let mapStrip = MapStripView()
-    private var mapStripLink: CADisplayLink?
+    private var mapPlacement: MapPlacement?
 
-    /// Where `MapStrip` puts the map for this layout, if anywhere. A hidden
-    /// overlay (a controller is connected) has no strip, and the engine
-    /// draws its minimap in the picture as it does without one.
-    private var mapStripRect: CGRect? {
-        guard !isHidden else { return nil }
-        let layout = self.layout
-        return MapStrip.rect(band: layout.mapStripBand,
-                             controls: TouchOverlayControl.allCases.map { layout.frame(for: $0) })
-    }
-
-    /// Puts the strip where the layout has room for it and tells the engine
-    /// its size, or that there is none. The engine then records its minimap
-    /// for the strip instead of drawing it in the picture, from its next
-    /// frame. Run on every poll and after every layout.
+    /// Decides where the map goes for this layout (`MapPlacement`), puts the
+    /// strip there if that is where, and tells the engine. From every layout
+    /// pass, and from a change of `isHidden`, which lays nothing out. The
+    /// engine draws by it from its next frame.
     ///
-    /// The strip follows the player, so it is redrawn on the display's own
-    /// tick, not on the poll's quarter second. The tick starts with the first
-    /// map the engine hands over, so a session with Show Minimap off never
-    /// has one, and then runs for as long as there is a place for the strip:
-    /// when the full map closes, the strip is back with the engine's next
-    /// frame and not up to a quarter second later.
-    private func placeMapStrip() {
+    /// This is the only place the map's position is decided or told. The
+    /// engine brings on the layout pass itself when it is the one that
+    /// changed (`engineChangedGeometry`), before it draws.
+    private func placeMap() {
         if mapStrip.superview == nil {
             addSubview(mapStrip)
             sendSubviewToBack(mapStrip)
         }
-        guard let rect = mapStripRect else {
-            WoofIOS_SetMapOutside(0, 0)
+        let placement = MapPlacement.decide(layout: layout, bounds: bounds,
+                                            safeAreaInsets: safeAreaInsets, controlsHidden: isHidden)
+        if let rect = placement.strip {
+            if mapStrip.frame != rect { mapStrip.frame = rect }
+        } else {
             if mapStrip.frame != .zero { mapStrip.frame = .zero }
             if !mapStrip.isHidden { mapStrip.isHidden = true }
-            mapStripLink?.invalidate()
-            mapStripLink = nil
-            return
         }
-        if mapStrip.frame != rect { mapStrip.frame = rect }
-        WoofIOS_SetMapOutside(Float(rect.width), Float(rect.height))
-        if mapStripLink == nil, mapStrip.takeFrame() {
-            let link = CADisplayLink(target: MapStripTick(self), selector: #selector(MapStripTick.tick(_:)))
-            link.add(to: .main, forMode: .common)
-            mapStripLink = link
+        guard placement != mapPlacement else { return }
+        mapPlacement = placement
+        // The engine works in SDL-window points; the overlay is a subview of
+        // that window, so `to: nil` is the same space.
+        let corner = convert(placement.corner, to: nil)
+        var place = WoofIOS_MapPlace(corner_x: Float(corner.x), corner_y: Float(corner.y),
+                                     outside_w: Float(placement.strip?.width ?? 0),
+                                     outside_h: Float(placement.strip?.height ?? 0))
+        WoofIOS_SetMapPlace(&place)
+    }
+
+    /// Hidden (a controller or a hardware keyboard is connected) there is no
+    /// strip, shown there may be one, and hiding a view lays nothing out.
+    override var isHidden: Bool {
+        didSet {
+            guard isHidden != oldValue else { return }
+            placeMap()
         }
     }
 
-    fileprivate func mapStripTick() {
-        mapStrip.takeFrame()
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        setNeedsLayout()
+    }
+
+    /// The engine is about to draw a frame in a window or a picture that is
+    /// not the last frame's (the session's first frame, a turn, a fold, an
+    /// iPadOS window drag). Takes the picture and lays out now, so that the
+    /// controls and the map's place are this frame's when it is drawn. The
+    /// layout pass can move the picture in its turn (the half-open split),
+    /// and the engine then asks again.
+    func engineChangedGeometry(picture: CGRect) {
+        let reported = convert(picture, from: nil)
+        if !Self.sameRect(reported, enginePictureRect) {
+            enginePictureRect = reported
+        }
+        setNeedsLayout()
+        layoutIfNeeded()
+        #if DEBUG
+        updateHalfOpenMarker()
+        #endif
+    }
+
+    /// A frame changed what is shown of the map. The strip takes its lines,
+    /// which is all there is to do for most frames. When the map appeared,
+    /// went or moved, MAP goes over the minimap in the picture or back, and
+    /// the change is committed now, not on the run loop's next turn: a frame
+    /// brought in by the screen melt is shown for over a second before that
+    /// turn comes.
+    func engineShowedMap() {
+        let stripWasHidden = mapStrip.isHidden
+        if mapPlacement?.strip != nil {
+            mapStrip.takeFrame()
+        }
+        let inPicture = MinimapInPicture(rect: engineMinimapRect(), fullMapUp: WoofIOS_IsAutomapActive())
+        guard inPicture != minimapInPicture || stripWasHidden != mapStrip.isHidden else { return }
+        updateAutomapAvailability()
+        placeAutomapButton()
+        CATransaction.flush()
+    }
+
+    /// What `placeAutomapButton` last placed MAP by.
+    private struct MinimapInPicture: Equatable {
+        var rect: CGRect?
+        var fullMapUp: Bool
+    }
+
+    private var minimapInPicture: MinimapInPicture?
+
+    /// Where the engine's last frame drew its minimap in the picture, in
+    /// this view's coordinates; nil when it drew none there.
+    private func engineMinimapRect() -> CGRect? {
+        var x: Float = 0, y: Float = 0, w: Float = 0, h: Float = 0
+        guard WoofIOS_GetMinimapRect(&x, &y, &w, &h) else { return nil }
+        return convert(CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h)), from: nil)
     }
 
     // MARK: The corner minimap is the MAP button (issue #754)
@@ -683,28 +728,20 @@ final class TouchOverlayView: UIView {
 
     /// Puts MAP where `MinimapStandIn` says: over the engine's minimap while
     /// one is drawn, a disc in the same place while the full map hides it,
-    /// and where the layout has it otherwise. Run on every poll and after
+    /// and where the layout has it otherwise. Run when the engine says a
+    /// frame changed what it shows of the map (`engineShowedMap`) and after
     /// every layout, since the layout pass has just put MAP in its ordinary
-    /// place. Also tells the engine how far in from the window's corner the
-    /// minimap has to start; the engine keeps that between frames.
+    /// place.
     private func placeAutomapButton() {
         guard let map = buttons.first(where: { $0.accessibilityIdentifier == "automapButton" }) else { return }
-        let inset = safeAreaInsets
-        let origin = convert(MinimapStandIn.origin(bounds: bounds, safeAreaLeft: inset.left,
-                                                   safeAreaTop: inset.top), to: nil)
-        WoofIOS_SetMinimapOrigin(Float(origin.x), Float(origin.y))
 
-        var x: Float = 0, y: Float = 0, w: Float = 0, h: Float = 0
-        var minimap: CGRect?
-        if WoofIOS_GetMinimapRect(&x, &y, &w, &h) {
-            minimap = convert(CGRect(x: CGFloat(x), y: CGFloat(y),
-                                     width: CGFloat(w), height: CGFloat(h)), from: nil)
-        }
+        let inPicture = MinimapInPicture(rect: engineMinimapRect(), fullMapUp: WoofIOS_IsAutomapActive())
+        minimapInPicture = inPicture
         let layout = self.layout
         var frame = layout.frame(for: .automap)
         var alpha = layout.opacity(for: .automap)
         var drawsNothing = false
-        switch minimapStandIn.placement(minimap: minimap, fullMapUp: WoofIOS_IsAutomapActive(),
+        switch minimapStandIn.placement(minimap: inPicture.rect, fullMapUp: inPicture.fullMapUp,
                                         bounds: bounds) {
         case .ordinary:
             break
@@ -965,12 +1002,14 @@ final class TouchOverlayView: UIView {
     /// coordinates; `nil` until it has a window and renderer. The layout
     /// finds Doom's status bar inside it (issue #351). Until the engine
     /// answers, the layout uses the same prediction the layout editor does,
-    /// so the cluster does not jump a quarter of a second into a session.
+    /// which is what the layout editor's canvas draws.
     private var enginePictureRect: CGRect?
 
-    /// The picture moves when the window does (rotation, an iPhone Duo
-    /// folding, an iPadOS window drag) and nothing notifies the overlay, so
-    /// this rides the menu-policy poll. A change relays the controls out.
+    /// Asks the engine where its picture is. Only for a caller that has just
+    /// moved it (the half-open split) or has no frame's word yet: when the
+    /// picture moves because the window did (a turn, a fold, an iPadOS
+    /// window drag) the engine says so before it draws
+    /// (`engineChangedGeometry`). A change relays the controls out.
     private func updatePictureRect() {
         var x: Float = 0, y: Float = 0, w: Float = 0, h: Float = 0
         var reported: CGRect?
@@ -1040,7 +1079,7 @@ final class TouchOverlayView: UIView {
             button.frame = layout.frame(for: control)
             button.alpha = layout.opacity(for: control)
         }
-        placeMapStrip()
+        placeMap()
         placeAutomapButton()
         let prompt = layout.promptButtonFrames()
         promptNoButton.frame = prompt.no
@@ -1943,23 +1982,5 @@ final class OverlayButton: UIView {
         pending.work.cancel()
         pendingRelease = nil
         onPress(false)
-    }
-}
-
-/// A display link keeps its target alive; this one keeps only a weak hold on
-/// the overlay, so a link that outlived its session could not keep it.
-private final class MapStripTick: NSObject {
-    private weak var overlay: TouchOverlayView?
-
-    init(_ overlay: TouchOverlayView) {
-        self.overlay = overlay
-    }
-
-    @MainActor @objc func tick(_ link: CADisplayLink) {
-        guard let overlay else {
-            link.invalidate()
-            return
-        }
-        overlay.mapStripTick()
     }
 }

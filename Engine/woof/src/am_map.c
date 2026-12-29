@@ -2750,14 +2750,31 @@ static void AM_drawFline_Record(am_viewstate_t *am, fline_t *fl, int color)
     am_record_line(fl->a.x, ay, fl->b.x, by, color);
 }
 
+//
+// The view is sized here, before the line function is swapped, and not left
+// to AM_MiniDrawer: sizing a view ends in AM_EnableSmoothLines, which sets
+// AM_drawFline itself. Left to AM_MiniDrawer, the first frame after anything
+// about the place changed (every level's first frame, since AM_MiniStart
+// forgets the place, and every change of the place's size) had its recorder
+// replaced under it: the map was drawn into the picture's top left corner
+// and the app was handed no lines. The screen melt held that frame for over
+// a second.
 void AM_MiniRecorder(int width, int height, fixed_t scale,
                      void (*line)(int, int, int, int, int))
 {
+    const minimap_t mm = {
+        .active = true, .x = 0, .y = 0, .width = width,
+        .height = ADJUST_ASPECT_RATIO ? height * 5 / 6 : height,
+        .scale = scale};
+    if (memcmp(&mm, &minimap, sizeof(minimap_t)))
+    {
+        minimap = mm;
+        ResetViewScreenSize(&am_view[AM_VIEW_MINI]);
+    }
     void (*const draw)(am_viewstate_t *, fline_t *, int) = AM_drawFline;
     am_record_line = line;
     AM_drawFline = AM_drawFline_Record;
-    AM_MiniDrawer(0, 0, width, ADJUST_ASPECT_RATIO ? height * 5 / 6 : height,
-                  scale);
+    AM_MiniDrawer(mm.x, mm.y, mm.width, mm.height, mm.scale);
     AM_drawFline = draw;
     am_record_line = NULL;
 }

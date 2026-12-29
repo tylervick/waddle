@@ -101,8 +101,9 @@ final class MapStripScreenTests: XCTestCase {
         // minimap's centre down the path every map line takes.
         let label = app.staticTexts["mapStripLabel"]
         XCTAssertTrue(label.waitForExistence(timeout: 10), "no map strip readout")
+        // The readout has more fields after these three (`MapReadout`).
         let numbers = label.label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-        guard numbers.count == 3 else { return XCTFail("unreadable: \(label.label)") }
+        guard numbers.count >= 3 else { return XCTFail("unreadable: \(label.label)") }
         XCTAssertGreaterThan(numbers[0], 0, "no line was ever handed over: \(label.label)")
         XCTAssertGreaterThan(numbers[1], 20, "the probe square was not drawn: \(label.label)")
         XCTAssertEqual(numbers[1], numbers[2], accuracy: 2, "a square room is not square: \(label.label)")

@@ -268,12 +268,26 @@ const char *WoofIOS_DebugLevelStateNow(void);
 // after a session that opened the automap, it is that session's map's.
 const char *WoofIOS_DebugAutomapBounds(void);
 
-// Debug readout for the map outside the picture (#765): "maplines=<n>
-// square=<w>x<h>". n is the most segments one frame of this process handed
-// over. w and h are what a square of map lines comes out as through the
-// recorder, in the units of WoofIOS_GetMapLines; they must be equal, or the
-// app draws a map of the wrong shape. Reads the minimap's view as the last
-// recorded frame left it, so it is good after a session as well.
+// Debug readout for the map (#754, #765): "maplines=<n> square=<w>x<h>
+// inpicture=<a> recorded=<b> empty=<c> handovers=<d> cornermoves=<e>
+// levels=<f> unanswered=<g>".
+//
+// n is the most segments one frame of this process handed over. w and h are
+// what a square of map lines comes out as through the recorder, in the units
+// of WoofIOS_GetMapLines; they must be equal, or the app draws a map of the
+// wrong shape. Both read the minimap's view as the last recorded frame left
+// it, so they are good after a session as well.
+//
+// The rest count the last session's finished frames with a level on screen:
+// a drew the minimap in the picture, b handed it over for the app's place
+// instead, and c of those handed over no line at all, which no frame of a
+// level should (the player's arrow is lines). d is how often the map went
+// from the picture to the app's place or back, and e how often the minimap
+// in the picture changed its rect. In a session whose window never changes,
+// c, d and e are 0: the map is in one place from its first frame. f is how
+// many levels those frames were of, one after another. A seventh field,
+// unanswered=<g>, counts the frames drawn while a host was set and had not
+// yet said where the map goes; with the app's controls up it is 0.
 const char *WoofIOS_DebugMapStrip(void);
 
 // Debug/test telemetry only: what the engine sees of the overlay's input,
@@ -587,36 +601,77 @@ void WoofIOS_CountMusicUnderrun(void);
 void WoofIOS_CountSoundFontLoad(uint64_t ns);
 void WoofIOS_MarkFrameDrawn(bool in_level);
 
-// The corner minimap (#754). The engine draws it as a status bar widget near
-// the picture's top-left corner; the picture can run under a notch, a status
-// column or a rounded screen corner there, which the engine knows nothing of.
+// Where the map goes (#754, #765).
 //
-// WoofIOS_SetMinimapOrigin: the window point (the space
-// WoofIOS_GetPictureRect answers in) the minimap may not start left of or
-// above. It only ever moves the widget right and down from where the status
-// bar data puts it, and never out of the picture. Kept across sessions; call
-// it whenever the safe area or the window changes.
+// The engine draws its minimap as a status bar widget near the picture's
+// top-left corner. Two things about that are the app's to say, because only
+// it knows the window: how far in from the corner the widget has to start (a
+// notch, a status column, a rounded screen corner), and whether there is
+// room for the map outside the picture instead (the lower display of a Duo
+// standing half open, the band above the picture in an upright window), in
+// which case the widget is not drawn and each frame hands its line segments
+// over for the app to stroke. What is on the map and whether there is one at
+// all stay the engine's decisions.
 //
-// WoofIOS_GetMinimapRect: where the last frame drew the minimap, in the same
-// window points. False, leaving the outputs untouched, when that frame drew
-// none: the setting is off, strict mode is on, the WAD's own status bar has
-// no minimap, the full map is up, or no level is on screen.
-void WoofIOS_SetMinimapOrigin(float min_x, float min_y);
+// The app owns the place and the engine never draws without having asked:
+// before a session's first frame, and again before the first frame after
+// its window or its picture changed, it calls the host's `place_map` on its
+// own thread and draws only when that has returned. The host answers by
+// calling WoofIOS_SetMapPlace before it returns. So there is no frame the
+// app has not spoken for, and nothing here waits or times out. The app may
+// also call WoofIOS_SetMapPlace at any other time, when something only it
+// can see has changed (the safe area, a controller hiding the controls);
+// that applies from the next frame.
+//
+// `place_map` returns false when the app cannot answer yet (its controls
+// are not up). The engine then draws that frame as it would with no host,
+// the minimap in the picture's corner, and asks again before the next one.
+//
+// After every frame that changed what is shown of the map (it appeared,
+// went, moved, or a frame's segments are ready), the engine calls
+// `map_shown`, and the app reads WoofIOS_GetMinimapRect and
+// WoofIOS_GetMapLines. A frame the screen wipe is about to bring in counts
+// from when the wipe starts, not from when it ends.
+//
+// Main thread only, like everything here. Set the host before WoofIOS_Run
+// and clear it (NULL) after; the place is forgotten when a session starts.
+typedef struct
+{
+    // The engine's window, and the picture inside it, in window points (the
+    // space WoofIOS_GetPictureRect answers in), as the frame about to be
+    // drawn has them.
+    float window_w, window_h;
+    float picture_x, picture_y, picture_w, picture_h;
+} WoofIOS_FrameGeometry;
+
+typedef struct
+{
+    // The window point the minimap in the picture may not start left of or
+    // above. It only ever moves the widget right and down from where the
+    // status bar data puts it, and never out of the picture.
+    float corner_x, corner_y;
+    // The size, in window points, of the place the app will draw the map
+    // in; zero or less for none, which leaves the minimap in the picture.
+    float outside_w, outside_h;
+} WoofIOS_MapPlace;
+
+typedef struct
+{
+    bool (*place_map)(const WoofIOS_FrameGeometry *geometry);
+    void (*map_shown)(void);
+} WoofIOS_MapHost;
+
+void WoofIOS_SetMapHost(const WoofIOS_MapHost *host);
+void WoofIOS_SetMapPlace(const WoofIOS_MapPlace *place);
+
+// WoofIOS_GetMinimapRect: where the last frame drew the minimap, in window
+// points. False, leaving the outputs untouched, when that frame drew none:
+// the setting is off, strict mode is on, the WAD's own status bar has no
+// minimap, the full map is up, the map is outside, or no level is on screen.
 bool WoofIOS_GetMinimapRect(float *x, float *y, float *w, float *h);
 
-// The map outside the picture (#765). Where the app has room for it (the
-// lower display of a Duo standing half open, the band above the picture in
-// an upright window), the minimap is not drawn in the picture: each frame
-// that would have drawn it hands its line segments over instead, and the app
-// strokes them. What is on the map and whether there is one at all stay the
-// engine's decisions, made where they are made for the minimap in the picture.
-//
-// WoofIOS_SetMapOutside: the size, in window points, of the place the app
-// will draw the map in; zero or less for none, which puts the minimap back in
-// the picture. Kept across sessions; call it whenever the layout changes.
-//
-// WoofIOS_GetMapLines: the segments of the last finished frame, or -1 when
-// that frame recorded none (no place set, and every case in which
+// WoofIOS_GetMapLines: the segments of the last frame, or -1 when that frame
+// recorded none (no place outside, and every other case in which
 // WoofIOS_GetMinimapRect is false). Coordinates count from the place's top
 // left corner in units of 1 / WOOFIOS_MAP_LINE_SCALE of a point, already
 // clipped to it. The zoom is the minimap's own: a point shows as much map as
@@ -631,11 +686,17 @@ typedef struct
     uint8_t r, g, b, reserved;
 } WoofIOS_MapLine;
 
-void WoofIOS_SetMapOutside(float width_points, float height_points);
 int WoofIOS_GetMapLines(const WoofIOS_MapLine **lines, uint32_t *serial);
 
+// Engine-internal, d_main.c. WoofIOS_BeforeFrame: asks the host where the
+// map goes when it has to, before anything of a frame is drawn.
+// WoofIOS_MapFrameComposed: a frame is drawn and about to be brought in by a
+// screen wipe; what it shows of the map counts from now.
+void WoofIOS_BeforeFrame(void);
+void WoofIOS_MapFrameComposed(void);
+
 // Engine-internal, st_stuff.c: records the minimap for the app instead of
-// drawing it, when a place is set. `width_units` is the widget's width in
+// drawing it, when the app has a place outside. `width_units` is the widget's width in
 // status bar units, `scale` its SBARDEF scale. Nonzero if it recorded.
 int WoofIOS_RecordMinimap(int width_units, int scale, int unscaledw);
 

@@ -1234,13 +1234,13 @@ only ever runs once):
   members in a dry pass from (0, 0), where the coordinates are relative to
   the list and not places in the picture, so that pass is left as upstream
   has it. `WoofIOS_ClampMinimapOrigin` moves the widget's
-  top-left right and down to the window point the app named with
-  `WoofIOS_SetMinimapOrigin` (the safe area's corner, a margin in), never
+  top-left right and down to the window point the app named in
+  `WoofIOS_SetMapPlace` (the safe area's corner, a margin in), never
   left or up from where the status bar data put it and never out of the
   picture: upstream draws it 2 units from the picture's edge, which on a
   closed iPhone Duo on its side is under the system's status column and on
   an upright phone is against the glass. `WoofIOS_NoteMinimapDrawn` then records where, in window points;
-  `WoofIOS_MarkFrameDrawn` turns that into "the last finished frame drew a
+  the end of the frame turns that into "the last frame drew a
   minimap here", which `WoofIOS_GetMinimapRect` answers. The app lays its
   MAP button over that rect (`MinimapStandIn`), so it must be the frame's
   truth and not a prediction: the widget is absent in strict mode, with a
@@ -1261,10 +1261,16 @@ only ever runs once):
   zoom and every decision about what is on the map are the minimap's own
   code; `DrawView` skips the crosshair and the mark numbers while recording,
   the two things it draws without `AM_drawFline`. In `DrawMiniMap`, when the
-  app has set a place (`WoofIOS_SetMapOutside`), `WoofIOS_RecordMinimap`
+  app has a place outside (`WoofIOS_SetMapPlace`), `WoofIOS_RecordMinimap`
   runs in place of the #754 clamp and the drawing, in the real pass only;
-  the widget's extent is still reported. `WoofIOS_MarkFrameDrawn` makes the
-  recorded frame the one `WoofIOS_GetMapLines` answers with. Because the
+  the widget's extent is still reported. The end of the frame makes the
+  recorded frame the one `WoofIOS_GetMapLines` answers with.
+  `AM_MiniRecorder` sizes the minimap's view itself, before it swaps the
+  line function, and only then calls `AM_MiniDrawer`: sizing a view ends in
+  `AM_EnableSmoothLines`, which assigns `AM_drawFline`, so a swap made
+  first was undone on the first frame of every level and after every
+  change of the place's size, and that frame's map was drawn into the
+  picture (`docs/learnings/sizing-an-automap-view-resets-its-line-function.md`). Because the
   hook is where the widget is drawn, strict mode, a WAD's own SBARDEF and
   the full map being up switch the outside map off exactly as they switch
   the minimap off. The framebuffer's rows are shown 6/5 as tall, so with
@@ -1279,7 +1285,33 @@ only ever runs once):
   of it. On a re-vendor: anything upstream adds to `DrawView` that draws
   without `AM_drawFline` needs the same skip, or it lands in the picture's
   corner while the map is outside; and anything else upstream squashes
-  for the picture's aspect needs undoing in the recorder.
+  for the picture's aspect needs undoing in the recorder. And anything
+  upstream adds to `AM_MiniDrawer` before `DrawView` that can assign
+  `AM_drawFline` has to move into the recorder's own sizing, ahead of the
+  swap; `MapPlaceSessionTests` (UI) fails on a frame handed over with no
+  lines.
+
+- `d_main.c` `D_Display` (issues #754, #765), `#ifdef WOOF_IOS`, with
+  `WoofIOS_MapHost` in `woof_ios.c` -- two calls. `WoofIOS_BeforeFrame`,
+  before anything of a frame is drawn, asks the app where the map goes
+  whenever the window or the picture is not what it last asked about (the
+  session's first frame included), and the app answers with
+  `WoofIOS_SetMapPlace` before the call returns; the app's overlay is
+  installed and laid out from that same call. So no frame is drawn that the
+  app has not spoken for, and nothing waits, polls or times out: a session
+  that starts in a level (Continue) used to draw its first frame, and hold
+  it through the wipe, before the app's timer had installed the overlay.
+  `WoofIOS_MapFrameComposed`, after `wipe_EndScreen` and before the wipe's
+  loop, ends the map's frame early: the loop shows that frame for over a
+  second without returning to `D_DoomLoop`, and the app has to put its map
+  and its MAP button for it when the wipe starts, not when it ends.
+  `WoofIOS_MarkFrameDrawn` does the same for a frame with no wipe. The
+  place is forgotten at the start of every session (`ResetSessionCounters`).
+  `MapPlaceSessionTests` (UI) is the check, by the counts in
+  `WoofIOS_DebugMapStrip`. On a re-vendor: `WoofIOS_BeforeFrame` stays
+  ahead of `wipe_StartScreen` and of every drawer, and
+  `WoofIOS_MapFrameComposed` stays between the frame's last drawer and the
+  wipe loop.
 
 Related (not upstream files): `Scripts/build-engine.sh` passes
 `-DCMAKE_FIND_ROOT_PATH="$OUT/$platform"` in addition to
