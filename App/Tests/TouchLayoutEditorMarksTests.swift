@@ -780,7 +780,8 @@ final class TouchLayoutEditorMarksTests: XCTestCase {
     }
 
     /// Nothing names what a dragged control lines up with: the canvas has
-    /// no label at all, and no words but the buttons' own.
+    /// no label at all, and no words. The buttons' own are symbols now
+    /// (issue #712).
     func testNoLabelNamesWhatADraggedControlLinesUpWith() {
         let view = canvas()
         view.onTick = {}
@@ -792,7 +793,8 @@ final class TouchLayoutEditorMarksTests: XCTestCase {
             view.subviews.flatMap { ($0 as? UILabel).map { [$0] } ?? labels(in: $0) }
         }
         let texts = Set(labels(in: view).compactMap(\.text))
-        XCTAssertEqual(texts, Set(TouchLayoutEditorCanvas.titles.values), "the canvas says something")
+        XCTAssertEqual(labels(in: view), [], "the canvas has a label")
+        XCTAssertEqual(texts, [], "the canvas says something")
         view.endDrag()
     }
 
