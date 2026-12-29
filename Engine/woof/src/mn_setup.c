@@ -4780,12 +4780,29 @@ void MN_LeaveSetupForClose(void)
         return;
     }
 
-    if (active_thermo && setup_cancel != -1)
+    // An S_ACTION item's value from before it was changed is kept in
+    // setup_cancel by both ways of changing it: a slider held by the
+    // pointer (active_thermo, MouseResponder) and an item selected and
+    // stepped with the keys (setup_select, Choice, with no active_thermo).
+    // Each has its own Escape (the branch above and ChangeEntry); this is
+    // both, and setup_cancel is not left for the next item cancelled.
+    if (setup_cancel != -1)
     {
-        default_t *def = active_thermo->var.def;
-        *def->location.i = setup_cancel;
-        setup_cancel = -1;
+        setup_menu_t *changing = active_thermo;
+
+        if (!changing && setup_select && current_menu
+            && current_menu[set_item_on].m_flags
+                   & (S_CHOICE | S_CRITEM | S_THERMO))
+        {
+            changing = &current_menu[set_item_on];
+        }
+
+        if (changing && changing->var.def)
+        {
+            *changing->var.def->location.i = setup_cancel;
+        }
     }
+    setup_cancel = -1;
 
     SetItemOn(set_item_on);
     SetPageIndex(current_page);

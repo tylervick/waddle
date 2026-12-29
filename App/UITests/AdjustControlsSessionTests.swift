@@ -360,6 +360,82 @@ final class AdjustControlsSessionTests: XCTestCase {
         endSession(app)
     }
 
+    /// Done while a setting is being changed with the buttons is Escape for
+    /// that setting too: Helper Dogs (Options, Enemies, the first row), taken
+    /// up with USE and moved with the next-weapon button, is a change that
+    /// stands only once it is confirmed, and Done must put it back as Escape
+    /// does. (Only a slider held by a touch was put back; one changed by
+    /// the buttons kept its unconfirmed value, and the value kept for the
+    /// cancel was left behind for the next setting cancelled.)
+    @MainActor
+    func testDoneWhileASettingIsBeingChangedPutsItBack() throws {
+        let app = launch(warp: true)
+        let hud = try startSession(app)
+        waitForLevel(hud)
+        openMenu(app, hud)
+
+        /// Options, then Enemies (its seventh row), and the screen once drawn.
+        func openEnemies() throws -> SetupProbeState {
+            var state = settled(hud)
+            XCTAssertGreaterThanOrEqual(state.targets.count, 5, "the main menu reported no items: \(lastSeenStrip)")
+            point(app, state.targets[1]).tap()
+            state = waitForHUD(hud, timeout: 5) { $0.menu == "options" && $0.targets.count >= 7 }
+            XCTAssertEqual(state.menu, "options", "a tap on Options did not open it: \(lastSeenStrip)")
+            guard state.targets.count >= 7 else { throw XCTSkip("Options reported fewer than seven rows") }
+            point(app, state.targets[6]).tap()
+            _ = waitForHUD(hud, timeout: 5) { $0.menu == "setup" }
+            Thread.sleep(forTimeInterval: 1.2) // a frame for the rows, a refresh for the probe
+            return try XCTUnwrap(app.setupProbeState(), "Enemies did not open: \(lastSeenStrip)")
+        }
+        func probe(_ timeout: TimeInterval, until condition: (SetupProbeState) -> Bool) -> SetupProbeState? {
+            let deadline = Date().addingTimeInterval(timeout)
+            while true {
+                let now = app.setupProbeState()
+                if let now, condition(now) { return now }
+                if Date() >= deadline { return now }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
+
+        let before = try openEnemies()
+        let row = try XCTUnwrap(before.items.first, "Enemies reported no rows")
+        XCTAssertEqual(row.kind, "T", "the first row of Enemies is not the Helper Dogs slider")
+        XCTAssertEqual(before.cursor, 0, "the cursor did not start on Helper Dogs")
+        let original = row.value
+
+        app.buttons["useButton"].tap()
+        var now = probe(5) { $0.selecting }
+        XCTAssertEqual(now?.selecting, true, "USE did not take up Helper Dogs")
+        app.buttons["weaponNextButton"].tap()
+        now = probe(5) { $0.items.first?.value != original }
+        XCTAssertNotEqual(now?.items.first?.value, original, "the next-weapon button did not move Helper Dogs")
+        XCTAssertEqual(now?.selecting, true, "Helper Dogs is no longer being changed")
+
+        beginAdjusting(app)
+        finishAdjusting(app, hud)
+
+        app.buttons["menuButton"].tap()
+        let reopened = waitForHUD(hud, timeout: 5) { $0.menu == "main" }
+        XCTAssertEqual(reopened.menu, "main", "≡ did not open Doom's menu after Done: \(lastSeenStrip)")
+        let after = try openEnemies()
+        XCTAssertEqual(after.items.first?.value, original,
+                       "Done kept a change to Helper Dogs that was never confirmed")
+        XCTAssertFalse(after.selecting, "Helper Dogs is still being changed after Done")
+
+        // Whatever happened, leave the setting as it was found.
+        if let value = after.items.first?.value, value != original {
+            app.buttons["useButton"].tap()
+            _ = probe(5) { $0.selecting }
+            for _ in 0..<abs(value - original) {
+                app.buttons[value > original ? "weaponPrevButton" : "weaponNextButton"].tap()
+                Thread.sleep(forTimeInterval: 0.4)
+            }
+            app.buttons["useButton"].tap()
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        endSession(app)
+    }
+
     // MARK: 3 to 6 and 9 to 11. Adjusting, and play after it
 
     /// The whole of one visit: while adjusting the game stands still and a

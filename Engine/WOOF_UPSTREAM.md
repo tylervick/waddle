@@ -1320,7 +1320,10 @@ app's final link then fails with undefined `ebur128_*` symbols.
   clean slate; before it `MN_LeaveSetupForClose`, new in `mn_setup.c`, which
   leaves a setup screen as the `MENU_ESCAPE` branch of `MN_SetupResponder`
   does, because `MN_ClearMenus` alone leaves `setup_active` set and the next
-  main menu steered as that screen) and `WoofIOS_IsPlayersLevel` (`GS_LEVEL` and not
+  main menu steered as that screen; it also puts back an `S_ACTION` item
+  being changed, as both of upstream's Escapes do, the pointer's
+  (`active_thermo`) and `ChangeEntry`'s (`setup_select`), and always resets
+  `setup_cancel`) and `WoofIOS_IsPlayersLevel` (`GS_LEVEL` and not
   `demoplayback`). On a re-vendor: `M_Drawer`'s early return must stay
   after the message branch and before `MN_MenuIsShaded()`, and
   `MN_ClearMenus` must keep the reset. `AdjustControlsSessionTests` is the
