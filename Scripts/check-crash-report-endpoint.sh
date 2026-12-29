@@ -1,32 +1,49 @@
 #!/bin/bash
-# Refuses a tree, or a built Waddle.app, whose crash report address is not
-# the one it should be: the receiver's own address in a Release build, and
-# nothing at all in any other.
+# Refuses a tree, or a built Waddle.app, in which anything but the shipped
+# archive could post a crash report to the real receiver, or in which the
+# archive could not.
 #
 # The pull request that turned crash reports on (the receiver is issue #753,
-# the app's side #750) bought it. The address is one build setting,
-# WADDLE_CRASH_REPORT_URL in App/project.yml, and both ways of getting it
-# wrong are silent:
-#   - set for every configuration, a Debug build is live, and a test or a
-#     developer's simulator that taps Send files a report with the real
-#     receiver, which keeps what it is sent for 30 days;
-#   - empty, misspelt or not https in Release, the feature is dormant in the
-#     shipped build and no crash is ever reported, and nobody is told. An
-#     address on another host would send players' reports to it.
+# the app's side #750) bought it, and its review bought the second half. The
+# address is one build setting, WADDLE_CRASH_REPORT_URL, and every way of
+# getting it wrong is silent:
+#   - set in App/project.yml for every configuration, a Debug build is live,
+#     and a test or a developer's simulator that taps Send files a report
+#     with the real receiver, which keeps what it is sent;
+#   - set there for Release only, which is what that pull request first did,
+#     Scripts/profile-session.sh's Release build and Xcode's Profile action
+#     are live too, one of them on a simulator that may hold the payload a
+#     UI test planted, and a Release build has no loopback override;
+#   - missing, misspelt or not https in the archive, the shipped build is
+#     dormant and no crash is ever reported, and nobody is told. An address
+#     on another host would send players' reports to it.
+#
+# So the project sets the setting empty, once, and the address exists in one
+# place: Scripts/archive.sh passes it to the one `xcodebuild archive`.
 #
 # Usage: Scripts/check-crash-report-endpoint.sh [--tree DIR]
-#            [--release Waddle.app | --debug Waddle.app]
+#            [--print | --archive Waddle.app | --dormant Waddle.app]
 #
-# The expected address is not written here. It is read from the receiver:
-# https://<the one route in Server/crash-report-receiver/wrangler.jsonc>
-# plus the path /v1/crash-report its contract names (PATH in src/receiver.ts), so the
-# app and the receiver cannot drift apart unnoticed.
+# The expected address is not written here or anywhere in the app. It is
+# read from the receiver: https://<the one route in
+# Server/crash-report-receiver/wrangler.jsonc> plus the path /v1/crash-report
+# its contract names (PATH in src/receiver.ts), so the app and the receiver
+# cannot drift apart unnoticed.
 #
-# Always: App/project.yml sets the setting exactly twice, once empty (the
-# target's base) and once to that address, in the lines under `Release:`.
-# --release APP: the built Info.plist's WaddleCrashReportURL is that address
+# Always, on the tree:
+#   - App/project.yml sets WADDLE_CRASH_REPORT_URL exactly once, to "";
+#   - Scripts/archive.sh takes the address from this script's --print and
+#     passes it to xcodebuild;
+#   - no other script under Scripts/ (the test suites apart) and no workflow
+#     passes the setting a value. Passing it empty is allowed.
+# --print: the tree check, then the address alone on stdout.
+# --archive APP: the built Info.plist's WaddleCrashReportURL is that address
 #   (Scripts/archive.sh, on the archive about to be exported).
-# --debug APP: the built Info.plist's WaddleCrashReportURL is empty.
+# --dormant APP: the built Info.plist's WaddleCrashReportURL is empty (the
+#   unit-test job's Debug app; Scripts/profile-session.sh's Release build).
+#
+# Not covered: an archive made by hand in Xcode's Organizer is dormant, and
+# nothing here sees it. Releases are made by Scripts/archive.sh.
 #
 # It never skips. A file it cannot read, a route it cannot find or a plist
 # without the key is an error (exit 2); a wrong value is a refusal (exit 1).
@@ -40,8 +57,11 @@ TREE="$ROOT"; MODE=""; APP=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --tree) [ $# -ge 2 ] || err "--tree needs a directory"; TREE="$2"; shift 2 ;;
-        --release|--debug)
-            [ -z "$MODE" ] || err "one of --release and --debug, once"
+        --print)
+            [ -z "$MODE" ] || err "one of --print, --archive and --dormant, once"
+            MODE=print; shift ;;
+        --archive|--dormant)
+            [ -z "$MODE" ] || err "one of --print, --archive and --dormant, once"
             [ $# -ge 2 ] || err "$1 needs the path of a Waddle.app"
             MODE="${1#--}"; APP="$2"; shift 2 ;;
         *) err "unknown argument: $1" ;;
@@ -51,7 +71,8 @@ done
 CONFIG="$TREE/Server/crash-report-receiver/wrangler.jsonc"
 ENTRY="$TREE/Server/crash-report-receiver/src/receiver.ts"
 SPEC="$TREE/App/project.yml"
-for f in "$CONFIG" "$ENTRY" "$SPEC"; do
+ARCHIVER="$TREE/Scripts/archive.sh"
+for f in "$CONFIG" "$ENTRY" "$SPEC" "$ARCHIVER"; do
     [ -r "$f" ] || err "cannot read $f"
 done
 
@@ -71,45 +92,65 @@ PATH_PART="/v1/crash-report"
 grep -Fq "\"$PATH_PART\"" "$ENTRY" || err "$ENTRY no longer names the path $PATH_PART"
 EXPECTED="https://$host$PATH_PART"
 
-# App/project.yml: the base value empty, the Release value the address.
+# App/project.yml: set once, empty. Any second setting is a configuration
+# that carries something.
 if ! lines="$(grep -nE '^[[:space:]]*WADDLE_CRASH_REPORT_URL:' "$SPEC")"; then
     err "$SPEC does not set WADDLE_CRASH_REPORT_URL"
 fi
 count="$(printf '%s\n' "$lines" | wc -l | tr -d ' ')"
-[ "$count" = 2 ] || refuse "App/project.yml sets WADDLE_CRASH_REPORT_URL $count times; it must be exactly two: empty for the target, and $EXPECTED under Release.
+[ "$count" = 1 ] || refuse "App/project.yml sets WADDLE_CRASH_REPORT_URL $count times; it must be exactly once, and empty. No configuration carries the receiver's address: Scripts/archive.sh gives it to the archive alone.
 $lines"
-base="$(printf '%s\n' "$lines" | sed -n 1p)"
-release="$(printf '%s\n' "$lines" | sed -n 2p)"
-value_of() { printf '%s\n' "$1" | sed -E 's/^[0-9]+:[[:space:]]*WADDLE_CRASH_REPORT_URL:[[:space:]]*//; s/[[:space:]]+$//'; }
-[ "$(value_of "$base")" = '""' ] \
-    || refuse "App/project.yml's first WADDLE_CRASH_REPORT_URL (the target's own, which every configuration inherits) must be \"\"; it is $(value_of "$base"). Set, it makes Debug and test builds post to the live receiver."
-[ "$(value_of "$release")" = "\"$EXPECTED\"" ] \
-    || refuse "App/project.yml's Release WADDLE_CRASH_REPORT_URL must be \"$EXPECTED\" (the receiver's route and path); it is $(value_of "$release")."
-# The second one must sit under `Release:`: the nearest less-indented key
-# above it.
-release_line="${release%%:*}"
-indent="$(printf '%s\n' "$release" | sed -E 's/^[0-9]+:([[:space:]]*).*/\1/' | awk '{ print length($0) }')"
-parent="$(awk -v n="$release_line" -v ind="$indent" '
-    NR < n && $0 !~ /^[[:space:]]*(#|$)/ {
-        match($0, /^[[:space:]]*/); if (RLENGTH < ind) last = $0 }
-    END { sub(/^[[:space:]]*/, "", last); print last }' "$SPEC")"
-[ "$parent" = "Release:" ] \
-    || refuse "App/project.yml sets the receiver's address under \"$parent\", not under \"Release:\". Only a Release build may carry it."
+value="$(printf '%s\n' "$lines" | sed -E 's/^[0-9]+:[[:space:]]*WADDLE_CRASH_REPORT_URL:[[:space:]]*//; s/[[:space:]]+$//')"
+[ "$value" = '""' ] \
+    || refuse "App/project.yml's WADDLE_CRASH_REPORT_URL must be \"\"; it is $value. Set there, builds other than the shipped archive (tests, profiling, a simulator) can post to the live receiver."
 
-if [ -n "$MODE" ]; then
-    plist="$APP/Info.plist"
-    [ -r "$plist" ] || err "cannot read $plist"
-    if ! built="$(/usr/bin/plutil -extract WaddleCrashReportURL raw -o - "$plist" 2>/dev/null)"; then
-        err "$plist has no WaddleCrashReportURL string"
+# Scripts/archive.sh: the address comes from --print and goes to xcodebuild.
+# The two lines are matched as written; change them and this together.
+grep -Fq 'ENDPOINT="$("$ROOT/Scripts/check-crash-report-endpoint.sh" --print)"' "$ARCHIVER" \
+    || refuse "Scripts/archive.sh no longer takes the address from this script's --print. Without it the archive ships with crash reports off."
+grep -Eq '^[^#]*"WADDLE_CRASH_REPORT_URL=\$ENDPOINT"' "$ARCHIVER" \
+    || refuse "Scripts/archive.sh no longer passes \"WADDLE_CRASH_REPORT_URL=\$ENDPOINT\" to xcodebuild. Without it the archive ships with crash reports off."
+
+# Nothing else gives the setting a value. Comment lines are not commands.
+offenders=""
+for f in "$TREE"/Scripts/*.sh "$TREE"/.github/workflows/*.yml "$TREE"/.github/workflows/*.yaml; do
+    [ -f "$f" ] || continue
+    case "$(basename "$f")" in check-crash-report-endpoint.sh|test-*.sh) continue ;; esac
+    if hits="$(grep -nE 'WADDLE_CRASH_REPORT_URL=' "$f" | grep -vE '^[0-9]+:[[:space:]]*#')"; then
+        while IFS= read -r hit; do
+            # Empty: the whole word quoted and ending at the `=`, or an
+            # unquoted `=` followed by nothing, white space, a line
+            # continuation or an empty pair of quotes. A quote after the
+            # `=` that opens a value is not empty.
+            if printf '%s\n' "$hit" | grep -Eq "(\"WADDLE_CRASH_REPORT_URL=\"|'WADDLE_CRASH_REPORT_URL=')([[:space:]]|\$)"; then continue; fi
+            if printf '%s\n' "$hit" | grep -Eq "(^|[^\"'])WADDLE_CRASH_REPORT_URL=(\$|[[:space:]\\\\]|\"\"([[:space:]]|\$)|''([[:space:]]|\$))"; then continue; fi
+            if [ "$f" = "$ARCHIVER" ] && printf '%s\n' "$hit" | grep -Fq '"WADDLE_CRASH_REPORT_URL=$ENDPOINT"'; then continue; fi
+            offenders="$offenders
+${f#"$TREE"/}:$hit"
+        done <<EOF
+$hits
+EOF
     fi
-    if [ "$MODE" = release ]; then
-        [ "$built" = "$EXPECTED" ] \
-            || refuse "this Release app's WaddleCrashReportURL is \"$built\", not \"$EXPECTED\". Shipped like this it would report no crash, or report to the wrong place."
-    else
-        [ -z "$built" ] \
-            || refuse "this Debug app's WaddleCrashReportURL is \"$built\". A Debug build must carry none, so that no test or simulator run reaches the live receiver."
-    fi
-    echo "check-crash-report-endpoint: ok ($MODE app: \"$built\"; expected Release address $EXPECTED)"
-else
-    echo "check-crash-report-endpoint: ok (App/project.yml: empty, and $EXPECTED under Release)"
-fi
+done
+[ -z "$offenders" ] || refuse "only Scripts/archive.sh may give WADDLE_CRASH_REPORT_URL a value, and only the one from --print. Found:$offenders"
+
+case "$MODE" in
+    print)
+        printf '%s\n' "$EXPECTED" ;;
+    archive|dormant)
+        plist="$APP/Info.plist"
+        [ -r "$plist" ] || err "cannot read $plist"
+        if ! built="$(/usr/bin/plutil -extract WaddleCrashReportURL raw -o - "$plist" 2>/dev/null)"; then
+            err "$plist has no WaddleCrashReportURL string"
+        fi
+        if [ "$MODE" = archive ]; then
+            [ "$built" = "$EXPECTED" ] \
+                || refuse "this archive's WaddleCrashReportURL is \"$built\", not \"$EXPECTED\". Shipped like this it would report no crash, or report to the wrong place."
+        else
+            [ -z "$built" ] \
+                || refuse "this app's WaddleCrashReportURL is \"$built\". Only the shipped archive may carry an address: this build could post to the live receiver."
+        fi
+        echo "check-crash-report-endpoint: ok ($MODE app: \"$built\"; the archive's address is $EXPECTED)" ;;
+    *)
+        echo "check-crash-report-endpoint: ok (App/project.yml carries no address; Scripts/archive.sh gives the archive $EXPECTED)" ;;
+esac

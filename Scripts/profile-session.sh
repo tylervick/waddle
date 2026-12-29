@@ -485,12 +485,20 @@ if xcodebuild -project "$ROOT/App/Waddle.xcodeproj" -scheme Waddle \
      -configuration Release -destination "id=$UDID" -derivedDataPath "$DERIVED" \
      ${SIGNING[@]+"${SIGNING[@]}"} \
      SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WADDLE_PROFILE_HARNESS' \
+     WADDLE_CRASH_REPORT_URL= \
      ARCHS=arm64 build> "$OUT/xcodebuild.log" 2>&1; then :; else
   grep -E "error:|BUILD FAILED" "$OUT/xcodebuild.log" | head -20 >&2 || true
   die "the Release build failed; full log: $OUT/xcodebuild.log"
 fi
 APP="$DERIVED/Build/Products/$SDK_DIR/Waddle.app"
 [ -d "$APP" ] || die "the build left no app at $APP."
+# A profiling build is Release, where the crash sheet has no loopback
+# override, and it is installed over whatever the device already holds: on a
+# simulator that can be the payload a UI test planted. With the receiver's
+# address it could post that to the real receiver. It is built with none
+# (above, and the project sets none); refuse to install one that has it.
+"$ROOT/Scripts/check-crash-report-endpoint.sh" --dormant "$APP" > "$OUT/endpoint-check.log" 2>&1 \
+  || { cat "$OUT/endpoint-check.log" >&2; die "the profiling build carries a crash report address; it is not installed."; }
 BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" \
   || die "could not read the bundle identifier from $APP/Info.plist."
 

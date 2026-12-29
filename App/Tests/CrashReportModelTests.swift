@@ -241,28 +241,21 @@ final class CrashReportEndpointTests: XCTestCase {
         }
     }
 
-    /// The build setting reaches the built `Info.plist`. The tests run in a
-    /// Debug build, which must carry no address: with one, a test that
-    /// forgot its loopback override, on any leg, would send to the receiver
-    /// that keeps what it is sent. Only a Release build carries it
-    /// (`App/project.yml`), and `Scripts/check-crash-report-endpoint.sh`
-    /// reads that one from the archive.
+    /// The build setting reaches the built `Info.plist`, and a build the
+    /// tests run in carries no address, whatever its configuration: with
+    /// one, a test that forgot its loopback override, on any leg, would send
+    /// to the receiver that keeps what it is sent. Only the archive
+    /// `Scripts/archive.sh` makes carries it, and
+    /// `Scripts/check-crash-report-endpoint.sh` reads that one back.
     func testTheBuiltInfoPlistCarriesTheSetting() throws {
         let configured = try XCTUnwrap(
             Bundle.main.object(forInfoDictionaryKey: CrashReportEndpoint.infoPlistKey) as? String,
             "WaddleCrashReportURL is missing from the built Info.plist")
-        #if DEBUG
-        XCTAssertEqual(configured, "", "a Debug build carries a crash report address")
+        XCTAssertEqual(configured, "", "a build that is not the archive carries a crash report address")
         XCTAssertEqual(CrashReportEndpoint.resolve(configured: configured, testOverride: nil), .dormant)
-        #else
-        guard case .url(let url) = CrashReportEndpoint.resolve(configured: configured, testOverride: nil) else {
-            return XCTFail("WaddleCrashReportURL is not an https URL in a Release build: \(configured)")
-        }
-        XCTAssertEqual(url.scheme, "https")
-        #endif
     }
 
-    /// The address a Release build carries is one this code takes as live,
+    /// The address the archive carries is one this code takes as live,
     /// whole: scheme, host and path as written, nothing added.
     func testTheReceiversAddressIsLive() throws {
         let shipped = "https://crash.waddle.page/v1/crash-report"

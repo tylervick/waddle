@@ -51,8 +51,9 @@ developer is a crash report, and only when you choose to send one.
   game names and no identifier of you or your device. The service, which Cloudflare hosts, saves the three things you sent, with the
   time they arrived, as one entry in a private GitHub repository that only
   the developer can read, and uses them only to find and fix crashes. It
-  keeps each report for 30 days and then deletes it by itself, within about
-  an hour. As with any connection, the service sees your IP address: it
+  keeps each report for 30 days and then deletes it by itself, usually
+  within an hour or so and within a few hours when many reports arrived on
+  the same day. As with any connection, the service sees your IP address: it
   uses the address for about a minute, to limit how many reports one
   connection can send, and never saves it, with your report or anywhere
   else. It keeps no log of requests. Nothing is sent if you tap Not Now, nothing is sent in

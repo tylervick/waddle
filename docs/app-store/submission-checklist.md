@@ -378,9 +378,10 @@ existing version. The dry run only says what it would create; with
       to that sheet or to `CrashReportSender` is a change to this answer.
       `App/PrivacyInfo.xcprivacy` is unchanged by it; declaring Crash Data
       and Name there anyway would mean changing the label with it, and is
-      the owner's call. Release builds carry the receiver's address
-      (`WADDLE_CRASH_REPORT_URL` under Release in `App/project.yml`, held
-      by `Scripts/check-crash-report-endpoint.sh`); the receiver keeps a
+      the owner's call. The shipped archive, and no other build, carries
+      the receiver's address (`Scripts/archive.sh` passes
+      `WADDLE_CRASH_REPORT_URL`, held by
+      `Scripts/check-crash-report-endpoint.sh`); the receiver keeps a
       report 30 days in a private repository, which `PRIVACY.md` says. The
       owner decided on 2026-12-28 that the label stays "Data Not
       Collected" with the feature live.

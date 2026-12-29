@@ -24,7 +24,7 @@ enum CrashReportLimits {
     /// and U+FEFF, which they leave out and the receiver's `trim()` takes.
     /// Without it a pasted name of nothing but U+FEFF was a name here and
     /// empty there, so Send was offered and refused with `400` every time
-    /// (`Server/crash-report-receiver/README.md`, "One known mismatch").
+    /// (`Server/crash-report-receiver/README.md`, "The name's trimming").
     private static let nameTrim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
 
     /// The name as it is sent: trimmed, then cut to the limit. Empty

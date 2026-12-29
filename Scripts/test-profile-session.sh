@@ -33,7 +33,16 @@ cat > "$REPO/Scripts/check-engine-fresh.sh" <<'EOF'
 #!/bin/bash
 if [ -f "$(dirname "$0")/../.stale" ]; then echo "error: engine sources changed" >&2; exit 1; fi
 EOF
-chmod +x "$REPO/Scripts/check-engine-fresh.sh"
+# The same for the crash report address check: it says what it was asked,
+# and refuses when a case sets STUB_LIVE.
+cat > "$REPO/Scripts/check-crash-report-endpoint.sh" <<'EOF'
+#!/bin/bash
+echo "endpoint-check $*" >> "$CALLS"
+if [ -n "${STUB_LIVE:-}" ]; then
+  echo "check-crash-report-endpoint: this app's WaddleCrashReportURL is \"https://live.example.test/x\"" >&2; exit 1
+fi
+EOF
+chmod +x "$REPO/Scripts/check-engine-fresh.sh" "$REPO/Scripts/check-crash-report-endpoint.sh"
 # A one-lump IWAD: a vanilla 1.9 demo on skill 4 (stored 3), MAP07, 350 tics.
 python3 - "$REPO/App/Resources/GameData/freedoom2.wad" <<'PY'
 import struct, sys
@@ -568,6 +577,32 @@ NO_PHONE_CFG=1 LIST_EMPTY=1 run --new-config
   || { cat "$TMP/out" >&2; fail "--new-config trusted a listing that showed nothing"; }
 [ ! -e "$cfg" ] || fail "--new-config wrote woof.cfg on an empty listing"
 pass "--new-config never replaces a woof.cfg that is there, and needs a listing that shows it is not"
+
+# 22. A profiling build is Release, with no loopback override for the crash
+#     sheet, and is installed over whatever the device holds; on a simulator
+#     that can be a payload a UI test planted (review of pull request 773).
+#     It is built with the address explicitly empty, the built app is given
+#     to the check before any install, and an app that carries an address is
+#     never installed or recorded, on a phone or a simulator.
+run
+[ "$RC" -eq 0 ] || { cat "$TMP/out" >&2; fail "happy path exited $RC"; }
+grep '^xcodebuild' "$CALLS" | grep -q ' WADDLE_CRASH_REPORT_URL= ' \
+  || fail "the profiling build does not pass an empty WADDLE_CRASH_REPORT_URL: $(grep '^xcodebuild' "$CALLS")"
+grep -q "^endpoint-check --dormant .*Release-iphoneos/Waddle.app$" "$CALLS" \
+  || fail "the built device app was not given to the endpoint check"
+[ "$(grep -n '^endpoint-check' "$CALLS" | head -1 | cut -d: -f1)" -lt "$(grep -n 'device install app' "$CALLS" | head -1 | cut -d: -f1)" ] \
+  || fail "the endpoint check ran after the install"
+STUB_LIVE=1 run
+[ "$RC" -ne 0 ] && grep -q "carries a crash report address; it is not installed" "$TMP/out" \
+  || { cat "$TMP/out" >&2; fail "a live device build was not refused"; }
+if grep -q "device install\|xctrace record" "$CALLS"; then fail "a live device build was installed or recorded"; fi
+STUB_LIVE=1 run --simulator-plumbing-check --device "$SIM"
+[ "$RC" -ne 0 ] && grep -q "carries a crash report address; it is not installed" "$TMP/out" \
+  || { cat "$TMP/out" >&2; fail "a live simulator build was not refused"; }
+grep -q "^endpoint-check --dormant .*Release-iphonesimulator/Waddle.app$" "$CALLS" \
+  || fail "the built simulator app was not given to the endpoint check"
+if grep -q "simctl install\|xctrace record" "$CALLS"; then fail "a live simulator build was installed or recorded"; fi
+pass "a profiling build is built without the crash report address and never installed with one"
 
 # 14. LIVE, against this checkout: the seam is compiled in by exactly one
 #     symbol, and only profile-session.sh may set it. If an archive, CI or

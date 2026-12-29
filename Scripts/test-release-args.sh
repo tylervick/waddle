@@ -130,6 +130,7 @@ STUB
 cat > "$FAKE/Scripts/check-crash-report-endpoint.sh" <<STUB
 #!/bin/sh
 echo "endpoint \$*" >> "$TMP/guard.log"
+if [ "\$1" = --print ]; then echo "https://stub.example.test/v1/crash-report"; fi
 STUB
 chmod +x "$FAKE/Scripts/"*.sh "$TMP/guardbin/"*
 run_fake_archive() { env -u ASC_KEY_PATH -u ASC_KEY_ID -u ASC_ISSUER_ID \
@@ -164,8 +165,16 @@ fi
 notices --require-build tree=unset
 xcodegen generate" ] \
   || fail "expected the guards, then xcodegen; ran: $(cat "$TMP/guard.log")"
-[ "$(sed -n 4p "$TMP/guard.log" | cut -d' ' -f1)" = xcodebuild ] \
+# The archive is the one build given the crash report address, and it is the
+# one the endpoint script prints, passed whole to xcodebuild's archive.
+[ "$(sed -n 4p "$TMP/guard.log")" = "endpoint --print" ] \
+  || fail "expected the address to be asked for after xcodegen; ran: $(cat "$TMP/guard.log")"
+[ "$(sed -n 5p "$TMP/guard.log" | cut -d' ' -f1)" = xcodebuild ] \
   || fail "expected the archive after the guards; ran: $(cat "$TMP/guard.log")"
+case "$(sed -n 5p "$TMP/guard.log")" in
+  *" WADDLE_CRASH_REPORT_URL=https://stub.example.test/v1/crash-report archive") ;;
+  *) fail "the archive was not given the printed address: $(sed -n 5p "$TMP/guard.log")" ;;
+esac
 [ "$(cat "$TMP/xcodebuild.cwd")" = "$(cd "$FAKE" && pwd -P)" ] \
   || fail "the archive must run from the repo root, where App/Waddle.xcodeproj resolves; ran from: $(cat "$TMP/xcodebuild.cwd")"
 pass "a passing bundled-notices check lets archive.sh go on to the build, from the repo root"
@@ -232,7 +241,7 @@ pass "a failing feedback capture check stops archive.sh before the export"
 
 # 7g. THE CRASH REPORT ADDRESS. The same reasoning: the archive is the only
 #     Release Info.plist anything reads, so the endpoint check must be given
-#     that bundle with --release, after the other two, and its failure must
+#     that bundle with --archive, after the other two, and its failure must
 #     stop the run before the export.
 cat > "$FAKE/Scripts/check-feedback-capture-debug-only.sh" <<STUB
 #!/bin/sh
@@ -241,6 +250,7 @@ STUB
 cat > "$FAKE/Scripts/check-crash-report-endpoint.sh" <<STUB
 #!/bin/sh
 echo "endpoint \$*" >> "$TMP/guard.log"
+if [ "\$1" = --print ]; then echo "https://stub.example.test/v1/crash-report"; exit 0; fi
 exit 1
 STUB
 : > "$TMP/guard.log"; echo 0 > "$TMP/notices.status"; : > "$TMP/xcodebuild.ok"
@@ -250,8 +260,8 @@ fi
 rm -f "$TMP/xcodebuild.ok"
 [ "$(tail -n 3 "$TMP/guard.log")" = "apis $APP7F
 feedback $APP7F
-endpoint --release $APP7F" ] \
-  || fail "the endpoint check should read the archived app with --release and end the run; ran: $(cat "$TMP/guard.log")"
+endpoint --archive $APP7F" ] \
+  || fail "the endpoint check should read the archived app with --archive and end the run; ran: $(cat "$TMP/guard.log")"
 pass "a failing crash report endpoint check stops archive.sh before the export"
 
 # --- upload.sh ---------------------------------------------------------

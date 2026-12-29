@@ -27,22 +27,26 @@ refused, so the app cannot start sending more without `src/contract.ts`
 changing on purpose. The app's half is
 `App/Sources/Diagnostics/CrashReportSender.swift`; change the two together.
 
-**One known mismatch, in the name's trimming.** The receiver trims with
-JavaScript's `trim()`, the app with Swift's `.whitespacesAndNewlines`, and the
-two sets differ in three characters (review of pull request 757):
+**The name's trimming, which differs and is reconciled in the app.** The
+receiver trims with JavaScript's `trim()`, and Swift's
+`.whitespacesAndNewlines` is a different set in three characters (review of
+pull request 757):
 
-| Character | Swift trims it | JavaScript trims it |
+| Character | Swift's set trims it | JavaScript trims it |
 |---|---|---|
 | U+FEFF (byte order mark) | no | yes |
 | U+200B (zero-width space) | yes | no |
 | U+0085 (next line) | yes | no |
 
-Only the first matters. A name made of nothing but U+FEFF is not empty to
-the app, so it is sent, and is empty here, so it is answered `400` every
-time the player taps Send. A keyboard does not type one; a paste can. The
-receiver refusing a name nobody can read is right and stays. The fix belongs
-on the app's side: `CrashReportLimits.name` should also strip U+FEFF before
-it decides the name is not empty.
+Only the first matters: a name made of nothing but U+FEFF, which a paste
+can produce, would be a name to the app and empty here, so Send would be
+offered and answered `400` every time. The app therefore trims U+FEFF as
+well (`CrashReportLimits.name`, since pull request 773), so every name it
+offers to send is one this receiver finds non-empty, and a name it finds
+empty is never sent. The other two are trimmed by the app and not here,
+which only means the app sends a slightly shorter name. The receiver
+refusing a name nobody can read is right and stays. A change to either
+side's trimming has to keep that: nothing the app sends may be empty here.
 
 | Case | Status |
 |---|---|
@@ -287,9 +291,11 @@ No secret is written in any file. Before the first run:
     Worker's cron events in the Cloudflare dashboard should show a run that
     did not fail.
 
-The pull request that follows sets `WADDLE_CRASH_REPORT_URL` in
-`App/project.yml` to `https://crash.waddle.page/v1/crash-report` and finishes
-the sentence in `PRIVACY.md` (a private GitHub repository, 30 days).
+The app's side (pull request 773): `Scripts/archive.sh` gives the shipped
+archive, and no other build, this address as `WADDLE_CRASH_REPORT_URL`.
+`Scripts/check-crash-report-endpoint.sh` reads the address from `routes` in
+`wrangler.jsonc` and `PATH` in `src/receiver.ts`, so it is written nowhere
+in the app; `PRIVACY.md` says where reports are kept and for how long.
 
 ## Another destination
 

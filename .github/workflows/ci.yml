@@ -215,10 +215,11 @@ jobs:
           # in which the Debug-only feedback capture could ship (issue #689).
           # The guard itself runs on this tree at the end of this step.
           Scripts/test-check-feedback-capture-debug-only.sh
-          # Hermetic fixtures plus one live case: refuses a project spec, or
-          # a built app, whose crash report address is not the receiver's own
-          # in Release and empty everywhere else. macOS only: the app modes
-          # read a built Info.plist with plutil. The live case is this tree.
+          # Hermetic fixtures plus one live case: refuses a tree in which
+          # anything but Scripts/archive.sh gives a build the crash report
+          # receiver's address, an archive without it, and any other built
+          # app with it. macOS only: the app modes read a built Info.plist
+          # with plutil. The live case is this tree.
           Scripts/test-check-crash-report-endpoint.sh
           # Hermetic fixtures plus one live case: refuses a ci.yml whose
           # testflight job does not wait for every check job in this file, or
@@ -854,9 +855,10 @@ jobs:
           [ -n "$app" ] && [ -d "$app" ] \
             || { echo "::error::no built Waddle.app found (got \"$app\")"; exit 1; }
           Scripts/check-required-reason-apis.sh "$app"
-          # The same built app, a Debug one: it must carry no crash report
-          # address, so that no test on any leg can reach the live receiver.
-          Scripts/check-crash-report-endpoint.sh --debug "$app"
+          # The same built app: it must carry no crash report address, so
+          # that no test on any leg can reach the live receiver. Only the
+          # archive Scripts/archive.sh makes carries one.
+          Scripts/check-crash-report-endpoint.sh --dormant "$app"
 
       # What the runner had left when the leg ended, however it ended. It is
       # here for issue #415: unit-test jobs are cancelled from outside with
