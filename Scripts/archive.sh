@@ -37,7 +37,8 @@ if [ "${ARCHIVE_PRINT_ONLY:-}" = "1" ]; then
     echo "ARCHIVE: xcodebuild -project App/Waddle.xcodeproj -scheme Waddle" \
          "-destination generic/platform=iOS -configuration Release" \
          "-archivePath $ARCHIVE" \
-         "${ASC_ARGS[@]+"${ASC_ARGS[@]}"}" "${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}" "archive"
+         "${ASC_ARGS[@]+"${ASC_ARGS[@]}"}" "${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}" \
+         "<WADDLE_CRASH_REPORT_URL, from check-crash-report-endpoint.sh --print>" "archive"
     echo "EXPORT: xcodebuild -exportArchive -archivePath $ARCHIVE" \
          "-exportOptionsPlist $EXPORT_PLIST" \
          "-exportPath $ROOT/Vendor/archive/export" \
@@ -81,18 +82,30 @@ cd "$ROOT"
 # certificate when the identity is not found; Apple caps those at 2-3 per
 # account and the only cleanup is manual revocation in the portal. CI signs
 # manually with a pre-installed profile, so there is nothing to update.
+# Where this build's crash sheet sends a report (issue #750). The project
+# sets no address for any configuration, so this command line is the only
+# thing that makes a build able to post to the receiver: a profiling build,
+# a simulator build and Xcode's own Release builds stay dormant. The address
+# is read from the receiver's own configuration, and the check further down
+# reads it back out of the archive.
+ENDPOINT="$("$ROOT/Scripts/check-crash-report-endpoint.sh" --print)"
 xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
   -destination 'generic/platform=iOS' -configuration Release \
   -archivePath "$ARCHIVE" \
   "${ASC_ARGS[@]+"${ASC_ARGS[@]}"}" "${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}" \
+  "WADDLE_CRASH_REPORT_URL=$ENDPOINT" \
   archive
 # The binary about to be exported is the one Apple reads the privacy manifest
 # against: refuse it if a required-reason API it references is undeclared, or
 # a declared one is unused (issue #564).
 "$ROOT/Scripts/check-required-reason-apis.sh" "$ARCHIVE/Products/Applications/Waddle.app"
-# The feedback capture is Debug-only, and the "Data Not Collected" label
-# depends on that: refuse an archive that contains any of it (issue #689).
+# The feedback capture is Debug-only, and the App Store label, which
+# declares crash data and nothing else, depends on that: refuse an archive that contains any of it (issue #689).
 "$ROOT/Scripts/check-feedback-capture-debug-only.sh" "$ARCHIVE/Products/Applications/Waddle.app"
+# Crash reports go to the receiver's address and nowhere else, and a build
+# without it would ship with the feature silently off: refuse an archive
+# whose Info.plist says anything but that address (issue #750).
+"$ROOT/Scripts/check-crash-report-endpoint.sh" --archive "$ARCHIVE/Products/Applications/Waddle.app"
 rm -rf "$ROOT/Vendor/archive/export"
 # The export MUST use the system rsync (/usr/bin/rsync, openrsync). A Homebrew
 # rsync 3.4.x earlier on PATH makes Xcode's IPA-copy step die with

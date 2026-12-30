@@ -241,18 +241,33 @@ final class CrashReportEndpointTests: XCTestCase {
         }
     }
 
-    /// The build setting reaches the built `Info.plist`, and what it holds
-    /// is nothing or an `https` URL: no build can post over plain HTTP.
+    /// The build setting reaches the built `Info.plist`, and a build the
+    /// tests run in carries no address, whatever its configuration: with
+    /// one, a test that forgot its loopback override, on any leg, would send
+    /// to the receiver that keeps what it is sent. Only the archive
+    /// `Scripts/archive.sh` makes carries it, and
+    /// `Scripts/check-crash-report-endpoint.sh` reads that one back.
     func testTheBuiltInfoPlistCarriesTheSetting() throws {
         let configured = try XCTUnwrap(
             Bundle.main.object(forInfoDictionaryKey: CrashReportEndpoint.infoPlistKey) as? String,
             "WaddleCrashReportURL is missing from the built Info.plist")
-        if !configured.isEmpty {
-            guard case .url(let url) = CrashReportEndpoint.resolve(configured: configured, testOverride: nil) else {
-                return XCTFail("WaddleCrashReportURL is set to something that is not an https URL")
-            }
-            XCTAssertEqual(url.scheme, "https")
+        XCTAssertEqual(configured, "", "a build that is not the archive carries a crash report address")
+        XCTAssertEqual(CrashReportEndpoint.resolve(configured: configured, testOverride: nil), .dormant)
+    }
+
+    /// The address the archive carries is one this code takes as live,
+    /// whole: scheme, host and path as written, nothing added.
+    func testTheReceiversAddressIsLive() throws {
+        let shipped = "https://crash.waddle.page/v1/crash-report"
+        guard case .url(let url) = CrashReportEndpoint.resolve(configured: shipped, testOverride: nil) else {
+            return XCTFail("the receiver's address resolves to no endpoint")
         }
+        XCTAssertEqual(url.absoluteString, shipped)
+        let request = try XCTUnwrap(CrashReportSender.request(to: url, report: "r"))
+        XCTAssertEqual(request.url?.absoluteString, shipped)
+        XCTAssertEqual(request.httpMethod, "POST")
+        // A test launch aimed at it is aimed nowhere: it is not loopback.
+        XCTAssertEqual(CrashReportEndpoint.resolve(configured: shipped, testOverride: shipped), .nowhere)
     }
 }
 
@@ -348,7 +363,7 @@ final class CrashReportSenderTests: XCTestCase {
     func testTheRequestCarriesOnlyWhatTheSheetShowed() async throws {
         let report = CrashPayloadFixture.report
         let sent = await CrashReportStubProtocol.sender()
-            .send(name: "  Pinky \n", note: "on E1M3, opening the red door", report: report, to: endpoint)
+            .send(report: report, to: endpoint)
         XCTAssertTrue(sent)
 
         XCTAssertEqual(CrashReportStubProtocol.requests.count, 1)
@@ -359,8 +374,11 @@ final class CrashReportSenderTests: XCTestCase {
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
         XCTAssertEqual(Set(body.keys), ["schema", "name", "note", "report"])
         XCTAssertEqual(body["schema"] as? Int, 1)
-        XCTAssertEqual(body["name"] as? String, "Pinky")
-        XCTAssertEqual(body["note"] as? String, "on E1M3, opening the red door")
+        // No name is asked for: the member the receiver's schema still
+        // requires carries one fixed word, the same for everyone.
+        XCTAssertEqual(body["name"] as? String, "anonymous")
+        // Nor a note: the member is required and always empty.
+        XCTAssertEqual(body["note"] as? String, "")
         XCTAssertEqual((body["report"] as? String).map { Data($0.utf8) }, Data(report.utf8))
         XCTAssertLessThanOrEqual(request.body.count, 32 * 1024)
 
@@ -385,7 +403,7 @@ final class CrashReportSenderTests: XCTestCase {
     func testA2xxIsSuccess() async {
         for status in [204, 200, 299] {
             CrashReportStubProtocol.reset(.status(status))
-            let sent = await CrashReportStubProtocol.sender().send(name: "n", note: "", report: "r", to: endpoint)
+            let sent = await CrashReportStubProtocol.sender().send(report: "r", to: endpoint)
             XCTAssertTrue(sent, "\(status)")
             XCTAssertEqual(CrashReportStubProtocol.requests.count, 1)
         }
@@ -405,7 +423,7 @@ final class CrashReportSenderTests: XCTestCase {
             CrashReportStubProtocol.reset(reply)
             let started = Date()
             let sent = await CrashReportStubProtocol.sender(requestTimeout: 1, totalTimeout: 2)
-                .send(name: "n", note: "", report: "r", to: endpoint)
+                .send(report: "r", to: endpoint)
             XCTAssertFalse(sent, name)
             XCTAssertLessThan(Date().timeIntervalSince(started), 10, name)
             // Long enough for a retry or a followed redirect to show.
@@ -423,36 +441,33 @@ final class CrashReportSenderTests: XCTestCase {
     }
 
     /// 10. Dormant, or aimed at an override that is not loopback: no
-    /// request at all. Nor with a name that is only spaces.
-    func testNoRequestWithoutAnEndpointOrAName() async {
+    /// request at all.
+    func testNoRequestWithoutAnEndpoint() async {
         for endpoint in [CrashReportEndpoint.dormant, .nowhere] {
-            let sent = await CrashReportStubProtocol.sender().send(name: "n", note: "", report: "r", to: endpoint)
+            let sent = await CrashReportStubProtocol.sender().send(report: "r", to: endpoint)
             XCTAssertFalse(sent)
         }
-        let unnamed = await CrashReportStubProtocol.sender().send(name: " \n ", note: "", report: "r", to: endpoint)
-        XCTAssertFalse(unnamed)
         XCTAssertEqual(CrashReportStubProtocol.requests.count, 0)
     }
 
-    /// The limits the receiver holds: 80, 2000 and 16000, counted the
-    /// strictest way, and a body of at most 32 KB.
+    /// The limits the receiver holds for what the app still sends: a report
+    /// of at most 16000, counted the strictest way, and a body of at most
+    /// 32 KB. And the two members the receiver requires though the sheet
+    /// asks for neither: `name`, 1 to 80 characters long after its own
+    /// trimming, and `note`, which it accepts empty.
     func testTheFieldLimits() throws {
-        XCTAssertEqual(CrashReportLimits.clamp(String(repeating: "a", count: 81), to: 80).count, 80)
-        XCTAssertEqual(CrashReportLimits.clamp("abc", to: 80), "abc")
-        // Never through a character: 👍🏽 is four UTF-16 units.
-        XCTAssertEqual(CrashReportLimits.clamp("ab👍🏽", to: 5), "ab")
-        XCTAssertEqual(CrashReportLimits.name("  " + String(repeating: "n", count: 90) + "  ").count, 80)
+        let fixed = CrashReportSender.Body(report: "r")
+        XCTAssertEqual(CrashReportSender.anonymousName, "anonymous")
+        XCTAssertEqual(fixed.name, "anonymous")
+        XCTAssertEqual(fixed.note, "")
 
         let url = URL(string: "https://reports.example.com/x")!
-        let longNote = String(repeating: "é", count: 5000)
-        let request = try XCTUnwrap(CrashReportSender.request(to: url, name: "n", note: longNote, report: "r"))
+        let request = try XCTUnwrap(CrashReportSender.request(to: url, report: String(repeating: "r", count: 16_000)))
         let body = try JSONDecoder().decode(CrashReportSender.Body.self, from: try XCTUnwrap(request.httpBody))
-        XCTAssertEqual(body.note.utf16.count, 2000)
-        XCTAssertNil(CrashReportSender.request(to: url, name: "n", note: "",
-                                               report: String(repeating: "r", count: 16_001)))
-        // Within every field's limit and still too large for the body.
-        XCTAssertNil(CrashReportSender.request(to: url, name: "n", note: "",
-                                               report: String(repeating: "\u{1}", count: 16_000)))
+        XCTAssertEqual(body, CrashReportSender.Body(report: String(repeating: "r", count: 16_000)))
+        XCTAssertNil(CrashReportSender.request(to: url, report: String(repeating: "r", count: 16_001)))
+        // Within the report's limit and still too large for the body.
+        XCTAssertNil(CrashReportSender.request(to: url, report: String(repeating: "\u{1}", count: 16_000)))
     }
 }
 
@@ -648,31 +663,23 @@ final class CrashReportOfferTests: XCTestCase {
         XCTAssertNotNil(offer.raised)
     }
 
-    /// 6. Send is disabled while the name is empty or only spaces.
-    func testSendNeedsAName() throws {
+    /// 6. The sheet asks for nothing, so Send is ready as soon as the
+    /// sheet is up.
+    func testSendNeedsNothingTyped() throws {
         try plantCrash()
         let sheet = try XCTUnwrap(launch().raise(for: me))
-        XCTAssertEqual(sheet.name, "")
-        XCTAssertFalse(sheet.canSend)
-        sheet.name = "   \n"
-        XCTAssertFalse(sheet.canSend)
-        sheet.name = " Pinky"
         XCTAssertTrue(sheet.canSend)
     }
 
-    /// 5. Nothing is requested by raising the sheet, filling it in, closing
+    /// 5. Nothing is requested by raising the sheet, closing
     /// it, opening Last Crash Report, turning the switch, or relaunching.
     func testNoRequestBeforeSend() async throws {
         try plantCrash()
         var offer = launch()
         let sheet = try XCTUnwrap(offer.raise(for: me))
-        sheet.name = "Pinky"
-        sheet.note = "a note"
-        sheet.fieldsChanged()
+        XCTAssertTrue(sheet.canSend)
         offer.sheetClosed(by: me)
         let again = try XCTUnwrap(offer.sheetForLastCrash())
-        again.name = "Pinky"
-        again.fieldsChanged()
         again.stopAsking()
         offer = launch()
         offer.asks = true
@@ -687,8 +694,6 @@ final class CrashReportOfferTests: XCTestCase {
         try plantCrash()
         var offer = launch()
         let sheet = try XCTUnwrap(offer.raise(for: me))
-        sheet.name = "Pinky"
-        sheet.note = "red door"
         await sheet.send()
         XCTAssertEqual(sheet.status, .sent)
         XCTAssertEqual(sheet.statusText, "Sent. Thank you.")
@@ -698,7 +703,7 @@ final class CrashReportOfferTests: XCTestCase {
 
         let body = try JSONDecoder().decode(CrashReportSender.Body.self,
                                             from: try XCTUnwrap(CrashReportStubProtocol.requests.first).body)
-        XCTAssertEqual(body, CrashReportSender.Body(name: "Pinky", note: "red door", report: sheet.report))
+        XCTAssertEqual(body, CrashReportSender.Body(report: sheet.report))
 
         offer.sheetClosed(by: me)
         offer = launch()
@@ -719,11 +724,9 @@ final class CrashReportOfferTests: XCTestCase {
                       .redirect(to: "https://elsewhere.example.com/x"), .fail(.networkConnectionLost), .silence] {
             // Each outcome starts as a launch after a crash nobody has seen.
             defaults.removeObject(forKey: CrashReportLedger.statesKey)
-            defaults.removeObject(forKey: CrashReportLedger.nameKey)
             CrashReportStubProtocol.reset(reply)
             var offer = launch()
             let sheet = try XCTUnwrap(offer.raise(for: me))
-            sheet.name = "Pinky"
             await sheet.send()
             XCTAssertEqual(sheet.status, .failed)
             XCTAssertEqual(sheet.statusText, "Couldn't send the report. Nothing was sent. You can try again now, "
@@ -742,9 +745,7 @@ final class CrashReportOfferTests: XCTestCase {
             // The next launch offers it, and sends only on a tap.
             offer = launch()
             let second = try XCTUnwrap(offer.raise(for: me), "a failed send was not offered again")
-            XCTAssertEqual(second.name, "", "a failed send remembered the name")
             XCTAssertEqual(CrashReportStubProtocol.requests.count, 1, "retried at launch")
-            second.name = "Pinky"
             CrashReportStubProtocol.answer(.status(204))
             await second.send()
             XCTAssertEqual(second.status, .sent)
@@ -759,14 +760,12 @@ final class CrashReportOfferTests: XCTestCase {
         CrashReportStubProtocol.reset(.status(500))
         var offer = launch()
         var sheet = try XCTUnwrap(offer.raise(for: me))
-        sheet.name = "Pinky"
         await sheet.send()
         offer.sheetClosed(by: me)
 
         // A second failure at the next launch keeps it for the one after.
         offer = launch()
         sheet = try XCTUnwrap(offer.raise(for: me))
-        sheet.name = "Pinky"
         await sheet.send()
         offer.sheetClosed(by: me)
         XCTAssertNil(offer.candidate, "offered twice in one launch")
@@ -795,62 +794,40 @@ final class CrashReportOfferTests: XCTestCase {
     func testAnEndpointOfNowhereSendsNothing() async throws {
         try plantCrash()
         let sheet = try XCTUnwrap(launch(endpoint: .nowhere).raise(for: me))
-        sheet.name = "Pinky"
         await sheet.send()
         XCTAssertEqual(sheet.status, .failed)
         XCTAssertEqual(CrashReportStubProtocol.requests.count, 0)
     }
 
-    /// 11. The name is prefilled after a successful send, not after a
-    /// failed or an abandoned one; clearing the field forgets it.
-    func testTheNameIsRememberedOnlyAfterASend() async throws {
+    /// 11. Reports are anonymous on the device too: after an abandoned
+    /// sheet, a failed send and a sent one, the app has kept what became
+    /// of each crash and nothing else.
+    func testOnlyWhatBecameOfEachCrashIsKeptOnTheDevice() async throws {
         try plantCrash()
         // Abandoned.
         var offer = launch()
-        var sheet = try XCTUnwrap(offer.raise(for: me))
-        sheet.name = "Abandoned"
-        sheet.fieldsChanged()
+        XCTAssertNotNil(offer.raise(for: me))
         offer.sheetClosed(by: me)
-        XCTAssertEqual(try XCTUnwrap(launch().sheetForLastCrash()).name, "")
 
         // Failed.
         CrashReportStubProtocol.reset(.status(500))
-        sheet = try XCTUnwrap(launch().sheetForLastCrash())
-        sheet.name = "Failed"
+        var sheet = try XCTUnwrap(launch().sheetForLastCrash())
         await sheet.send()
-        XCTAssertEqual(try XCTUnwrap(launch().sheetForLastCrash()).name, "")
+        XCTAssertEqual(sheet.status, .failed)
 
-        // Sent: trimmed, as it was sent.
+        // Sent.
         CrashReportStubProtocol.reset(.status(204))
         sheet = try XCTUnwrap(launch().sheetForLastCrash())
-        sheet.name = "  Pinky "
         await sheet.send()
+        XCTAssertEqual(sheet.status, .sent)
         try plantCrash(at: 60)
         offer = launch()
-        sheet = try XCTUnwrap(offer.raise(for: me))
-        XCTAssertEqual(sheet.name, "Pinky")
+        XCTAssertNotNil(offer.raise(for: me))
 
-        // Changed without sending: the remembered one stays.
-        sheet.name = "Pink"
-        sheet.fieldsChanged()
-        XCTAssertEqual(try XCTUnwrap(launch().sheetForLastCrash()).name, "Pinky")
-
-        // Cleared: it is forgotten, with no send.
-        sheet.name = ""
-        sheet.fieldsChanged()
-        XCTAssertEqual(try XCTUnwrap(launch().sheetForLastCrash()).name, "")
-        XCTAssertNil(defaults.string(forKey: CrashReportLedger.nameKey))
-    }
-
-    /// The fields stop accepting text at the receiver's limits.
-    func testTheFieldsStopAtTheirLimits() throws {
-        try plantCrash()
-        let sheet = try XCTUnwrap(launch().raise(for: me))
-        sheet.name = String(repeating: "n", count: 200)
-        sheet.note = String(repeating: "x", count: 5000)
-        sheet.fieldsChanged()
-        XCTAssertEqual(sheet.name.count, 80)
-        XCTAssertEqual(sheet.note.count, 2000)
+        let kept = try XCTUnwrap(defaults.persistentDomain(forName: suite))
+        XCTAssertEqual(Set(kept.keys), [CrashReportLedger.statesKey])
+        let states = try XCTUnwrap(kept[CrashReportLedger.statesKey] as? [String: String])
+        XCTAssertEqual(Set(states.values), ["sent", "offered"])
     }
 
     /// 12. Last Crash Report has a crash to open only when one is stored,
