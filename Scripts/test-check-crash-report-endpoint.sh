@@ -148,6 +148,20 @@ done
 t="$(make_tree workflow "$EMPTY")"
 printf 'jobs:\n  build:\n    steps:\n      - run: xcodebuild build WADDLE_CRASH_REPORT_URL=%s\n' "$ADDRESS" > "$t/.github/workflows/ci.yml"
 expect 1 ".github/workflows/ci.yml:4:" "refused in a workflow" -- --tree "$t"
+# 4a. The other places that hold a build command (the review of pull request
+#     773: the scan read only Scripts/*.sh and the workflows). A Python
+#     script, mise.toml and .revyl's configuration, whose xcodebuild line
+#     builds the app a cloud device runs.
+t="$(make_tree python "$EMPTY")"
+printf 'import subprocess\nsubprocess.run(["xcodebuild", "build", "WADDLE_CRASH_REPORT_URL=%s"])\n' "$ADDRESS" > "$t/Scripts/build-thing.py"
+expect 1 "Scripts/build-thing.py:2:" "refused in a Python script" -- --tree "$t"
+t="$(make_tree mise "$EMPTY")"
+printf '[tasks.test]\nrun = """\nxcodebuild -scheme Waddle WADDLE_CRASH_REPORT_URL=%s test\n"""\n' "$ADDRESS" > "$t/mise.toml"
+expect 1 "mise.toml:3:" "refused in mise.toml" -- --tree "$t"
+t="$(make_tree revyl "$EMPTY")"
+mkdir -p "$t/.revyl"
+printf 'build:\n  commands:\n    - xcodebuild -scheme Waddle -configuration Debug WADDLE_CRASH_REPORT_URL=%s\n' "$ADDRESS" > "$t/.revyl/config.yaml"
+expect 1 ".revyl/config.yaml:3:" "refused in .revyl/config.yaml" -- --tree "$t"
 # archive.sh itself may pass only the printed one.
 t="$(make_tree archive-literal "$EMPTY")"
 echo "xcodebuild build WADDLE_CRASH_REPORT_URL=$ADDRESS" >> "$t/Scripts/archive.sh"
@@ -158,7 +172,14 @@ expect 1 "Scripts/archive.sh:" "a second, literal address in archive.sh is refus
 t="$(make_tree empties "$EMPTY")"
 printf '#!/bin/bash\nxcodebuild build WADDLE_CRASH_REPORT_URL=\nxcodebuild build WADDLE_CRASH_REPORT_URL= ARCHS=arm64\nxcodebuild build "WADDLE_CRASH_REPORT_URL="\nxcodebuild build WADDLE_CRASH_REPORT_URL="" ARCHS=arm64\nxcodebuild build WADDLE_CRASH_REPORT_URL=\\\n  ARCHS=arm64\n' > "$t/Scripts/other-build.sh"
 echo "echo WADDLE_CRASH_REPORT_URL=$ADDRESS" > "$t/Scripts/test-something.sh"
-expect 0 "carries no address" "the setting passed empty, and a test suite's text, are allowed" -- --tree "$t"
+# Nor the same in the other places, a comment in any of them, or a binary
+# that happens to hold the bytes.
+mkdir -p "$t/.revyl"
+printf 'build:\n  # WADDLE_CRASH_REPORT_URL=%s would make this build live\n  commands:\n    - xcodebuild build WADDLE_CRASH_REPORT_URL=\n' "$ADDRESS" > "$t/.revyl/config.yaml"
+printf '[tasks.test]\n# WADDLE_CRASH_REPORT_URL=%s\nrun = "xcodebuild test WADDLE_CRASH_REPORT_URL= ARCHS=arm64"\n' "$ADDRESS" > "$t/mise.toml"
+printf '# WADDLE_CRASH_REPORT_URL=%s\nprint("no build here")\n' "$ADDRESS" > "$t/Scripts/build-thing.py"
+printf 'WADDLE_CRASH_REPORT_URL=%s\000\001\n' "$ADDRESS" > "$t/Scripts/a-binary"
+expect 0 "carries no address" "the setting passed empty, a comment, a binary and a test suite's text are allowed" -- --tree "$t"
 
 # 5. THE THIRD SILENT FAILURE: archive.sh no longer gives the archive the
 #    address, so the shipped build is dormant.

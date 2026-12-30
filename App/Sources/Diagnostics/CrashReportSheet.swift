@@ -3,8 +3,8 @@ import SwiftUI
 /// "Waddle closed unexpectedly": the form a crash report is sent from
 /// (issue #750).
 ///
-/// A report is anonymous: the sheet asks for no name, and nothing sent says
-/// who the player is. The App Store label declares it as Crash Data, not
+/// A report is anonymous: the sheet has nothing to type in, no name and no
+/// note, and nothing sent says who the player is. The App Store label declares it as Crash Data, not
 /// linked to the player, and the sheet is what keeps that true and plain:
 /// the report is shown whole and is the exact text sent, one line names
 /// everything Send transmits, and nothing leaves without a tap on Send.
@@ -15,16 +15,12 @@ struct CrashReportSheet: View {
 
     static let title = "Waddle closed unexpectedly"
     static let introduction = "iOS saved a report of what the app was doing. You can send it to Waddle's developer. Nothing has been sent, and nothing is sent unless you tap Send."
-    static let notePlaceholder = "What were you doing? (optional)"
-    static let whatIsSent = "Send transmits your note and the report above to Waddle's developer, and nothing else. It does not say who you are."
+    static let whatIsSent = "Send transmits the report above to Waddle's developer, and nothing else. It does not say who you are."
     /// How long "Sent. Thank you." stays up before the sheet closes.
     static let sentLinger: Duration = .milliseconds(1500)
 
-    @FocusState private var noteIsFocused: Bool
     /// Send succeeded while this sheet was up.
     @State private var sentHere = false
-
-    private var fieldsAreLocked: Bool { model.isSending || model.status == .sent }
 
     var body: some View {
         ScrollView {
@@ -52,14 +48,6 @@ struct CrashReportSheet: View {
                     .frame(maxHeight: 260)
                     .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 8))
                 }
-
-                TextField(Self.notePlaceholder, text: $model.note, axis: .vertical)
-                    .lineLimit(2...6)
-                    .textFieldStyle(.roundedBorder)
-                    .submitLabel(.done)
-                    .focused($noteIsFocused)
-                    .disabled(fieldsAreLocked)
-                    .accessibilityIdentifier("crashReportNote")
 
                 if let status = model.statusText {
                     Text(status)
@@ -104,22 +92,11 @@ struct CrashReportSheet: View {
             }
             .padding(Theme.Spacing.base)
         }
-        .scrollDismissesKeyboard(.interactively)
         .background(Color.appBackground)
         .accessibilityIdentifier("crashReportSheet")
         // A send in flight finishes or fails with the sheet still up, so
         // the player sees which.
         .interactiveDismissDisabled(model.isSending)
-        .onChange(of: model.note) {
-            // A field that grows downward takes Return as a new line, and
-            // the keyboard would stay over Send. Return ends the note here;
-            // a pasted note keeps its lines.
-            if noteIsFocused, model.note.hasSuffix("\n") {
-                model.note.removeLast()
-                noteIsFocused = false
-            }
-            model.fieldsChanged()
-        }
         // Only a report sent from this sheet closes it: one already sent,
         // opened again from About, stays to be read. The wait is the view's
         // own task, so a sheet closed by hand in the meantime takes it along

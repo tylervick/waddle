@@ -110,31 +110,8 @@ final class CrashReportTests: XCTestCase {
         XCTAssertFalse(send(app).waitForExistence(timeout: seconds), message, file: file, line: line)
     }
 
-    @MainActor
-    private func enter(_ text: String, into identifier: String, in app: XCUIApplication,
-                      file: StaticString = #filePath, line: UInt = #line) {
-        let field = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "\(identifier) missing", file: file, line: line)
-        if !field.isHittable { app.swipeUp() }
-        field.tap()
-        // Return ends the note and takes the keyboard off the buttons.
-        field.typeText(text + "\n")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5),
-                      "Return left the keyboard up", file: file, line: line)
-    }
-
-    /// Whether the sheet's note field holds `text`. An empty field's value
-    /// is its placeholder.
-    @MainActor
-    private func noteHolds(_ text: String, in app: XCUIApplication,
-                           file: StaticString = #filePath, line: UInt = #line) -> Bool {
-        let field = app.descendants(matching: .any).matching(identifier: "crashReportNote").firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "crashReportNote missing", file: file, line: line)
-        return (field.value as? String) == text
-    }
-
-    /// Brings a button of the sheet into reach (the keyboard covers the
-    /// sheet's lower half) and taps it.
+    /// Brings a button of the sheet into reach (a short screen leaves the
+    /// sheet's lower buttons below its edge) and taps it.
     @MainActor
     private func tapSheetButton(_ identifier: String, in app: XCUIApplication,
                                 file: StaticString = #filePath, line: UInt = #line) {
@@ -184,10 +161,10 @@ final class CrashReportTests: XCTestCase {
     // MARK: Tests
 
     /// 5, 3, 6, 7, 8, 12. No connection is made by launching, the sheet
-    /// appearing, typing a note, leaving and returning, Not Now,
+    /// appearing, leaving and returning, Not Now,
     /// relaunching, opening Last Crash Report or Don't Ask Again. Send makes
-    /// exactly one, carrying the note and the text on the sheet. The sheet
-    /// asks for no name.
+    /// exactly one, carrying the text on the sheet. The sheet asks for no
+    /// name and no note: it has nothing to type in.
     @MainActor
     func testNothingIsSentUntilSendAndThenOneRequest() throws {
         var app = try launch(.atLaunch, endpoint: server.url)
@@ -199,16 +176,17 @@ final class CrashReportTests: XCTestCase {
         XCTAssertTrue(reportText.waitForExistence(timeout: 5))
         XCTAssertEqual(reportText.label, Self.report)
         XCTAssertTrue(app.staticTexts["Waddle closed unexpectedly"].exists)
-        XCTAssertTrue(app.staticTexts["Send transmits your note and the report above to Waddle's developer, and nothing else. It does not say who you are."].exists)
+        XCTAssertTrue(app.staticTexts["Send transmits the report above to Waddle's developer, and nothing else. It does not say who you are."].exists)
 
-        // 6. Reports are anonymous: the sheet has no name field, its one
-        // field is the note, and Send is ready without anything typed.
-        XCTAssertFalse(app.textFields["crashReportName"].exists, "the sheet asks for a name")
+        // 6. Reports are anonymous: the sheet has nothing to type in, no
+        // name and no note, and Send is ready as it stands.
         let sheet = app.scrollViews["crashReportSheet"]
-        XCTAssertEqual(sheet.textFields.count + sheet.textViews.count, 1, "the sheet has a field besides the note")
-        XCTAssertTrue(send(app).isEnabled, "Send is disabled before anything is typed")
-        enter("opening the red door", into: "crashReportNote", in: app)
-        assertNothingSent("typing a note")
+        XCTAssertTrue(sheet.exists)
+        XCTAssertEqual(sheet.textFields.count + sheet.textViews.count + sheet.secureTextFields.count, 0,
+                       "the sheet has a field to type in")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "crashReportName").firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "crashReportNote").firstMatch.exists)
+        XCTAssertTrue(send(app).isEnabled, "Send is disabled on a fresh sheet")
 
         XCUIDevice.shared.press(.home)
         sleep(3)
@@ -227,11 +205,9 @@ final class CrashReportTests: XCTestCase {
         assertNoSheet(app, "a crash already offered was offered again")
         assertNothingSent("relaunching")
 
-        // 12. Last Crash Report opens the same sheet, with nothing kept
-        // from the abandoned one.
+        // 12. Last Crash Report opens the same sheet.
         openLastCrashReport(app)
         XCTAssertEqual(app.staticTexts["crashReportText"].label, Self.report)
-        XCTAssertFalse(noteHolds("opening the red door", in: app), "an abandoned sheet's note was remembered")
         assertNothingSent("opening Last Crash Report")
 
         tapSheetButton("crashReportDontAsk", in: app)
@@ -244,8 +220,7 @@ final class CrashReportTests: XCTestCase {
         // Send: one request.
         app.buttons["lastCrashReportRow"].tap()
         waitForSheet(app, "Last Crash Report opened no sheet with the switch off")
-        enter("opening the red door", into: "crashReportNote", in: app)
-        assertNothingSent("filling in the sheet again")
+        assertNothingSent("opening the sheet again")
         tapSheetButton("crashReportSend", in: app)
         XCTAssertTrue(app.staticTexts["Sent. Thank you."].waitForExistence(timeout: 20),
                       "the sheet never said the report was sent")
@@ -268,7 +243,8 @@ final class CrashReportTests: XCTestCase {
         XCTAssertEqual(body["schema"] as? Int, 1)
         // The fixed word the receiver's schema still requires; no name is asked for.
         XCTAssertEqual(body["name"] as? String, "anonymous")
-        XCTAssertEqual(body["note"] as? String, "opening the red door")
+        // Nor a note: the member is required and always empty.
+        XCTAssertEqual(body["note"] as? String, "")
         XCTAssertEqual((body["report"] as? String).map { Data($0.utf8) }, Data(Self.report.utf8))
 
         // 8. Sent is spent: the sheet can be read again, not sent again.
@@ -277,8 +253,6 @@ final class CrashReportTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["crashReportStatus"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["crashReportStatus"].label, "Sent. Thank you.")
         XCTAssertFalse(send(app).isEnabled, "Send can be tapped twice for one crash")
-        // 11. And nothing typed was kept.
-        XCTAssertFalse(noteHolds("opening the red door", in: app), "a sent report's note was kept")
         XCTAssertEqual(server.connectionCount, 1)
     }
 

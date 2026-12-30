@@ -4,20 +4,8 @@ import Foundation
 /// (issue #753). Change them together.
 enum CrashReportLimits {
     static let schema = 1
-    static let maxNoteLength = 2000
     static let maxReportLength = 16_000
     static let maxBodyBytes = 32 * 1024
-
-    /// `text` cut to at most `limit` UTF-16 code units, never through the
-    /// middle of a character. UTF-16 because it is the largest of the ways
-    /// a receiver might count a string's length (code units, code points,
-    /// characters), so text that passes here passes any of them.
-    static func clamp(_ text: String, to limit: Int) -> String {
-        guard text.utf16.count > limit else { return text }
-        var cut = text
-        while cut.utf16.count > limit { cut.removeLast() }
-        return cut
-    }
 }
 
 /// Sends one crash report: one HTTPS POST per call, and nothing else, ever
@@ -30,13 +18,18 @@ enum CrashReportLimits {
 /// or one carrying anything that says who sent it, would make the label and
 /// `PRIVACY.md` untrue.
 struct CrashReportSender: Sendable {
-    /// The whole body. No other member is ever added: what is sent is what
-    /// the sheet showed, and `name`.
+    /// The whole body. No other member is ever added. The report is the one
+    /// thing a player sends, and it is the text the sheet showed; `name` and
+    /// `note` are there only because the receiver's schema 1 requires all
+    /// four members, and they are the same in every report.
     struct Body: Codable, Equatable {
         var schema = CrashReportLimits.schema
         /// Always `anonymousName`.
         var name = CrashReportSender.anonymousName
-        let note: String
+        /// Always empty: the sheet has no field to type in. The receiver
+        /// requires the member and accepts it empty
+        /// (`Server/crash-report-receiver/src/contract.ts`).
+        var note = ""
         let report: String
     }
 
@@ -63,11 +56,9 @@ struct CrashReportSender: Sendable {
     ]) { _, new in new }
 
     /// The request for one report, or nil when it would break the contract
-    /// (a body over the size limit, which the sheet's field limits already
-    /// rule out).
-    static func request(to url: URL, note: String, report: String) -> URLRequest? {
-        let body = Body(note: CrashReportLimits.clamp(note, to: CrashReportLimits.maxNoteLength),
-                        report: report)
+    /// (a report over its limit, which `CrashReportText` never makes).
+    static func request(to url: URL, report: String) -> URLRequest? {
+        let body = Body(report: report)
         guard report.utf16.count <= CrashReportLimits.maxReportLength,
               let data = try? JSONEncoder().encode(body),
               data.count <= CrashReportLimits.maxBodyBytes else { return nil }
@@ -82,9 +73,9 @@ struct CrashReportSender: Sendable {
     /// Makes the one request. True for any `2xx`; false for everything
     /// else: another status, a redirect, a timeout, any transport error, or
     /// an endpoint that is not a URL to send to.
-    func send(note: String, report: String, to endpoint: CrashReportEndpoint) async -> Bool {
+    func send(report: String, to endpoint: CrashReportEndpoint) async -> Bool {
         guard case .url(let url) = endpoint,
-              let request = Self.request(to: url, note: note, report: report) else { return false }
+              let request = Self.request(to: url, report: report) else { return false }
         let configuration = LinkDownloader.hardened(makeConfiguration())
         configuration.httpAdditionalHeaders = Self.requestHeaders
         configuration.timeoutIntervalForRequest = requestTimeout

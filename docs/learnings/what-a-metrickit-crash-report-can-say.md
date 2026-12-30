@@ -101,9 +101,10 @@ answers). "Not linked" and `PRIVACY.md` hold only while a report is
 anonymous and sent by the player's own tap. In code that means: one request
 per tap of Send and no other (`CrashReportSender`), no retry and no queue, no
 redirect followed, nothing in the body but `schema`, `name`, `note` and
-`report`, `name` always the fixed word "anonymous" (the sheet asks for no
-name; the receiver's schema 1 still requires the member), the report on the
-sheet byte for byte, and no identifier of the device or the install
+`report`, `name` always the fixed word "anonymous" and `note` always empty
+(the sheet asks for neither and has nothing to type in; the receiver's
+schema 1 still requires both members), the report on the sheet byte for
+byte, and no identifier of the device or the install
 anywhere. `CrashReportModelTests`
 and the UI class `CrashReportTests` (a listener on loopback that counts
 connections) hold each of them.

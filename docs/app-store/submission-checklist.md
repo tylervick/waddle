@@ -371,16 +371,19 @@ existing version. The dry run only says what it would create; with
 
       The crash report sheet (#750) is the one thing the app sends to the
       developer, and it is what the label declares. "Not linked" is true
-      because a report is anonymous: the sheet asks for no name, the body
-      holds only the player's optional note and the report shown on the
-      sheet (its `name` member is the fixed word "anonymous", which the
-      receiver's schema still requires), and no identifier of the player,
+      because a report is anonymous: the sheet asks for no name and no
+      note and has nothing to type in, the body holds only the report shown
+      on the sheet (its `name` member is the fixed word "anonymous" and its
+      `note` member is empty, both of which the receiver's schema still
+      requires), and no identifier of the player,
       the device or the install is sent or kept; the receiver uses the IP
       address for about a minute to limit requests and never saves it. It
       is not used for tracking, nor for advertising, marketing or any
       purpose but fixing the crash, and it is sent only by a tap on Send,
-      each time. What would make the label untrue: an identifier, a name
-      or contact field, a retry the player did not start, an "always send"
+      each time. Crash Data is the whole of it: with no note there is no
+      text of the player's own, so no Other User Content (the owner's
+      decision of 2026-12-29). What would make the label untrue: an
+      identifier, a name, note or contact field, a retry the player did not start, an "always send"
       setting, anything sent that the sheet did not show. A change to that
       sheet or to `CrashReportSender` is a change to this answer. The
       shipped archive, and no other build, carries the receiver's address

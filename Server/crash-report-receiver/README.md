@@ -27,19 +27,21 @@ refused, so the app cannot start sending more without `src/contract.ts`
 changing on purpose. The app's half is
 `App/Sources/Diagnostics/CrashReportSender.swift`; change the two together.
 
-**The name, which the app no longer asks for.** Reports are anonymous
-since pull request 773: the crash sheet has no name field, and the app sends
-the fixed word `anonymous` as `name` in every report
-(`CrashReportSender.anonymousName`), because this receiver still requires
-the member and answers `400` without it. So the stored reports all read
-"anonymous" under Name, and the receiver's trimming of the name, which
-differs from Swift's in three characters (review of pull request 757), no
-longer meets anything a player typed.
+**The name and the note, which the app no longer asks for.** Reports are
+anonymous since pull request 773: the crash sheet has nothing to type in.
+This receiver still requires both members, so the app sends the fixed word
+`anonymous` as `name` (`CrashReportSender.anonymousName`; without the member
+the answer is `400`) and an empty string as `note`, which the contract
+accepts. So the stored reports all read "anonymous" under Name and have no
+note, and the receiver's trimming of the name, which differs from Swift's in
+three characters (review of pull request 757), no longer meets anything a
+player typed.
 
-Removing the member is a change to this receiver, and its order matters:
-the receiver must first accept a report both with and without `name`, and
-be deployed, before any build of the app stops sending it. A build already
-on a phone keeps sending the member for as long as it is installed.
+Removing the two members is a change to this receiver, and its order
+matters: the receiver must first accept a report with and without `name`
+and `note`, and be deployed, before any build of the app stops sending
+them. A build already on a phone keeps sending both for as long as it is
+installed.
 
 | Case | Status |
 |---|---|

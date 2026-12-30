@@ -34,8 +34,12 @@
 #   - App/project.yml sets WADDLE_CRASH_REPORT_URL exactly once, to "";
 #   - Scripts/archive.sh takes the address from this script's --print and
 #     passes it to xcodebuild;
-#   - no other script under Scripts/ (the test suites apart) and no workflow
-#     passes the setting a value. Passing it empty is allowed.
+#   - nothing else that builds the app passes the setting a value: no other
+#     file under Scripts/ (shell, Python or anything else; the test suites
+#     apart), no workflow, not mise.toml and not .revyl/'s configuration,
+#     which holds an xcodebuild line of its own. Passing it empty is
+#     allowed. A build made from one of those is not the unit-test job's,
+#     so --dormant would never see it.
 # --print: the tree check, then the address alone on stdout.
 # --archive APP: the built Info.plist's WaddleCrashReportURL is that address
 #   (Scripts/archive.sh, on the archive about to be exported).
@@ -111,12 +115,17 @@ grep -Fq 'ENDPOINT="$("$ROOT/Scripts/check-crash-report-endpoint.sh" --print)"' 
 grep -Eq '^[^#]*"WADDLE_CRASH_REPORT_URL=\$ENDPOINT"' "$ARCHIVER" \
     || refuse "Scripts/archive.sh no longer passes \"WADDLE_CRASH_REPORT_URL=\$ENDPOINT\" to xcodebuild. Without it the archive ships with crash reports off."
 
-# Nothing else gives the setting a value. Comment lines are not commands.
+# Nothing else gives the setting a value. Comment lines are not commands;
+# shell, Python, YAML and TOML all write them with `#`. Every place that
+# holds a build command is read: the review of pull request 773 found the
+# first form of this loop read only Scripts/*.sh and the workflows.
 offenders=""
-for f in "$TREE"/Scripts/*.sh "$TREE"/.github/workflows/*.yml "$TREE"/.github/workflows/*.yaml; do
+for f in "$TREE"/Scripts/* "$TREE"/.github/workflows/*.yml "$TREE"/.github/workflows/*.yaml \
+         "$TREE"/mise.toml "$TREE"/.mise.toml "$TREE"/.revyl/*.yaml "$TREE"/.revyl/*.yml; do
     [ -f "$f" ] || continue
-    case "$(basename "$f")" in check-crash-report-endpoint.sh|test-*.sh) continue ;; esac
-    if hits="$(grep -nE 'WADDLE_CRASH_REPORT_URL=' "$f" | grep -vE '^[0-9]+:[[:space:]]*#')"; then
+    case "${f#"$TREE"/}" in Scripts/check-crash-report-endpoint.sh|Scripts/test-*.sh) continue ;; esac
+    # -I: a binary under Scripts/ is not a build command.
+    if hits="$(grep -InE 'WADDLE_CRASH_REPORT_URL=' "$f" | grep -vE '^[0-9]+:[[:space:]]*#')"; then
         while IFS= read -r hit; do
             # Empty: the whole word quoted and ending at the `=`, or an
             # unquoted `=` followed by nothing, white space, a line
@@ -132,7 +141,7 @@ $hits
 EOF
     fi
 done
-[ -z "$offenders" ] || refuse "only Scripts/archive.sh may give WADDLE_CRASH_REPORT_URL a value, and only the one from --print. Found:$offenders"
+[ -z "$offenders" ] || refuse "only Scripts/archive.sh may give WADDLE_CRASH_REPORT_URL a value, and only the one from --print. A build made with it set could post to the live receiver. Found:$offenders"
 
 case "$MODE" in
     print)

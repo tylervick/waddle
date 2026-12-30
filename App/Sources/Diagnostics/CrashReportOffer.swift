@@ -246,7 +246,7 @@ final class CrashReportOffer {
     }
 }
 
-/// One crash sheet: the fields, and the one thing that sends (issue #750).
+/// One crash sheet: the report, and the one thing that sends (issue #750).
 @MainActor
 @Observable
 final class CrashReportSheetModel: Identifiable {
@@ -261,7 +261,6 @@ final class CrashReportSheetModel: Identifiable {
     static let sentText = "Sent. Thank you."
 
     let crash: StoredCrash
-    var note = ""
     private(set) var status: Status
     @ObservationIgnored private let offer: CrashReportOffer
 
@@ -288,18 +287,12 @@ final class CrashReportSheetModel: Identifiable {
         }
     }
 
-    /// Holds the note to what the receiver accepts.
-    func fieldsChanged() {
-        let clampedNote = CrashReportLimits.clamp(note, to: CrashReportLimits.maxNoteLength)
-        if clampedNote != note { note = clampedNote }
-    }
-
     /// The player tapped Send: one request. A failure is kept as a failure
     /// and nothing tries again until the player does.
     func send() async {
         guard canSend else { return }
         status = .sending
-        let succeeded = await offer.sender.send(note: note, report: report, to: offer.endpoint)
+        let succeeded = await offer.sender.send(report: report, to: offer.endpoint)
         if succeeded {
             offer.ledger.set(.sent, for: crash.key)
             status = .sent
