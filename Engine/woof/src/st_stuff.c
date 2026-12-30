@@ -1797,23 +1797,6 @@ static void DrawMiniMap(int x1, int y1, int *x2, int *y2, boolean dry,
     x1 = WideShiftX(x1, elem->alignment);
     y1 = AdjustY(y1, height, elem->alignment);
 
-#ifdef WOOF_IOS
-    // Waddle patch (#754): the app names the window point the minimap may
-    // not start left of or above (a notch, a rounded screen corner), and
-    // reads back where it was drawn so that a tap on it opens the map. Only
-    // when really drawing: a list measures its members in a dry pass from
-    // (0, 0), where x1 and y1 are not places in the picture.
-    if (!dry)
-    {
-        extern void WoofIOS_ClampMinimapOrigin(int *, int *, int, int, int, int);
-        extern void WoofIOS_NoteMinimapDrawn(int, int, int, int, int, int);
-        WoofIOS_ClampMinimapOrigin(&x1, &y1, width, height, video.deltaw,
-                                   video.unscaledw);
-        WoofIOS_NoteMinimapDrawn(x1, y1, width, height, video.deltaw,
-                                 video.unscaledw);
-    }
-#endif
-
     if (x2)
     {
         *x2 = MAX(*x2, x1 + width);

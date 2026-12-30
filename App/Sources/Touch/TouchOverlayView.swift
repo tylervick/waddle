@@ -592,7 +592,6 @@ final class TouchOverlayView: UIView {
             self?.updatePictureRect()
             self?.followFold()
             self?.updateAutomapAvailability()
-            self?.placeAutomapButton()
             self?.updateKeyboardForContext()
             self?.dropAutomapGestureIfMapClosed()
             self?.updatePromptButtons()
@@ -619,54 +618,6 @@ final class TouchOverlayView: UIView {
     private func updateAutomapAvailability() {
         let hideForMenu = WoofIOS_IsMenuActive()
         buttons.first { $0.accessibilityIdentifier == "automapButton" }?.isHidden = hideForMenu
-    }
-
-    // MARK: The corner minimap is the MAP button (issue #754)
-
-    private var minimapStandIn = MinimapStandIn()
-
-    /// Puts MAP where `MinimapStandIn` says: over the engine's minimap while
-    /// one is drawn, a disc in the same place while the full map hides it,
-    /// and where the layout has it otherwise. Run on every poll and after
-    /// every layout, since the layout pass has just put MAP in its ordinary
-    /// place. Also tells the engine how far in from the window's corner the
-    /// minimap has to start; the engine keeps that between frames.
-    private func placeAutomapButton() {
-        guard let map = buttons.first(where: { $0.accessibilityIdentifier == "automapButton" }) else { return }
-        let inset = safeAreaInsets
-        let origin = convert(MinimapStandIn.origin(bounds: bounds, safeAreaLeft: inset.left,
-                                                   safeAreaTop: inset.top), to: nil)
-        WoofIOS_SetMinimapOrigin(Float(origin.x), Float(origin.y))
-
-        var x: Float = 0, y: Float = 0, w: Float = 0, h: Float = 0
-        var minimap: CGRect?
-        if WoofIOS_GetMinimapRect(&x, &y, &w, &h) {
-            minimap = convert(CGRect(x: CGFloat(x), y: CGFloat(y),
-                                     width: CGFloat(w), height: CGFloat(h)), from: nil)
-        }
-        let layout = self.layout
-        var frame = layout.frame(for: .automap)
-        var alpha = layout.opacity(for: .automap)
-        var drawsNothing = false
-        switch minimapStandIn.placement(minimap: minimap, fullMapUp: WoofIOS_IsAutomapActive(),
-                                        bounds: bounds) {
-        case .ordinary:
-            break
-        case .overMinimap(let target):
-            frame = target
-            alpha = 1
-            drawsNothing = true
-        case .closeDisc(let center):
-            frame.origin = CGPoint(x: center.x - frame.width / 2, y: center.y - frame.height / 2)
-        }
-        if map.frame != frame { map.frame = frame }
-        if map.alpha != alpha { map.alpha = alpha }
-        if map.drawsNothing != drawsNothing { map.drawsNothing = drawsNothing }
-        // MAP is drawn above FIRE, USE and the weapon buttons. One of those
-        // the player has put in the minimap's corner keeps its own touches.
-        map.yieldsTo = drawsNothing
-            ? buttons.filter { $0 !== map && !$0.isHidden }.map(\.frame)
-            : []
     }
 
     /// The Yes/No pair appears with an engine prompt and leaves with it.
@@ -986,7 +937,6 @@ final class TouchOverlayView: UIView {
             button.frame = layout.frame(for: control)
             button.alpha = layout.opacity(for: control)
         }
-        placeAutomapButton()
         let prompt = layout.promptButtonFrames()
         for button in [promptNoButton, promptYesButton] { button.pixelSize = layout.pixelSize }
         promptNoButton.frame = prompt.no
@@ -1730,25 +1680,6 @@ final class OverlayButton: UIView {
         didSet { if iconDiameter != oldValue { placeArt() } }
     }
 
-    /// The button draws nothing at all and takes touches over its whole
-    /// frame: MAP while it lies over the engine's minimap (issue #754), which
-    /// is the thing the player sees and taps. Still the same accessibility
-    /// element, so VoiceOver and the UI tests find MAP where the minimap is.
-    /// Its art is hidden and shown at once, as everything of it is.
-    var drawsNothing = false {
-        didSet {
-            guard drawsNothing != oldValue else { return }
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            art.root.isHidden = drawsNothing
-            CATransaction.commit()
-        }
-    }
-
-    /// Frames, in the superview's coordinates, of the controls a button that
-    /// draws nothing gives way to where they overlap it.
-    var yieldsTo: [CGRect] = []
-
     override var frame: CGRect {
         didSet { placeArt() }
     }
@@ -1792,11 +1723,6 @@ final class OverlayButton: UIView {
     /// the inscribed circle rather than an overshooting one if the button is
     /// ever laid out non-square.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        if drawsNothing {
-            guard bounds.contains(point) else { return false }
-            let inSuperview = CGPoint(x: point.x + frame.minX, y: point.y + frame.minY)
-            return !MinimapStandIn.isOnAnotherControl(inSuperview, controls: yieldsTo)
-        }
         let radius = min(bounds.width, bounds.height) / 2
         let dx = point.x - bounds.midX
         let dy = point.y - bounds.midY

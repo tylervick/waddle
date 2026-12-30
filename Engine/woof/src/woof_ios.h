@@ -579,29 +579,4 @@ void WoofIOS_CountMusicUnderrun(void);
 void WoofIOS_CountSoundFontLoad(uint64_t ns);
 void WoofIOS_MarkFrameDrawn(bool in_level);
 
-// The corner minimap (#754). The engine draws it as a status bar widget near
-// the picture's top-left corner; the picture can run under a notch, a status
-// column or a rounded screen corner there, which the engine knows nothing of.
-//
-// WoofIOS_SetMinimapOrigin: the window point (the space
-// WoofIOS_GetPictureRect answers in) the minimap may not start left of or
-// above. It only ever moves the widget right and down from where the status
-// bar data puts it, and never out of the picture. Kept across sessions; call
-// it whenever the safe area or the window changes.
-//
-// WoofIOS_GetMinimapRect: where the last frame drew the minimap, in the same
-// window points. False, leaving the outputs untouched, when that frame drew
-// none: the setting is off, strict mode is on, the WAD's own status bar has
-// no minimap, the full map is up, or no level is on screen.
-void WoofIOS_SetMinimapOrigin(float min_x, float min_y);
-bool WoofIOS_GetMinimapRect(float *x, float *y, float *w, float *h);
-
-// Engine-internal, st_stuff.c: `x` and `y` are in status bar units (200 rows;
-// x counted from the 4:3 frame's left edge, which is `deltaw` units in from
-// the picture's left edge, the picture being `unscaledw` units wide).
-void WoofIOS_ClampMinimapOrigin(int *x, int *y, int w, int h, int deltaw,
-                                int unscaledw);
-void WoofIOS_NoteMinimapDrawn(int x, int y, int w, int h, int deltaw,
-                              int unscaledw);
-
 #endif
