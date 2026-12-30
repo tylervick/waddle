@@ -1228,59 +1228,6 @@ only ever runs once):
   `MenuStateAcrossSessionsTests.testEpisodeMenuListsTheMapSetsOwnEpisodeFirst`
   and `testEpisodeOrderForOtherKindsOfMapSet` are the checks.
 
-- `st_stuff.c` `DrawMiniMap` (issue #754), `#ifdef WOOF_IOS`, with its
-  bookkeeping in `woof_ios.c` -- two calls in one
-  block, made only when the widget is really drawn. A list measures its
-  members in a dry pass from (0, 0), where the coordinates are relative to
-  the list and not places in the picture, so that pass is left as upstream
-  has it. `WoofIOS_ClampMinimapOrigin` moves the widget's
-  top-left right and down to the window point the app named with
-  `WoofIOS_SetMinimapOrigin` (the safe area's corner, a margin in), never
-  left or up from where the status bar data put it and never out of the
-  picture: upstream draws it 2 units from the picture's edge, which on a
-  closed iPhone Duo on its side is under the system's status column and on
-  an upright phone is against the glass. `WoofIOS_NoteMinimapDrawn` then records where, in window points;
-  `WoofIOS_MarkFrameDrawn` turns that into "the last finished frame drew a
-  minimap here", which `WoofIOS_GetMinimapRect` answers. The app lays its
-  MAP button over that rect (`MinimapStandIn`), so it must be the frame's
-  truth and not a prediction: the widget is absent in strict mode, with a
-  WAD whose own SBARDEF has none, and while the full map is up. The status
-  bar data (`base/all-all/sbardef.json`, `sbhuddef.json`) is upstream's,
-  unchanged, and the setting itself is upstream's (`minimap` in `woof.cfg`,
-  off by default); the app writes it from Settings.
-  `MinimapMapButtonTests` (UI) is the end-to-end check. On a re-vendor,
-  keep both calls inside `if (!dry)`: the size a list measures for the
-  minimap is the widget's own, and the clamp moves it only after the list
-  has placed it.
-
-- `am_map.c` `AM_MiniRecorder` and `st_stuff.c` `DrawMiniMap` (issue #765),
-  `#ifdef WOOF_IOS`, with the buffer in `woof_ios.c` -- the minimap handed
-  to the app as line segments where the app has room for it outside the
-  picture. `AM_MiniRecorder` points `AM_drawFline` at a recorder for the
-  length of one `AM_MiniDrawer` call and puts it back, so the view, the
-  zoom and every decision about what is on the map are the minimap's own
-  code; `DrawView` skips the crosshair and the mark numbers while recording,
-  the two things it draws without `AM_drawFline`. In `DrawMiniMap`, when the
-  app has set a place (`WoofIOS_SetMapOutside`), `WoofIOS_RecordMinimap`
-  runs in place of the #754 clamp and the drawing, in the real pass only;
-  the widget's extent is still reported. `WoofIOS_MarkFrameDrawn` makes the
-  recorded frame the one `WoofIOS_GetMapLines` answers with. Because the
-  hook is where the widget is drawn, strict mode, a WAD's own SBARDEF and
-  the full map being up switch the outside map off exactly as they switch
-  the minimap off. The framebuffer's rows are shown 6/5 as tall, so with
-  aspect correction on `AM_transformPoint` draws the map 5/6 as tall; the
-  app's points are square, so the recorder draws into a window 5/6 as tall
-  as the one asked for and hands every y over times 6/5. Neither minimap
-  is drawn over the title screen's demo loop (`demoplayback &&
-  !singledemo` in `DrawMiniMap`), which also takes #754's corner minimap
-  off the title screen. `AM_DebugRecordedSquare`, read as
-  `WoofIOS_DebugMapStrip`, sends a square through the recorder and reports
-  the size it comes out. `MapStripScreenTests` (UI) is the check for all
-  of it. On a re-vendor: anything upstream adds to `DrawView` that draws
-  without `AM_drawFline` needs the same skip, or it lands in the picture's
-  corner while the map is outside; and anything else upstream squashes
-  for the picture's aspect needs undoing in the recorder.
-
 Related (not upstream files): `Scripts/build-engine.sh` passes
 `-DCMAKE_FIND_ROOT_PATH="$OUT/$platform"` in addition to
 `-DCMAKE_PREFIX_PATH`. When `CMAKE_SYSTEM_NAME=iOS`, CMake restricts
@@ -1302,6 +1249,23 @@ falling back to the vendored `third-party/libebur128` source, producing
 a `woof` static-library target with a link *requirement* that never
 turns into an actual archive our xcframework assembly can merge — the
 app's final link then fails with undefined `ebur128_*` symbols.
+
+## Parked patches
+
+- **The minimap (issues #754, #765), parked 2026-12-29, issue #777.** Three
+  patches were taken out of this tree and are kept on the branch
+  `parked/minimap`, with their entries in this file as they stood: the
+  `DrawMiniMap` hook in `st_stuff.c` (the corner the app names, and the rect
+  the engine reports), the line recorder in `am_map.c` that fed a map drawn
+  outside the picture, and their entry points in `woof_ios.c`/`.h`
+  (`WoofIOS_SetMinimapOrigin`, `WoofIOS_GetMinimapRect`,
+  `WoofIOS_RecordMinimap` and the rest). `st_stuff.c` and `am_map.c` carry
+  no patch for it now. Upstream's own minimap and its `minimap` setting
+  are untouched, off by default, and still offered by the engine's menu.
+  One thing to carry back if it returns: sizing an automap view ends in
+  `AM_EnableSmoothLines`, which sets the line function, so a recorder
+  swapped in before `AM_MiniDrawer` re-sizes its view is replaced under
+  itself (pull request 774).
 
 ## Updating to a new upstream pin
 

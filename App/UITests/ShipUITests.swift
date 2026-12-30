@@ -14,7 +14,8 @@ final class ShipUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.tap()
 
-        let about = aboutRow(in: app)
+        let about = app.buttons["aboutButton"]
+        XCTAssertTrue(about.waitForExistence(timeout: 5))
         about.tap()
 
         // AboutView is a List; its identifier lands on the collection view
@@ -50,7 +51,8 @@ final class ShipUITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.tap()
 
-        let about = aboutRow(in: app)
+        let about = app.buttons["aboutButton"]
+        XCTAssertTrue(about.waitForExistence(timeout: 5))
         about.tap()
 
         let aboutList = app.collectionViews["aboutView"]
@@ -88,7 +90,8 @@ final class ShipUITests: XCTestCase {
         let menu = app.buttons["touchSchemeMenu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.tap()
-        let about = aboutRow(in: app)
+        let about = app.buttons["aboutButton"]
+        XCTAssertTrue(about.waitForExistence(timeout: 5))
         about.tap()
         let aboutList = app.collectionViews["aboutView"]
         XCTAssertTrue(aboutList.waitForExistence(timeout: 5))
@@ -147,18 +150,5 @@ final class ShipUITests: XCTestCase {
     /// accessibility element combines them.
     private static func text(of element: XCUIElement) -> String {
         "\(element.label) \((element.value as? String) ?? "")"
-    }
-
-    /// The About row, brought into view. It is the last row of Settings,
-    /// and since the Map section (issue #754) it is below the fold on a
-    /// phone, where a lazy list has no element for it until it is scrolled
-    /// to (docs/learnings/lazy-form-hides-rows-from-uitests.md).
-    private func aboutRow(in app: XCUIApplication, file: StaticString = #filePath,
-                          line: UInt = #line) -> XCUIElement {
-        let settingsList = app.collectionViews["settingsList"]
-        XCTAssertTrue(settingsList.waitForExistence(timeout: 5), "Settings never opened", file: file, line: line)
-        let about = app.buttons["aboutButton"]
-        scrollTo(about, in: app, swiping: settingsList, file: file, line: line)
-        return about
     }
 }
