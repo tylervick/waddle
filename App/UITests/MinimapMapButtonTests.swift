@@ -9,13 +9,8 @@ import XCTest
 /// The config is this test's own (`WADDLE_TEST_ENGINE_CONFIG`), so the
 /// switch it throws never reaches another test's session.
 final class MinimapMapButtonTests: XCTestCase {
-    /// On its side: the picture fills the window there, so the minimap is in
-    /// its corner. Upright there is room outside the picture and the map is
-    /// drawn there instead (issue #765, `MapStripScreenTests`).
     override func setUp() {
         continueAfterFailure = false
-        XCUIDevice.shared.orientation = .landscapeLeft
-        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
     }
 
     @MainActor

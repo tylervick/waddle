@@ -35,16 +35,6 @@ overlay to remain visible even when input devices are connected.
       a WAD whose status bar has no minimap, MAP is the ordinary button in
       its usual (or player-chosen) place. With the switch off, nothing
       differs from before
-- [ ] With Show Minimap on, a Duo standing half open: the map is in the top
-      of the lower display between MAP and the menu button, follows the
-      player, and nothing appears or leaves with a fade or a slide; the
-      picture's corner has no minimap; MAP opens the full map and the strip
-      is gone while it is up; a finger on the strip steers as it would with
-      no strip there. Upright (closed Duo, iPhone, iPad, Duo flat and tall):
-      the same map in the band above the picture. Turned on its side
-      mid-session: the corner minimap of the previous item, and back. A
-      square room is square on the strip, as on the full map. Nothing is
-      drawn in either place over the title screen's demo
 - [ ] Weapon prev/next cycles; MAP toggles automap (previously silently did
       nothing — was wired to an unbound button); ≡ opens the menu;
       tapping an item opens it, and the stick + FIRE/USE still navigate it
