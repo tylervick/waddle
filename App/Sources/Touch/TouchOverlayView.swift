@@ -1037,12 +1037,15 @@ final class TouchOverlayView: UIView {
         for button in buttons {
             guard let id = button.accessibilityIdentifier,
                   let control = TouchOverlayControl(rawValue: id) else { continue }
+            button.pixelSize = layout.pixelSize
+            button.iconDiameter = layout.iconDiameter(for: control)
             button.frame = layout.frame(for: control)
             button.alpha = layout.opacity(for: control)
         }
         placeMapStrip()
         placeAutomapButton()
         let prompt = layout.promptButtonFrames()
+        for button in [promptNoButton, promptYesButton] { button.pixelSize = layout.pixelSize }
         promptNoButton.frame = prompt.no
         promptYesButton.frame = prompt.yes
         layoutWeaponSelector()
@@ -1719,7 +1722,9 @@ final class TouchOverlayView: UIView {
 /// must be press=down / release=up).
 final class OverlayButton: UIView {
     private let onPress: (Bool) -> Void
-    private let label = UILabel()
+    /// Everything the button draws. Its title is only VoiceOver's.
+    let art: PixelControlLayers
+    private let accommodationsNow: @MainActor () -> PixelControlLayers.Accommodations
 
     /// Debug/test telemetry only (WADDLE_DEBUG_INPUT_COUNTS): how many
     /// press-downs have been delivered to any overlay button in this
@@ -1730,8 +1735,13 @@ final class OverlayButton: UIView {
     /// TouchControlsTests.testCornerTapMissesCircularButton.
     static var debugPressCount = 0
 
-    init(title: String, size: CGFloat, onPress: @escaping (Bool) -> Void) {
+    init(title: String, size: CGFloat,
+         accommodations: @escaping @MainActor () -> PixelControlLayers.Accommodations
+            = PixelControlLayers.Accommodations.current,
+         onPress: @escaping (Bool) -> Void) {
         self.onPress = onPress
+        accommodationsNow = accommodations
+        art = PixelControlLayers(icon: PixelControlArt.Icon(title: title), accommodations: accommodations())
         super.init(frame: CGRect(x: 0, y: 0, width: size, height: size))
         isMultipleTouchEnabled = false
         isAccessibilityElement = true
@@ -1753,44 +1763,42 @@ final class OverlayButton: UIView {
         accessibilityTraits = [.button, .allowsDirectInteraction]
         accessibilityLabel = title
 
-        applyFill()
-        layer.borderWidth = 2
-        layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
-
-        label.frame = bounds
-        label.text = title
-        label.textColor = UIColor.white.withAlphaComponent(0.7)
-        label.textAlignment = .center
-        label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(label)
-        // `size` is only the starting diameter: TouchOverlayLayout resizes
-        // every button per device, so the round corner and the label size
-        // are derived from the live bounds below rather than pinned here.
-        applyDiameterDerivedStyle()
+        layer.addSublayer(art.root)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(readAccommodations),
+            name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+        // The glyph is drawn at the screen's scale, which a button has only
+        // once it is in a window.
+        registerForTraitChanges([UITraitDisplayScale.self]) { (button: OverlayButton, _) in button.placeArt() }
+        placeArt()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// Corner radius and label size follow the frame, not the constructor
-    /// argument. Without this a button resized by the layout (roughly 1.57x
-    /// on a 13" iPad, smaller than 1x in a small iPadOS window) would keep
-    /// its original 42pt corner radius on a 132pt box — a square with dented
-    /// corners — and a phone-sized label rattling around inside it.
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        applyDiameterDerivedStyle()
+    /// The size of the disc's pixel on this device, from the layout that
+    /// sized the button (`TouchOverlayLayout.pixelSize`).
+    var pixelSize: CGFloat = 2 {
+        didSet { if pixelSize != oldValue { placeArt() } }
+    }
+
+    /// The diameter the glyph is sized for, from the same layout
+    /// (`TouchOverlayLayout.iconDiameter(for:)`). Nil is the button's own.
+    var iconDiameter: CGFloat? {
+        didSet { if iconDiameter != oldValue { placeArt() } }
     }
 
     /// The button draws nothing at all and takes touches over its whole
     /// frame: MAP while it lies over the engine's minimap (issue #754), which
     /// is the thing the player sees and taps. Still the same accessibility
     /// element, so VoiceOver and the UI tests find MAP where the minimap is.
+    /// Its art is hidden and shown at once, as everything of it is.
     var drawsNothing = false {
         didSet {
             guard drawsNothing != oldValue else { return }
-            label.isHidden = drawsNothing
-            layer.borderWidth = drawsNothing ? 0 : 2
-            applyFill()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            art.root.isHidden = drawsNothing
+            CATransaction.commit()
         }
     }
 
@@ -1798,30 +1806,46 @@ final class OverlayButton: UIView {
     /// draws nothing gives way to where they overlap it.
     var yieldsTo: [CGRect] = []
 
-    private func applyFill() {
-        backgroundColor = drawsNothing
-            ? .clear
-            : UIColor.white.withAlphaComponent(isPressed ? 0.3 : 0.12)
+    override var frame: CGRect {
+        didSet { placeArt() }
     }
 
-    private func applyDiameterDerivedStyle() {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        placeArt()
+    }
+
+    /// The art follows the frame, not the constructor's `size`:
+    /// TouchOverlayLayout resizes every button per device. Centred on the
+    /// hit circle, to the nearest pixel of the screen, so that the disc's
+    /// pixels all cover the same number of the screen's and the glyph's
+    /// fall on them.
+    private func placeArt() {
         // min(): the same inscribed-circle rule `point(inside:)` uses, so the
         // drawn shape and the hit area cannot disagree on a non-square frame.
         let diameter = min(bounds.width, bounds.height)
-        layer.cornerRadius = diameter / 2
-        label.font = .systemFont(ofSize: diameter * 0.28, weight: .bold)
+        let scale = max(traitCollection.displayScale, 1)
+        art.update(diameter: diameter, iconDiameter: iconDiameter ?? diameter, pixel: pixelSize, scale: scale)
+        func snapped(_ origin: CGFloat, _ middle: CGFloat) -> CGFloat {
+            ((origin + middle) * scale).rounded() / scale - origin
+        }
+        art.place(at: CGPoint(x: snapped(frame.minX, bounds.midX), y: snapped(frame.minY, bounds.midY)))
     }
 
-    /// The control is drawn as a circle (`cornerRadius = size / 2` above) but
-    /// is a square `UIView`, and UIKit's default hit-testing accepts the whole
-    /// frame -- so the four corners, which are visually off the button, used
-    /// to fire it anyway. Restricting delivery to the drawn circle makes a
-    /// corner touch miss entirely (`hitTest` returns nil, so touchesBegan and
+    @objc private func readAccommodations() {
+        art.accommodations = accommodationsNow()
+    }
+
+    /// The control is drawn as a circle (`art`'s disc) but is a square
+    /// `UIView`, and UIKit's default hit-testing accepts the whole frame --
+    /// so the four corners, which are visually off the button, used to fire
+    /// it anyway. Restricting delivery to the drawn circle makes a corner
+    /// touch miss entirely (`hitTest` returns nil, so touchesBegan and
     /// touchesEnded never fire for it) and fall through to the overlay
     /// underneath, exactly as it would for a genuinely circular control.
     ///
     /// `min(width, height)` rather than `width`: it is the same value the
-    /// corner radius is derived from for a square frame, and it degrades to
+    /// disc is drawn from for a square frame, and it degrades to
     /// the inscribed circle rather than an overshooting one if the button is
     /// ever laid out non-square.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -1847,8 +1871,13 @@ final class OverlayButton: UIView {
     // replaced item must not release the new press.
     private var pendingRelease: (id: UUID, work: DispatchWorkItem)?
     /// A finger is on the button and its release has not been sent or
-    /// scheduled. Read only by `forceRelease()`.
-    private var isPressed = false
+    /// scheduled. `forceRelease()` reads it, and the art follows it.
+    private var isPressed = false {
+        didSet {
+            guard isPressed != oldValue else { return }
+            art.isHeld = isPressed
+        }
+    }
     /// A finger is physically on the button, from its touch-down to its lift
     /// or cancellation, whatever became of the press: swallowed under the
     /// weapon selector, or let go early by `forceRelease()`. The overlay's
@@ -1879,7 +1908,6 @@ final class OverlayButton: UIView {
         flushPendingRelease()
         releaseAlreadySent = false
         isPressed = true
-        applyFill()
         timing.pressed(at: ProcessInfo.processInfo.systemUptime)
         onPress(true)
     }
@@ -1905,7 +1933,6 @@ final class OverlayButton: UIView {
             isPressed = false
             releaseAlreadySent = true
             _ = timing.released(at: ProcessInfo.processInfo.systemUptime) // forget the press
-            applyFill()
             onPress(false)
         } else {
             flushPendingRelease()
@@ -1922,7 +1949,6 @@ final class OverlayButton: UIView {
 
     private func release() {
         isPressed = false
-        applyFill()
         let delay = timing.released(at: ProcessInfo.processInfo.systemUptime)
         guard delay > 0 else {
             onPress(false)
