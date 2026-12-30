@@ -416,7 +416,7 @@ final class FeedbackCaptureSessionTests: XCTestCase {
         openFeedbackReports(app)
         XCTAssertEqual(reportRows(app).count, 3)
 
-        reportRows(app).firstMatch.swipeLeft()
+        dragSwipeActionsOpen(on: reportRows(app).firstMatch)
         let delete = app.buttons["Delete"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5), "no Delete behind the swipe")
         delete.tap()
