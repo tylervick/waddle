@@ -87,6 +87,10 @@ struct WaddleApp: App {
             // launch: a restore or a move to a new device can drop it (#609).
             try? SoundFontStore().prepare()
 
+            // The Show Minimap switch is parked (issue #777): a `minimap 1`
+            // it saved is set back once, before any session reads it.
+            EngineConfig().switchOffParkedMinimapOnce()
+
             #if DEBUG
             // Test-only (#610): the Files screen's SoundFonts at launch, from
             // a folder in the UI-test runner (the same seam EngineSession

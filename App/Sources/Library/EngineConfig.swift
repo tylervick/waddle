@@ -4,7 +4,8 @@ import Foundation
 /// reads and writes in it: the saved MIDI device, `midi_player_string`
 /// (issues #610, #611). The engine reads it at each session start and writes
 /// it at each session end; the app touches it only between sessions. Every
-/// other line is left exactly as the engine wrote it.
+/// other line is left exactly as the engine wrote it. (One exception, once
+/// per install: `switchOffParkedMinimapOnce`.)
 struct EngineConfig: Sendable {
     let url: URL
 
@@ -115,6 +116,39 @@ struct EngineConfig: Sendable {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         try all.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// The engine's own "Show Minimap" setting (`st_stuff.c` binds it,
+    /// default 0), which its menu still offers.
+    static let minimapKey = "minimap"
+    /// Set once `switchOffParkedMinimapOnce` has had its look.
+    static let parkedMinimapSwitchedOffKey = "parkedMinimapSwitchedOff"
+
+    /// Builds 755 to 776 had a Show Minimap switch in Settings that saved
+    /// `minimap 1` here, and moved the engine's minimap off the MAP button.
+    /// Both are parked (issue #777), so a config that switch wrote would
+    /// leave the minimap on, drawn where upstream puts it, with no switch
+    /// in Settings to take it away. Once per install, a `minimap 1` is set
+    /// back to the engine's default, every other line kept byte for byte.
+    /// A config that cannot be read or written is left alone and looked at
+    /// again at the next launch. After that the engine's own menu row is
+    /// the player's, as it was before the switch existed.
+    func switchOffParkedMinimapOnce(defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: Self.parkedMinimapSwitchedOffKey) else { return }
+        do {
+            if var all = try lines(), all.contains(where: Self.isMinimapOn) {
+                Self.set(Self.minimapKey, to: "0", in: &all)
+                try all.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+            }
+            defaults.set(true, forKey: Self.parkedMinimapSwitchedOffKey)
+        } catch {
+            // Not marked done: the next launch tries again.
+        }
+    }
+
+    private static func isMinimapOn(_ line: String) -> Bool {
+        isLine(line, for: minimapKey)
+            && withoutCR(line).dropFirst(minimapKey.count).trimmingCharacters(in: .whitespaces) != "0"
     }
 
     /// Sets `key`'s value on every line holding it, keeping the line's key
