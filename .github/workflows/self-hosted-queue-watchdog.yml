@@ -14,6 +14,10 @@ name: Self-hosted queue watchdog
 # Scripts/self-hosted-queue-watchdog.sh holds every rule and its header
 # states them.
 #
+# It starts when the run is requested, which can be long before the run
+# does: a run of main waits in the concurrency group, with no jobs, for as
+# long as the one before it takes. The script waits for it.
+#
 # With the variable unset the one job here is skipped, which is how this
 # file is on main before any runner exists.
 #
@@ -57,9 +61,12 @@ jobs:
       && github.event.workflow_run.head_branch == 'main'
       && vars.MAIN_UNIT_TEST_RUNNERS != ''
     runs-on: ubuntu-24.04
-    # The script gives up after 150 looks a minute apart, then may wait 15
-    # more for a cancel to land. Above both.
-    timeout-minutes: 180
+    # The script waits up to 180 looks a minute apart for a run held behind
+    # an earlier one to start (the longest such wait seen was 112 minutes),
+    # watches it for up to 150 more, then may wait 15 for a cancel to land:
+    # 345. Above that, and under the six hours a job on GitHub's runner may
+    # take.
+    timeout-minutes: 355
     permissions:
       # To cancel the run and re-run its failed jobs, and to read its jobs.
       actions: write

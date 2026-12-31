@@ -24,6 +24,13 @@ kinds of runner, because the documentation says little of it.
   self-hosted label, and no `timeout-minutes` counts meanwhile. On `main`
   every later merge waits behind it in the concurrency group, and
   `rerun-unacquired-jobs.sh` never sees it, because the run has not ended.
+- **A run held in a concurrency group has no jobs to look at.** It is
+  `pending` with an empty job list until the run ahead of it ends, and 6 of
+  40 pushes to `main` in December waited like that, from 6 to 112 minutes.
+  A watcher started by `workflow_run: requested` that reads "no jobs" as
+  "nothing to watch" leaves before the legs exist, which the first version
+  of the watchdog did (review of pull request 803). It waits for
+  `in_progress` now.
 - **A re-run evaluates `runs-on` again**, with the new `github.run_attempt`,
   for `gh run rerun` and for `--failed` after a cancel alike. That is the way
   out: the expression tests `github.run_attempt == 1`, so cancel and re-run

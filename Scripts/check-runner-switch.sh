@@ -22,24 +22,42 @@
 #     last, for everything else.
 #
 # What is refused, all reported in one run:
-#   1. A `runs-on:` in any workflow that is neither a plain GitHub label
-#      (xcode-27, ubuntu-*, macos-*) nor that expression, character for
-#      character with the spaces taken out. `self-hosted`, a list, a group,
-#      another expression and another variable are all "neither": each is a
-#      second road nobody decided on. A reordered or shortened copy of the
-#      expression is refused the same way, which is what keeps the tests
-#      above in front of the variable.
+#   1. A `runs-on:` in any workflow that is neither one of GitHub's own
+#      labels as this repository uses them (xcode-<n>, ubuntu-latest,
+#      ubuntu-<n.n>, macos-latest, macos-<n>, with GitHub's size suffixes)
+#      nor that expression, character for character with the spaces taken
+#      out. `self-hosted`, a list, a group, another expression, another
+#      variable and a made-up label that only starts like GitHub's are all
+#      "neither": each is a second road nobody decided on. A reordered or
+#      shortened copy of the expression is refused the same way, which is
+#      what keeps the tests above in front of the variable.
+#   1b. A job this cannot read a runner for. Every job must be a plain
+#      two-space key under a plain `jobs:` line and have, at four spaces,
+#      either `runs-on:` or a `uses:` of a workflow in this repository; and
+#      the text `runs-on` may appear nowhere else outside a comment. YAML
+#      has other spellings of the same job (`evil: { runs-on: x, ... }`,
+#      `? runs-on`, a quoted or escaped key), GitHub reads them all, and
+#      the first version of this read none of them and said ok (review of
+#      pull request 803). They are refused as unreadable, not parsed.
 #   2. The expression anywhere but ci.yml's `unit-tests` job, or there more
 #      than once. A workflow that holds a secret (the TestFlight archive)
 #      must not run on a machine outside GitHub.
-#   3. `secrets.`, `environment:` or `permissions:` inside that job: its
-#      legs run where a later job could, in principle, find what an earlier
-#      one left, so they hold nothing and take the workflow's read-only
-#      token.
-#   4. A cache `key:` in the setup action without the self-hosted suffix:
-#      the two kinds of runner must never restore each other's builds.
+#   3. Anything that hands the legs a value worth taking: the word
+#      `secrets` in any form (`secrets.X`, `secrets[...]`,
+#      `toJSON(secrets)`, `secrets: inherit`) inside that job OR in ci.yml
+#      above `jobs:`, where an `env:` reaches every job; `environment:` or
+#      `permissions:` inside that job; and workflow-level permissions other
+#      than `contents: read`.
+#   4. A cache the two kinds of runner would share: a cache `key:` in the
+#      setup action or in the `unit-tests` job itself that does not end in
+#      the self-hosted suffix, and any `restore-keys:` in either, which
+#      would match across the suffix.
 #   5. A watchdog that has drifted from what it watches: its `workflows:`
-#      must name ci.yml's `name:`, and it must read the same variable.
+#      must name ci.yml's `name:`, it must read the same variable, and it
+#      must hold exactly `actions: write` and `contents: read` on its one
+#      job and nothing at workflow level. It runs from main with the
+#      repository's token for every push; a wider grant there is a wider
+#      grant on a workflow no pull request ever exercises.
 #
 # What it does NOT see, so that an "ok" is not read for more than it is: a
 # pull request that writes the runner's label into its own copy of a
@@ -81,46 +99,92 @@ for f in "$CI_FILE" "$WATCHDOG_FILE" "$ACTION_FILE"; do
     fi
 done
 
-# One line per `runs-on:` that is not in a comment, tab-separated:
-#   <file name> <line number> <job id, or - outside jobs:> <value, squeezed>
+# One record per fact about a workflow file, tab-separated:
+#   ro <file> <line> <job> <value, squeezed>   a job's `runs-on:` at four spaces
+#   bad <file> <line> <what is wrong>          a shape rule 1b refuses
 # Job ids are the two-space keys under `jobs:`, as check-release-gate.sh
 # reads them. The value is everything after the colon with a trailing
 # comment and all spaces removed; an empty value is a list or a mapping on
 # the following lines, which rule 1 refuses as it stands.
-runs_on_lines() {
+workflow_facts() {
     local f
     for f in "$WORKFLOWS"/*.yml "$WORKFLOWS"/*.yaml; do
         [ -f "$f" ] || continue
         awk -v name="$(basename "$f")" '
-            /^jobs:[[:space:]]*$/ { injobs = 1; job = "-"; next }
-            /^[^[:space:]#]/ { injobs = 0; job = "-" }
-            injobs && /^  ["\047]?[A-Za-z0-9_.-]+["\047]?:[[:space:]]*(#.*)?$/ {
-                job = $1; sub(/:.*$/, "", job); gsub(/["\047]/, "", job)
+            function close_job() {
+                if (job != "" && !has_runner)
+                    printf "bad\t%s\t%d\tthe job \"%s\" has neither a runs-on: nor a uses: this can read at four spaces\n", name, jobline, job
+                job = ""; has_runner = 0
             }
+            /^jobs:[[:space:]]*(#.*)?$/ { jobs_keys++; injobs = 1; next }
+            /^[^[:space:]#]/ { close_job(); injobs = 0 }
             /^[[:space:]]*#/ { next }
-            /^[[:space:]]*(- )?["\047]?runs-on["\047]?[[:space:]]*:/ {
+            /^[[:space:]]*$/ { next }
+            injobs && /^  ["\047]?[A-Za-z0-9_.-]+["\047]?:[[:space:]]*(#.*)?$/ {
+                close_job()
+                job = $1; sub(/:.*$/, "", job); gsub(/["\047]/, "", job); jobline = NR
+                next
+            }
+            # Any other line at job depth, or shallower, is a job (or a key)
+            # in a spelling this does not read.
+            injobs && /^ ? ?[^[:space:]]/ {
+                close_job()
+                printf "bad\t%s\t%d\ta line under jobs: that is not a plain job id: %s\n", name, NR, $0
+                next
+            }
+            injobs && job != "" && /^    runs-on:/ {
                 v = $0
-                sub(/^[[:space:]]*(- )?["\047]?runs-on["\047]?[[:space:]]*:/, "", v)
+                sub(/^    runs-on:/, "", v)
                 # A comment starts at a # that follows a space; none of the
-                # values accepted below holds one.
+                # values accepted holds one.
                 sub(/[[:space:]]+#.*$/, "", v)
                 gsub(/[[:space:]]/, "", v)
-                printf "%s\t%d\t%s\t%s\n", name, NR, (injobs ? job : "-"), v
+                has_runner = 1
+                printf "ro\t%s\t%d\t%s\t%s\n", name, NR, job, v
+                next
+            }
+            injobs && job != "" && /^    uses:/ {
+                v = $0; sub(/^    uses:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v)
+                has_runner = 1
+                if (v !~ /^\.\/\.github\/workflows\/[A-Za-z0-9_.-]+$/)
+                    printf "bad\t%s\t%d\tthe job \"%s\" calls %s, a workflow outside this repository, whose runner this cannot read\n", name, NR, job, v
+                next
+            }
+            tolower($0) ~ /runs-on/ {
+                printf "bad\t%s\t%d\truns-on written where this cannot read it as a job key at four spaces: %s\n", name, NR, $0
+            }
+            END {
+                close_job()
+                if (jobs_keys != 1)
+                    printf "bad\t%s\t0\t%d plain jobs: lines at the left margin, wanted exactly 1\n", name, jobs_keys
             }
         ' "$f"
     done
 }
 
-LINES="$(runs_on_lines)"
-if [ -z "$LINES" ]; then
+FACTS="$(workflow_facts)"
+if ! grep -q "^ro$(printf '\t')" <<< "$FACTS"; then
     echo "error: no runs-on: found under $WORKFLOWS, so there is nothing to check (has the layout changed?)" >&2
     exit 1
 fi
 
+# 1b. Shapes that cannot be read.
+while IFS=$'\t' read -r kind file line what; do
+    [ "$kind" = bad ] || continue
+    err "$file:$line: $what. Write every job as a two-space key under jobs: with runs-on: (or uses:) at four spaces, so that its runner can be checked"
+done <<< "$FACTS"
+
+# is_github_label <value>: GitHub's own runner labels, as this repository
+# uses them, and the same with GitHub's size suffixes. Deliberately narrow: a
+# made-up label that merely starts `macos-` is not one.
+is_github_label() {
+    printf '%s\n' "$1" | grep -Eq '^(xcode-[0-9]+|ubuntu-(latest|[0-9]+\.[0-9]+)(-arm)?|macos-(latest|[0-9]+)(-(large|xlarge|intel))?)$'
+}
+
 switched=0
 plain=0
-while IFS=$'\t' read -r file line job value; do
-    [ -n "$file" ] || continue
+while IFS=$'\t' read -r kind file line job value; do
+    [ "$kind" = ro ] || continue
     if [ "$value" = "$BLESSED" ]; then
         switched=$((switched + 1))
         # 2. Only the unit-test legs.
@@ -129,20 +193,13 @@ while IFS=$'\t' read -r file line job value; do
         fi
         continue
     fi
-    case "$value" in
-        xcode-27|ubuntu-latest|macos-latest) plain=$((plain + 1)); continue ;;
-    esac
-    # A plain label is letters, digits, dots and dashes after a known prefix.
-    case "$value" in
-        ubuntu-*|macos-*)
-            case "${value#*-}" in
-                ''|*[!A-Za-z0-9.-]*) ;;
-                *) plain=$((plain + 1)); continue ;;
-            esac ;;
-    esac
+    if is_github_label "$value"; then
+        plain=$((plain + 1))
+        continue
+    fi
     # 1. Everything else.
-    err "$file:$line: runs-on for the job '$job' is '${value:-(a list or mapping on the next lines)}', which is neither a plain GitHub label (xcode-27, ubuntu-*, macos-*) nor the one expression that reads $VARIABLE. A job reaches the self-hosted runner only through that expression in ci.yml's '$SWITCHED_JOB' job, written exactly as $(basename "$0") has it"
-done <<< "$LINES"
+    err "$file:$line: runs-on for the job '$job' is '${value:-(a list or mapping on the next lines)}', which is neither a plain GitHub label (xcode-<n>, ubuntu-<n.n>, macos-<n>, -latest) nor the one expression that reads $VARIABLE. A job reaches the self-hosted runner only through that expression in ci.yml's '$SWITCHED_JOB' job, written exactly as $(basename "$0") has it"
+done <<< "$FACTS"
 
 if [ "$switched" -eq 0 ]; then
     err "no job takes its runner from $VARIABLE: ci.yml's '$SWITCHED_JOB' job must use the expression in $(basename "$0") (if the switch is being removed, remove this guard, its suite, the watchdog and docs/self-hosted-runner.md with it)"
@@ -167,8 +224,23 @@ job_block="$(awk -v want="$SWITCHED_JOB" '
 if [ -z "$job_block" ]; then
     err "ci.yml has no '$SWITCHED_JOB' job (was it renamed? this guard names it in SWITCHED_JOB)"
 else
-    if grep -Eq '(^|[^A-Za-z0-9_])secrets[[:space:]]*[.[]' <<< "$job_block"; then
+    # The bare word, in any case: `secrets.X`, `secrets[...]`,
+    # `toJSON(secrets)` and `secrets: inherit` all hand something over, and
+    # expressions are not case-sensitive.
+    if grep -Eiq '(^|[^A-Za-z0-9_])secrets([^A-Za-z0-9_]|$)' <<< "$job_block"; then
         err "ci.yml's '$SWITCHED_JOB' job reads a secret. Its legs can run on the self-hosted runner, which must be given nothing worth taking"
+    fi
+    # 4, in the job itself: a cache step added here beside the setup action's.
+    while IFS= read -r keyline; do
+        [ -n "$keyline" ] || continue
+        squeezed="$(printf '%s' "${keyline#*:}" | sed 's/[[:space:]]#.*$//' | tr -d '[:space:]')"
+        case "$squeezed" in
+            *"$KEY_SUFFIX") ;;
+            *) err "ci.yml's '$SWITCHED_JOB' job has a cache key that does not end in the self-hosted suffix (${keyline#"${keyline%%[![:space:]]*}"}), so a build made on the self-hosted runner and one made on GitHub's would restore each other" ;;
+        esac
+    done < <(grep -E '^[[:space:]]*(- )?key[[:space:]]*:' <<< "$job_block" || true)
+    if grep -Eq '^[[:space:]]*(- )?restore-keys[[:space:]]*:' <<< "$job_block"; then
+        err "ci.yml's '$SWITCHED_JOB' job has a cache with restore-keys, which match by prefix and so across the self-hosted suffix"
     fi
     if grep -Eq '^    ["\047]?environment["\047]?[[:space:]]*:' <<< "$job_block"; then
         err "ci.yml's '$SWITCHED_JOB' job names an environment, which is how a job is handed that environment's secrets; its legs can run on the self-hosted runner"
@@ -176,6 +248,12 @@ else
     if grep -Eq '^    ["\047]?permissions["\047]?[[:space:]]*:' <<< "$job_block"; then
         err "ci.yml's '$SWITCHED_JOB' job sets permissions of its own. Its legs can run on the self-hosted runner and take the workflow's read-only token, nothing wider"
     fi
+fi
+# 3, above `jobs:`: an `env:` or `defaults:` there reaches every job, the
+# legs included. Nothing at that level of ci.yml may say `secrets`.
+if awk '/^jobs:[[:space:]]*(#.*)?$/ { exit } !/^[[:space:]]*#/ { print }' "$CI_FILE" \
+        | grep -Eiq '(^|[^A-Za-z0-9_])secrets([^A-Za-z0-9_]|$)'; then
+    err "ci.yml reads a secret above jobs: (a workflow-level env: or defaults:), which hands it to every job, the '$SWITCHED_JOB' legs on the self-hosted runner included. Give it to the one job that needs it"
 fi
 # ...and the workflow-level token is the read-only one.
 workflow_permissions="$(awk '
@@ -200,6 +278,9 @@ else
         esac
     done <<< "$keys"
 fi
+if grep -v '^[[:space:]]*#' "$ACTION_FILE" | grep -Eq '^[[:space:]]*restore-keys[[:space:]]*:'; then
+    err "setup-waddle-build/action.yml has a cache with restore-keys, which match by prefix and so across the self-hosted suffix"
+fi
 
 # 5. The watchdog watches this workflow and reads this variable.
 ci_name="$(awk '/^name:/ { sub(/^name:[[:space:]]*/, ""); gsub(/["\047]/, ""); sub(/[[:space:]]+#.*$/, ""); print; exit }' "$CI_FILE")"
@@ -215,6 +296,29 @@ for want in "vars.$VARIABLE != ''" "RUNNER_MAP: \${{ vars.$VARIABLE }}"; do
         err "self-hosted-queue-watchdog.yml no longer has '$want': it must be switched by, and hand its script, the same variable ci.yml reads"
     fi
 done
+
+# ...and holds what it needs and no more. The lines of a `permissions:` key at
+# the given indent, squeezed and sorted, joined by spaces.
+permissions_at() { # <indent> <file>
+    awk -v pad="$1" '
+        /^[[:space:]]*#/ { next }
+        index($0, pad "permissions:") == 1 {
+            inperm = 1; v = $0; sub(/^[[:space:]]*permissions:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v)
+            if (v != "") print v
+            next
+        }
+        inperm && (index($0, pad " ") != 1 || !NF) { inperm = 0 }
+        inperm { v = $0; sub(/[[:space:]]+#.*$/, "", v); gsub(/[[:space:]]/, "", v); print v }
+    ' "$2" | sort | tr '\n' ' ' | sed 's/ $//'
+}
+watchdog_top="$(permissions_at "" "$WATCHDOG_FILE")"
+watchdog_job="$(permissions_at "    " "$WATCHDOG_FILE")"
+if [ "$watchdog_top" != "{}" ]; then
+    err "self-hosted-queue-watchdog.yml's workflow-level permissions are '${watchdog_top:-(none stated)}', not '{}': every grant belongs on its one job, stated"
+fi
+if [ "$watchdog_job" != "actions:write contents:read" ]; then
+    err "self-hosted-queue-watchdog.yml's job permissions are '${watchdog_job:-(none stated)}', not 'actions: write' and 'contents: read' alone. It runs from main for every push with the repository's token, and no pull request exercises it"
+fi
 
 if [ "$violations" -ne 0 ]; then
     echo "check-runner-switch: $violations problem(s)" >&2

@@ -29,7 +29,10 @@ CASE="$STUB/case"
 # The gh stub. Bash builtins only, so it runs on the stripped PATH.
 #   run            $CASE/run.<n>.json for the n-th look, the last one repeating;
 #                  once a cancel was asked for, $CASE/run.cancelled.json
-#   jobs           $CASE/jobs.<n>.json, likewise
+#   jobs           $CASE/jobs.<n>.json, likewise; but while the run last
+#                  served was neither in progress nor completed, an empty
+#                  list, as GitHub answers for a run held in a concurrency
+#                  group, counted apart in $CASE/held-jobs.count
 #   listing        $CASE/listing.json
 #   cancel, rerun  appended to $STUB/actions, in the order asked
 # A file $CASE/fail-<which> makes that call fail. Anything else is exit 64.
@@ -44,10 +47,23 @@ numbered() { # which
     while [ "\$n" -gt 1 ] && [ ! -f "$CASE/\$1.\$n.json" ]; do n=\$((n - 1)); done
     [ -f "$CASE/\$1.\$n.json" ] || { echo "stub gh: no fixture \$1.\$n.json" >&2; exit 64; }
     printf '%s\n' "\$(<"$CASE/\$1.\$n.json")"
+    if [ "\$1" = run ]; then printf '%s\n' "\$(<"$CASE/run.\$n.json")" > "$CASE/last-run"; fi
+}
+# The job list of a run that is held in a concurrency group is empty.
+jobs() {
+    last=""
+    if [ -f "$CASE/last-run" ]; then last="\$(<"$CASE/last-run")"; fi
+    case "\$last" in
+        *'"status": "in_progress"'*|*'"status": "completed"'*) numbered jobs ;;
+        *)  h=0
+            if [ -f "$CASE/held-jobs.count" ]; then h="\$(<"$CASE/held-jobs.count")"; fi
+            echo "\$((h + 1))" > "$CASE/held-jobs.count"
+            echo '{"total_count":0,"jobs":[]}' ;;
+    esac
 }
 if [ "\${1:-}" = api ] && [ "\$#" -eq 2 ]; then
     case "\$2" in
-        repos/$REPO/actions/runs/77/attempts/1/jobs\\?per_page=100) numbered jobs ;;
+        repos/$REPO/actions/runs/77/attempts/1/jobs\\?per_page=100) jobs ;;
         repos/$REPO/actions/runs/77)
             if [ -e "$STUB/cancel-asked" ] && [ -f "$CASE/run.cancelled.json" ]; then
                 [ ! -e "$CASE/fail-run" ] || { echo "stub gh: HTTP 502" >&2; exit 1; }
@@ -111,7 +127,7 @@ watch() {
     RC=0
     OUT="$(env -i PATH="$STUB/bin:$TOOLS" GH_TOKEN=stub GITHUB_REPOSITORY="$REPO" RUN_ID=77 \
         RUNNER_MAP="$MAP" WATCHDOG_POLL=0 WATCHDOG_IDLE_POLLS=3 WATCHDOG_ABSENT_POLLS=3 \
-        WATCHDOG_MAX_POLLS=12 WATCHDOG_CANCEL_POLLS=3 "$@" \
+        WATCHDOG_PENDING_POLLS=40 WATCHDOG_MAX_POLLS=12 WATCHDOG_CANCEL_POLLS=3 "$@" \
         /bin/bash "$SCRIPT" 2> "$TMP/err")" || RC=$?
     ERR="$(cat "$TMP/err")"
 }
@@ -132,17 +148,93 @@ expect fallback "a dead runner"
 [ "$(<"$CASE/jobs.count")" = 3 ] || fail "a dead runner: cancelled after $(<"$CASE/jobs.count") looks, not the 3 of the limit"
 pass "legs nobody picks up for the idle limit: the run is cancelled, then re-run"
 
-# 2. The legs are picked up: waiting on the first look, running on the second.
-#    Nothing is cancelled, and the watch ends there instead of holding a
-#    runner for the rest of the run.
+# 2. The legs are picked up and run to their end. Nothing is cancelled, and
+#    the watch ends a few looks after the last one finishes, not at the first
+#    look with every leg running: a leg GitHub makes later (case 2b) has to
+#    find it still there.
 fresh
 jobs_json waddle-mini=queued waddle-mini=queued > "$CASE/jobs.1.json"
 jobs_json waddle-mini=in_progress waddle-mini=in_progress > "$CASE/jobs.2.json"
+jobs_json waddle-mini=completed waddle-mini=completed > "$CASE/jobs.5.json"
 watch
 expect ok "legs picked up"
 [ -z "$(actions)" ] || fail "legs picked up: it asked for '$(actions)'"
-[ "$(<"$CASE/jobs.count")" = 2 ] || fail "legs picked up: it kept looking ($(<"$CASE/jobs.count") looks)"
-pass "legs that are picked up: nothing is cancelled and the watch ends"
+[ "$(<"$CASE/jobs.count")" = 7 ] || fail "legs picked up: $(<"$CASE/jobs.count") looks, not the 4 while they ran and 3 after"
+pass "legs that are picked up: nothing is cancelled, and the watch ends after they finish"
+
+# 2b. A leg made late. With `max-parallel` under the number of legs GitHub
+#     makes a leg when another ends; here the first runs and finishes, two
+#     looks show nothing on the label, and then the second appears and the
+#     runner, gone meanwhile, never takes it. A watch that had ended when the
+#     first leg was picked up would have left it for 24 hours.
+fresh
+jobs_json waddle-mini=in_progress > "$CASE/jobs.1.json"
+jobs_json waddle-mini=completed > "$CASE/jobs.2.json"
+jobs_json waddle-mini=completed waddle-mini=queued > "$CASE/jobs.4.json"
+watch
+expect fallback "a leg made after another ended"
+[ "$(actions)" = "cancel rerun " ] || fail "a leg made after another ended: got '$(actions)'"
+pass "a leg that appears after another has finished is still watched"
+
+# 2c. THE RUN HAS NOT STARTED. A run of main requested while another is
+#     going is held by the concurrency group, `pending`, with no jobs, for as
+#     long as the earlier run takes (45 and 112 minutes in runs 52226665856
+#     and 52090237878). Ten empty looks here, far past the three that decide
+#     "no leg on the label" for a run that is under way. Then it starts, its
+#     legs go to a runner that is away, and it must still be rescued. The
+#     first version exited `ok` on the looks at the held run (review of pull
+#     request 803).
+for held in pending queued waiting requested; do
+    fresh
+    run_json "$held" > "$CASE/run.1.json"
+    run_json in_progress > "$CASE/run.11.json"
+    jobs_json xcode-27=queued waddle-mini=queued > "$CASE/jobs.1.json"
+    watch
+    expect fallback "a run held as $held, then started with the runner away"
+    [ "$(actions)" = "cancel rerun " ] || fail "a run held as $held: got '$(actions)'"
+    [ ! -f "$CASE/held-jobs.count" ] || fail "a run held as $held: its job list was read $(<"$CASE/held-jobs.count") times before it started, when it is empty and says nothing"
+done
+pass "a run held behind an earlier one is waited for, and watched once it starts"
+
+# 2d. Held, then started with a healthy runner: ok, nothing cancelled.
+fresh
+run_json pending > "$CASE/run.1.json"
+run_json in_progress > "$CASE/run.8.json"
+jobs_json waddle-mini=in_progress > "$CASE/jobs.1.json"
+jobs_json waddle-mini=completed > "$CASE/jobs.2.json"
+watch
+expect ok "a held run that then runs normally"
+[ -z "$(actions)" ] || fail "a held run that then runs normally: it asked for '$(actions)'"
+pass "a held run whose legs are then picked up is left alone"
+
+# 2e. Held, then replaced by a newer merge (the group keeps one pending run):
+#     it ends cancelled without ever starting.
+fresh
+run_json pending > "$CASE/run.1.json"
+run_json completed cancelled > "$CASE/run.6.json"
+watch
+expect ok "a held run that a newer one replaced"
+[ -z "$(actions)" ] || fail "a held run that a newer one replaced: it asked for '$(actions)'"
+[ ! -f "$CASE/jobs.count" ] && [ ! -f "$CASE/held-jobs.count" ] || fail "a held run that a newer one replaced: its jobs were read"
+pass "a held run that ends without starting is left"
+
+# 2f. Held past the limit: say so, cancel nothing. The limit is its own, and
+#     looks at a held run do not use up the looks for a run under way.
+fresh
+run_json pending > "$CASE/run.1.json"
+watch
+expect gave-up "a run held past the limit"
+[ -z "$(actions)" ] || fail "a run held past the limit: it asked for '$(actions)'"
+# One read before the watch begins, then the 40 looks.
+[ "$(<"$CASE/run.count")" = 41 ] || fail "a run held past the limit: the run was read $(<"$CASE/run.count") times, not once and then the 40 looks allowed"
+case "$OUT" in *"has not started"*) ;; *) fail "a run held past the limit: it does not say the run never started ($OUT)" ;; esac
+fresh
+run_json pending > "$CASE/run.1.json"
+run_json in_progress > "$CASE/run.31.json"
+jobs_json waddle-mini=queued > "$CASE/jobs.1.json"
+watch
+expect fallback "a run held for longer than the limit for a run under way"
+pass "a run held past its own limit is given up on, without cancelling"
 
 # 3. One runner, two legs: the second waits for as long as the first runs,
 #    far past the idle limit. That is the queue working, not a fault. A
@@ -150,6 +242,7 @@ pass "legs that are picked up: nothing is cancelled and the watch ends"
 fresh
 jobs_json waddle-mini=in_progress waddle-mini=queued > "$CASE/jobs.1.json"
 jobs_json waddle-mini=completed waddle-mini=in_progress > "$CASE/jobs.9.json"
+jobs_json waddle-mini=completed waddle-mini=completed > "$CASE/jobs.10.json"
 watch
 expect ok "a leg waiting behind a running one"
 [ -z "$(actions)" ] || fail "a leg waiting behind a running one: it asked for '$(actions)'"
@@ -163,6 +256,7 @@ jobs_json waddle-mini=queued waddle-mini=queued > "$CASE/jobs.1.json"
 jobs_json waddle-mini=in_progress waddle-mini=queued > "$CASE/jobs.3.json"
 jobs_json waddle-mini=completed waddle-mini=queued > "$CASE/jobs.4.json"
 jobs_json waddle-mini=completed waddle-mini=in_progress > "$CASE/jobs.6.json"
+jobs_json waddle-mini=completed waddle-mini=completed > "$CASE/jobs.7.json"
 watch
 expect ok "idle looks that are not in a row"
 [ -z "$(actions)" ] || fail "idle looks that are not in a row: it asked for '$(actions)'"
@@ -237,6 +331,20 @@ expect ok "a run that ended by itself"
 [ -z "$(actions)" ] || fail "a run that ended by itself: it asked for '$(actions)'"
 pass "a run that ends while a leg waits is left as it ended"
 
+# 8a. Somebody re-runs it in the last moment, between the look that reached
+#     the idle limit and the cancel. `gh run cancel` takes a run, not an
+#     attempt, so without one more look the healthy attempt 2 is what would
+#     be cancelled. The run is read once before the watch and at each of the
+#     three idle looks; the fifth read is that last look.
+fresh
+jobs_json waddle-mini=queued > "$CASE/jobs.1.json"
+run_json in_progress '' 2 > "$CASE/run.5.json"
+watch
+expect ok "a run re-run just before the cancel"
+[ "$(<"$CASE/jobs.count")" = 3 ] || fail "a run re-run just before the cancel: seen after $(<"$CASE/jobs.count") looks, so it was the watch that noticed and not the last look"
+[ -z "$(actions)" ] || fail "a run re-run just before the cancel: it asked for '$(actions)'"
+pass "a re-run made just before the cancel is not cancelled"
+
 # 8b. Somebody re-runs it meanwhile: the re-run is already on GitHub's runners.
 fresh
 jobs_json waddle-mini=queued > "$CASE/jobs.1.json"
@@ -262,6 +370,15 @@ jobs_json 5=queued > "$CASE/jobs.1.json"
 watch RUNNER_MAP='{"iphone":5}'
 expect fallback "a numeric label"
 pass "a label given as a number is matched as GitHub passes it on"
+
+# 10b. A leg sent to a LIST of labels, which `runs-on` accepts and the
+#      expression passes on. Read as "names no label", the leg would be one
+#      nobody watched.
+fresh
+jq -n '{ total_count: 1, jobs: [{ id: 1, name: "leg", status: "queued", labels: ["self-hosted", "waddle-mini"] }] }' > "$CASE/jobs.1.json"
+watch RUNNER_MAP='{"iphone":["self-hosted","waddle-mini"]}'
+expect fallback "a list of labels"
+pass "a leg sent to a list of labels is watched"
 
 # 11. Nothing is done on a guess. A failed read, half a job list, a refused
 #     cancel and a refused re-run all exit non-zero with no verdict; only the

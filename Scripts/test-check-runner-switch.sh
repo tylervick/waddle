@@ -147,6 +147,53 @@ YML
 refused "a runs-on mapping in a new workflow" "new.yml:5"
 pass "self-hosted, a list, a group, a bare label and any other expression are refused in any workflow"
 
+# 4a. The same job in the spellings YAML allows and a line reader misses.
+#     GitHub reads every one of these as a job with that runner; the first
+#     version of the guard read none of them and said ok (review of pull
+#     request 803). They are refused as unreadable, wherever they are.
+new_workflow() { # <the lines under jobs:>
+    copy
+    {
+        printf '%s\n' 'name: New' 'on: pull_request' 'jobs:'
+        printf '%s\n' "$1"
+    } > "$TREE/.github/workflows/new.yml"
+}
+new_workflow '  evil: { runs-on: waddle-mini, steps: [{ run: echo hi }] }'
+refused "a job written as a flow mapping" "new.yml:4"
+new_workflow '  evil:
+    ? runs-on
+    : waddle-mini
+    steps:
+      - run: echo hi'
+refused "runs-on as a complex key" "new.yml:"
+new_workflow '  evil:
+    "runs\x2Don": waddle-mini
+    steps:
+      - run: echo hi'
+refused "runs-on with an escaped dash" 'the job "evil" has neither a runs-on: nor a uses:'
+new_workflow '  evil:
+    RUNS-ON: waddle-mini
+    steps:
+      - run: echo hi'
+refused "runs-on in capitals" "new.yml:"
+new_workflow '  evil:
+    steps:
+      - run: echo hi
+    <<: { runs-on: waddle-mini }'
+refused "runs-on merged in from a flow mapping" "new.yml:"
+copy
+printf '%s\n' 'name: New' 'on: pull_request' 'jobs: { evil: { runs-on: waddle-mini, steps: [{ run: echo hi }] } }' \
+    > "$TREE/.github/workflows/new.yml"
+refused "jobs: itself as a flow mapping" "new.yml:"
+copy
+printf '%s\n' 'name: New' 'on: pull_request' '"jobs":' '  evil:' '    runs-on: waddle-mini' '    steps:' '      - run: echo hi' \
+    > "$TREE/.github/workflows/new.yml"
+refused "a quoted jobs: key" "new.yml:"
+new_workflow '  borrowed:
+    uses: someone/else/.github/workflows/build.yml@main'
+refused "a job that calls a workflow in another repository" "a workflow outside this repository"
+pass "a job in flow style, with a complex, escaped or capitalised key, or calling another repository, is refused"
+
 # 4b. Plain GitHub labels are what every other job has, with or without a
 #     comment. A label that only starts like one is not.
 copy
@@ -155,7 +202,17 @@ accepted "a plain macos label with a comment"
 copy
 replace_line "$TREE/.github/workflows/cold-build.yml" "    runs-on: xcode-27" "    runs-on: macos-\${{ vars.X }}"
 refused "a label with an expression inside it" "cold-build.yml:"
-pass "plain xcode-27, ubuntu-* and macos-* labels are accepted, and nothing spliced into one"
+for value in macos-waddle-mini ubuntu-mini xcode-mini macos-15-waddle ubuntu-24.04-mine; do
+    copy
+    replace_line "$TREE/.github/workflows/cold-build.yml" "    runs-on: xcode-27" "    runs-on: $value"
+    refused "the made-up label $value" "cold-build.yml:"
+done
+for value in ubuntu-24.04 ubuntu-latest ubuntu-24.04-arm macos-latest macos-15 macos-15-large xcode-28; do
+    copy
+    replace_line "$TREE/.github/workflows/cold-build.yml" "    runs-on: xcode-27" "    runs-on: $value"
+    accepted "GitHub's label $value"
+done
+pass "GitHub's own labels are accepted, and a made-up label that starts like one is not"
 
 # 5. The switch on another job. helper-suites runs on every pull request
 #    too, which is harmless by the expression; the archive job is the one
@@ -192,6 +249,25 @@ refused "a workflow-level write token" "workflow-level permissions"
 copy
 insert_after "$CI" "  contents: read" "  actions: write"
 refused "a second workflow-level permission" "workflow-level permissions"
+# The same secret by the roads the first version did not read (review of
+# pull request 803): the whole context at once, in capitals (expressions
+# are not case-sensitive), by index, and in ci.yml's workflow-level env,
+# which reaches every job without a line of the unit-test job changing.
+# shellcheck disable=SC2016
+for line in '          ALL: ${{ toJSON(secrets) }}' '          KEY: ${{ SECRETS.API_KEY }}' \
+            '          KEY: ${{ secrets['"'API_KEY'"'] }}' '          KEY: ${{ fromJSON(toJSON( secrets )).API_KEY }}'; do
+    copy
+    insert_after "$CI" "          SKIP_TESTING: \${{ matrix.skip-testing }}" "$line"
+    refused "the unit-test job with '$line'" "reads a secret"
+done
+copy
+# shellcheck disable=SC2016
+insert_after "$CI" "env:" '  LEAK: ${{ secrets.ASC_PRIVATE_KEY }}'
+refused "a secret in ci.yml's workflow-level env" "reads a secret above jobs:"
+copy
+# shellcheck disable=SC2016
+insert_after "$CI" "env:" '  LEAK: ${{ toJSON(secrets) }}'
+refused "every secret in ci.yml's workflow-level env" "reads a secret above jobs:"
 pass "a secret, an environment, job permissions or a wider workflow token on the legs is refused"
 
 # 6b. A comment in the job may say the word; a step in ANOTHER job may read
@@ -212,7 +288,34 @@ for key in engine-xcode deps-xcode; do
     mv "$ACTION.new" "$ACTION"
     refused "the $key key without the suffix" "does not end in the self-hosted suffix"
 done
-pass "a cache key that does not end in the self-hosted suffix is refused"
+# 7b. The same cache added in ci.yml's unit-test job itself, beside the
+#     setup action's, which is where the first version did not look (review
+#     of pull request 803). With the suffix it is allowed; restore-keys are
+#     not, in the job or the action, because they match by prefix and so
+#     across the suffix.
+CACHE_AFTER="          skip-cache: \${{ steps.notices.outputs.cold }}"
+cache_step() { # <key value> [extra line]
+    copy
+    # Each line goes in straight after the anchor, so last line first.
+    if [ -n "${2:-}" ]; then insert_after "$CI" "$CACHE_AFTER" "$2"; fi
+    insert_after "$CI" "$CACHE_AFTER" "          key: $1"
+    insert_after "$CI" "$CACHE_AFTER" "          path: build"
+    insert_after "$CI" "$CACHE_AFTER" "        with:"
+    insert_after "$CI" "$CACHE_AFTER" "      - uses: actions/cache@v6"
+}
+# shellcheck disable=SC2016
+cache_step 'derived-${{ hashFiles('"'App/**'"') }}'
+refused "an unsuffixed cache key in the unit-test job" "has a cache key that does not end in the self-hosted suffix"
+# shellcheck disable=SC2016
+cache_step 'derived-${{ hashFiles('"'App/**'"') }}${{ runner.environment == '"'self-hosted'"' && '"'-self-hosted'"' || '"''"' }}'
+accepted "a suffixed cache key in the unit-test job"
+# shellcheck disable=SC2016
+cache_step 'derived-${{ github.sha }}${{ runner.environment == '"'self-hosted'"' && '"'-self-hosted'"' || '"''"' }}' '          restore-keys: derived-'
+refused "restore-keys in the unit-test job" "restore-keys"
+copy
+insert_after "$ACTION" "          Vendor/out/iphonesimulator" "        restore-keys: deps-"
+refused "restore-keys in the setup action" "restore-keys"
+pass "a cache key that does not end in the self-hosted suffix is refused, in the action and in the job"
 
 # 8. The watchdog and what it watches. GitHub matches `workflows:` by name
 #    and says nothing when no workflow has it.
@@ -225,7 +328,18 @@ refused "the watchdog watching another workflow" "the watchdog would never start
 copy
 replace_line "$WATCHDOG" "          RUNNER_MAP: \${{ vars.MAIN_UNIT_TEST_RUNNERS }}" "          RUNNER_MAP: \${{ vars.SOMETHING_ELSE }}"
 refused "the watchdog reading another variable" "the same variable ci.yml reads"
-pass "a watchdog that watches another name or reads another variable is refused"
+# 8b. The watchdog's token. It runs from main for every push, and no pull
+#     request exercises it, so a wider grant would be noticed by nobody.
+copy
+replace_line "$WATCHDOG" "      contents: read" "      contents: write"
+refused "the watchdog with contents: write" "job permissions"
+copy
+insert_after "$WATCHDOG" "      contents: read" "      issues: write"
+refused "the watchdog with a third permission" "job permissions"
+copy
+replace_line "$WATCHDOG" "permissions: {}" "permissions: write-all"
+refused "the watchdog with workflow-level permissions" "workflow-level permissions are 'write-all'"
+pass "a watchdog that watches another name, reads another variable or holds a wider token is refused"
 
 # 9. No skip path: a file the guard reads that is not there is a failure.
 for missing in "$CI" "$WATCHDOG" "$ACTION"; do

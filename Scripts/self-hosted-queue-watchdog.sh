@@ -20,15 +20,16 @@
 # requested. It prints one line and exits 0 for all of these:
 #   leave - <why>      nothing to watch: not a first attempt of ci.yml for a
 #                      push to main, or the variable names no label
-#   ok - <why>         every leg sent to the label was picked up, or the run
-#                      ended by itself
+#   ok - <why>         every leg sent to the label was picked up and has
+#                      finished, or the run ended by itself
 #   fallback - <why>   the run was cancelled and its failed jobs re-run
 #   cancelled - <why>  the run was cancelled and NOT re-run, because a newer
 #                      run of main is queued or running and a re-run could
 #                      take its place in the concurrency group
 #                      (docs/learnings/a-concurrency-group-holds-one-pending-run.md)
-#   gave-up - <why>    the watch limit passed with a leg still waiting behind
-#                      a busy runner; nothing was cancelled
+#   gave-up - <why>    a watch limit passed, with a leg still waiting behind
+#                      a busy runner or with the run still held behind an
+#                      earlier one; nothing was cancelled
 # It exits non-zero only when it cannot answer: gh or jq missing, a failed or
 # unreadable query, a cancel or re-run GitHub refused.
 #
@@ -45,6 +46,26 @@
 # (somebody wrote the label into another workflow) is treated as the runner
 # being away, which for main's purposes it is.
 #
+# A RUN THAT HAS NOT STARTED IS WAITED FOR, NOT LEFT. This starts when the
+# run is requested, and a run of main that arrives while another is going is
+# held by the concurrency group with no jobs at all until the earlier one
+# ends: 6 of the 40 pushes to main before 2026-12-30 had their first job made
+# 6 to 112 minutes after the request (run 52090237878 the longest). The first
+# version of this counted those empty looks as "this run sent nothing to the
+# label" and exited after five, so the legs arrived later with nothing
+# watching (review of pull request 803). Now only a run that is `in_progress`
+# can be judged to have no leg on the label; until then the looks count
+# against WATCHDOG_PENDING_POLLS alone.
+#
+# Nor does it stop at the first look with every leg picked up. It stays until
+# the legs it saw have finished and none has appeared for
+# WATCHDOG_ABSENT_POLLS looks, so a leg GitHub makes late (a matrix whose
+# `max-parallel` is under its number of legs) is still watched.
+#
+# After a fallback the run is on attempt 2, which is one of the two attempts
+# Scripts/rerun-unacquired-jobs.sh will re-run by itself: a GitHub runner
+# never acquired in the re-run is rescued once more, not twice.
+#
 # What it cannot do: tell a runner that is slow to come back from one that is
 # gone, other than by the limit; or act before it is on main, since a
 # `workflow_run` workflow is read from the default branch.
@@ -52,14 +73,19 @@
 #
 # Needs gh, jq, GH_TOKEN (actions: write, to cancel and re-run),
 # GITHUB_REPOSITORY, RUN_ID and RUNNER_MAP (the value of the repository
-# variable MAIN_UNIT_TEST_RUNNERS: a JSON object from a leg to a label).
+# variable MAIN_UNIT_TEST_RUNNERS: a JSON object from a leg to a label, or to
+# a list of labels).
 # Environment, with the defaults the workflow uses:
 #   WATCHDOG_POLL          seconds between looks (60)
 #   WATCHDOG_IDLE_POLLS    looks in a row with a leg waiting and the runner
 #                          idle before the run is cancelled (10)
-#   WATCHDOG_ABSENT_POLLS  looks with no leg on the label at all before
-#                          deciding the run has none (5)
-#   WATCHDOG_MAX_POLLS     looks before giving up (150)
+#   WATCHDOG_ABSENT_POLLS  looks in a row at a run that is under way with no
+#                          leg on the label waiting or running, before
+#                          deciding there is nothing (more) to watch (5)
+#   WATCHDOG_PENDING_POLLS looks at a run that has not started before giving
+#                          up (180: the longest wait seen was 112 minutes)
+#   WATCHDOG_MAX_POLLS     looks at a run that is under way before giving up
+#                          (150)
 #   WATCHDOG_CANCEL_POLLS  looks to wait for a cancelled run to end (15)
 #   WATCHDOG_WATCHED_PATH, WATCHDOG_BRANCH
 #                          the workflow and branch a run must be of; set only
@@ -69,6 +95,7 @@ set -euo pipefail
 POLL="${WATCHDOG_POLL:-60}"
 IDLE_POLLS="${WATCHDOG_IDLE_POLLS:-10}"
 ABSENT_POLLS="${WATCHDOG_ABSENT_POLLS:-5}"
+PENDING_POLLS="${WATCHDOG_PENDING_POLLS:-180}"
 MAX_POLLS="${WATCHDOG_MAX_POLLS:-150}"
 CANCEL_POLLS="${WATCHDOG_CANCEL_POLLS:-15}"
 WATCHED_PATH="${WATCHDOG_WATCHED_PATH:-.github/workflows/ci.yml}"
@@ -82,21 +109,26 @@ command -v gh >/dev/null 2>&1 || err "gh is not on PATH"
 command -v jq >/dev/null 2>&1 || err "jq is not on PATH"
 [ -n "${GITHUB_REPOSITORY:-}" ] || err "GITHUB_REPOSITORY is not set"
 case "${RUN_ID:-}" in ''|*[!0-9]*) err "RUN_ID must be a run's number, got '${RUN_ID:-}'" ;; esac
-for knob in "$POLL" "$IDLE_POLLS" "$ABSENT_POLLS" "$MAX_POLLS" "$CANCEL_POLLS"; do
+for knob in "$POLL" "$IDLE_POLLS" "$ABSENT_POLLS" "$PENDING_POLLS" "$MAX_POLLS" "$CANCEL_POLLS"; do
     case "$knob" in ''|*[!0-9]*) err "the WATCHDOG_* settings must be whole numbers, got '$knob'" ;; esac
 done
 [ "$IDLE_POLLS" -ge 1 ] || err "WATCHDOG_IDLE_POLLS must be at least 1"
+[ "$ABSENT_POLLS" -ge 1 ] || err "WATCHDOG_ABSENT_POLLS must be at least 1"
 
 REPO="$GITHUB_REPOSITORY"
 
-# The labels the variable can send a leg to. An unset variable and one that
-# names nothing are both "nothing to watch". So is one that is not a JSON
+# The labels the variable can send a leg to. A value may be one label or a
+# list of them (`runs-on` takes either, and a leg sent to a list that this
+# did not read would be a leg nobody watched); a job counts when it carries
+# any of them. An unset variable and one that names nothing are both
+# "nothing to watch". So is one that is not a JSON
 # object: ci.yml cannot evaluate it either, the run fails before a leg is
 # made, and there is nothing queued to rescue.
 [ -n "${RUNNER_MAP:-}" ] || leave "MAIN_UNIT_TEST_RUNNERS is unset, so no leg of run $RUN_ID left GitHub's runners"
 if ! LABELS="$(printf '%s' "$RUNNER_MAP" | jq -c '
         if type == "object"
-        then [ .[] | select(type == "string" or type == "number") | tostring | select(. != "") ] | unique
+        then [ .[] | (if type == "array" then .[] else . end)
+               | select(type == "string" or type == "number") | tostring | select(. != "") ] | unique
         else error("not an object") end' 2>/dev/null)"; then
     leave "MAIN_UNIT_TEST_RUNNERS is not a JSON object; ci.yml cannot read it either, so run $RUN_ID fails by itself and has nothing queued"
 fi
@@ -146,9 +178,10 @@ read_run
 [ "$attempt" = 1 ] || leave "run $RUN_ID is on attempt $attempt, and only a first attempt is sent to a self-hosted label"
 
 polls=0
+pending=0
 idle=0
 absent=0
-seen=0
+sent=0
 waiting=0
 while :; do
     read_run
@@ -156,6 +189,18 @@ while :; do
     if [ "$status" = completed ]; then
         echo "ok - run $RUN_ID ended by itself ($conclusion)"
         exit 0
+    fi
+
+    # Not under way yet: held behind an earlier run of main, with no jobs.
+    # Nothing about its legs can be read, so nothing is concluded.
+    if [ "$status" != in_progress ]; then
+        pending=$((pending + 1))
+        if [ "$pending" -ge "$PENDING_POLLS" ]; then
+            echo "gave-up - run $RUN_ID is still $status after $pending looks and has not started; its legs are not being watched, and nothing was cancelled"
+            exit 0
+        fi
+        sleep "$POLL"
+        continue
     fi
 
     jobs="$(query "the jobs of run $RUN_ID" "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100")"
@@ -174,29 +219,39 @@ while :; do
     [ "$total" = "$page" ] \
         || err "run $RUN_ID has $total jobs and one page held $page; refusing to judge part of a run"
 
-    if [ "$sent" -gt 0 ]; then seen=1; fi
-    if [ "$waiting" -eq 0 ]; then
-        if [ "$seen" -eq 1 ]; then
-            # The legs of a matrix are all made at once, so none can start
-            # waiting later.
-            echo "ok - every job of run $RUN_ID sent to a self-hosted label was picked up ($sent sent, $busy still running)"
-            exit 0
+    if [ "$waiting" -gt 0 ]; then
+        absent=0
+        if [ "$busy" -eq 0 ]; then
+            idle=$((idle + 1))
+            if [ "$idle" -ge "$IDLE_POLLS" ]; then break; fi
+        else
+            idle=0
         fi
+    elif [ "$busy" -gt 0 ]; then
+        # Every leg made so far is running. Stay: another may be made when
+        # one ends.
+        idle=0
+        absent=0
+    else
+        # Under way, and no leg on the label is waiting or running: none was
+        # sent, or those sent are done. Several looks in a row, because a
+        # run's jobs are not all listed in its first seconds, and a held-back
+        # leg is made a moment after another ends.
+        idle=0
         absent=$((absent + 1))
         if [ "$absent" -ge "$ABSENT_POLLS" ]; then
-            echo "ok - no job of run $RUN_ID asked for a self-hosted label after $absent looks"
+            if [ "$sent" -gt 0 ]; then
+                echo "ok - every job of run $RUN_ID sent to a self-hosted label was picked up and has finished ($sent sent)"
+            else
+                echo "ok - no job of run $RUN_ID asked for a self-hosted label in $absent looks at it under way"
+            fi
             exit 0
         fi
-    elif [ "$busy" -eq 0 ]; then
-        idle=$((idle + 1))
-        if [ "$idle" -ge "$IDLE_POLLS" ]; then break; fi
-    else
-        idle=0
     fi
 
     polls=$((polls + 1))
     if [ "$polls" -ge "$MAX_POLLS" ]; then
-        echo "gave-up - run $RUN_ID still has $waiting job(s) waiting for a self-hosted runner after $polls looks, behind one that is running; nothing was cancelled"
+        echo "gave-up - run $RUN_ID still has $waiting job(s) waiting for a self-hosted runner and $busy running after $polls looks; nothing was cancelled"
         exit 0
     fi
     sleep "$POLL"
@@ -204,6 +259,15 @@ done
 
 why="$waiting job(s) of run $RUN_ID waited for a self-hosted runner through $idle looks ${POLL} s apart while it ran nothing"
 
+# `gh run cancel` takes a run, not an attempt: look once more, so that a
+# re-run someone made since the last look is not what gets cancelled. (A
+# re-run in the second between this look and the cancel still would be.)
+read_run
+[ "$attempt" = 1 ] || { echo "ok - run $RUN_ID was re-run by someone (attempt $attempt), which puts its legs on GitHub's runners"; exit 0; }
+if [ "$status" = completed ]; then
+    echo "ok - run $RUN_ID ended by itself ($conclusion)"
+    exit 0
+fi
 if ! gh run cancel "$RUN_ID" --repo "$REPO" >&2; then
     # It may have ended in the moment between the look and the cancel.
     read_run

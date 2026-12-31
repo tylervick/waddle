@@ -27,9 +27,10 @@ repository that manages the Mac; this repository does not run them.
 - **Each job gets a fresh clone** of a base VM, with the internet and nothing
   else, under a Standard account made for it. The clone is deleted after the
   job.
-- **A runner that is away does not hang `main`**: after ten minutes the run
-  is cancelled and re-run on GitHub's runners, and a workflow run goes red to
-  say so ([when the runner is away](#when-the-runner-is-away)).
+- **A runner that is away does not hang `main`**: ten minutes after its legs
+  are made, the run is cancelled and re-run on GitHub's runners, and a
+  workflow run goes red to say so
+  ([when the runner is away](#when-the-runner-is-away), with its limits).
 - **It needs one standing credential on the Mac**, a token that can
   administer this one repository. That is more than a registration token, and
   [the credential](#the-credential) says why and what the alternative costs.
@@ -44,7 +45,11 @@ environment"
 
 **What the jobs are given.** The unit-test legs hold no secret, name no
 environment and take the workflow's `contents: read` token.
-`Scripts/check-runner-switch.sh` refuses a change to any of the three. The
+`Scripts/check-runner-switch.sh` refuses the ways of changing that which it
+knows: the word `secrets` in the job or in `ci.yml` above `jobs:` (a
+workflow-level `env:` reaches every job), an `environment:` or `permissions:`
+on the job, and a wider workflow token. Its header lists what it reads; it is
+a text check of the workflow files, not a proof. The
 TestFlight archive holds the signing certificate, the App Store Connect key
 and a token that can push tags; it stays on GitHub's runner, and the same
 guard refuses the switch on any job but `unit-tests`.
@@ -63,16 +68,27 @@ enforcement:
    `approval_policy: all_external_contributors`). A fork's workflows do not
    run until the owner approves them, and approving a pull request that edits
    `runs-on` is what would hand it the runner. **Nothing else stands in front
-   of a fork.** Read the workflow diff before approving.
+   of a fork.** Read the workflow diff at every approval prompt. *Not
+   confirmed: whether a later push to a pull request that was approved once
+   asks again; GitHub's page does not say, so assume it may not, and look at
+   an approved fork pull request's later pushes too.* Workflows triggered by
+   `pull_request_target` are never held for approval; there is none here,
+   they run main's copy of the file, and the expression needs `push`.
 3. *Nothing limits which workflow may use the runner.* Runner groups, which
    restrict a runner to named workflows, exist for organisations only
    ([manage access](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/manage-access)).
    On a personal account's repository, any job of any run in the repository
    that names the label gets the runner. That includes a push to any branch
    and a pull request from a branch of this repository, neither of which
-   needs approval: whoever can push here (the owner, and agents working with
-   his account) can reach the machine. The label is not a secret either; it
+   needs approval: whoever can push here can reach the machine. That is the
+   owner, agents working with his account, and every installed GitHub App
+   with write access to contents and workflows (Renovate opens branches and
+   pull requests in this repository). The label is not a secret either; it
    is in the public job list of every run that used it.
+
+   And code merged to `main` runs there by design: the app's tests, the
+   dependency updates that were merged, and the third-party sources a leg
+   builds (SDL, OpenAL, the engine).
 
    `Scripts/check-runner-switch.sh` makes such a change go red in the helper
    job, which tells a reviewer. It does not stop the job, which has started
@@ -88,9 +104,18 @@ cannot reach the house network or the tailnet if the
 - it uses the house's internet connection and address for whatever it likes;
 - it occupies the slot, so `main`'s leg waits, and the watchdog moves that
   run back to GitHub's runners after ten minutes;
-- a flaw in Apple's hypervisor would put it in the Standard runner account on
-  the Mac, which owns the VM images and the credential below and nothing
-  else.
+- a flaw in Apple's hypervisor, or in the launcher, would put it in the
+  Standard runner account on the Mac. **That account is not confined the way
+  the VM is.** It owns the VM images and the credential below; it also has
+  the Mac's whole network reach, which is the house's network and the
+  tailnet (the tailnet belongs to the machine, not to a user), and it can
+  read every file on the Mac and its mounted volumes that is readable by
+  everyone. Softnet restricts the guest, not this account. On a Mac that
+  holds private things, check what a Standard account can read before
+  building (`sudo -u waddleci ls` on the home folders and volumes that
+  matter; home folders are closed to other users by default, shared and
+  external volumes often are not), and treat a hypervisor escape as reaching
+  the house network.
 
 **Caches.** A build cache saved from the self-hosted runner has its own key
 (`…-self-hosted`), so nothing built on the Mac is ever restored into a pull
@@ -136,12 +161,24 @@ out is on GitHub's side, in two parts:
 - **A re-run goes to GitHub's runners.** The expression tests
   `github.run_attempt == 1`. Cancel the run and re-run it, and its legs are on
   `xcode-27`.
-- **`self-hosted-queue-watchdog.yml` presses that for you.** It starts with
-  each CI run of main while the variable is set, and looks once a minute.
-  When a leg has waited ten looks in a row with no leg running on the label,
-  it cancels the run and re-runs the failed jobs. A leg waiting behind
-  another leg that is running is the queue working, and is not counted.
+- **`self-hosted-queue-watchdog.yml` presses that for you.** It starts when
+  a CI run of main is requested while the variable is set, and looks once a
+  minute. A run that arrives while another is going has no jobs until the
+  earlier one ends (up to 112 minutes in December); the watchdog waits for
+  it to start, for up to three hours. Once the run is under way, when a leg
+  has waited ten looks in a row with no leg running on the label, it cancels
+  the run and re-runs the failed jobs. A leg waiting behind another leg that
+  is running is the queue working, and is not counted.
   `Scripts/self-hosted-queue-watchdog.sh` has every rule.
+
+  Its limits: a run held for more than three hours, or still going after two
+  and a half more, is given up on with a warning and nothing cancelled. When
+  a newer merge is already waiting, the stuck run is cancelled and not
+  re-run, and the newer run is the one that carries `main` (and is watched
+  in its turn). And the re-run it makes is attempt 2, which is one of the
+  two attempts the automatic re-run for GitHub's own lost jobs allows: a
+  GitHub runner never acquired in that re-run is rescued once more, not
+  twice.
 
 **How someone notices.** The watchdog's own run ends red, with the error
 "The self-hosted runner did not take main's unit-test legs", every time it had
@@ -396,9 +433,19 @@ session, or SSH).
 ```sh
 tart clone ghcr.io/cirruslabs/macos-golden-gate-xcode:27.1 waddle-runner-base
 tart set waddle-runner-base --cpu 4 --memory 8192
-tart run waddle-runner-base --no-graphics &      # no --net-softnet yet: it needs downloads
+tart run waddle-runner-base --no-graphics --net-softnet --net-softnet-block="out @host" &
 tart exec waddle-runner-base sw_vers              # waits for the guest agent
+# Name servers first: with the Mac closed to the VM, nothing resolves until
+# the VM asks public ones (list the services with -listallnetworkservices).
+tart exec waddle-runner-base networksetup -setdnsservers Ethernet 1.1.1.1 9.9.9.9
 ```
+
+**The base image is booted with the same network as a job, always**: during
+this build, and at every later maintenance boot. It is somebody else's image
+with a great deal installed in it, and on Tart's default network it could
+reach the Mac and the house. Softnet allows the internet, so the downloads
+below work. Run the [network test](#6-network-the-internet-and-nothing-else)
+against it once it is up, before going on.
 
 That image is built by `cirruslabs/macos-image-templates` (last pushed
 2026-12-18). From its templates: Xcode is at `/Applications/Xcode_27.1.app`
@@ -463,10 +510,9 @@ zsh`, or SSH to `tart ip waddle-runner-base` as `admin`.
    (<https://github.com/actions/runner/releases>; 2.339.1 on 2026-12-16 is
    `actions-runner-osx-arm64-2.339.1.tar.gz`). Do not run `config.sh`:
    design A configures nothing in the image.
-6. **Name servers.** `networksetup -setdnsservers Ethernet 1.1.1.1 9.9.9.9`
-   (list the service names with `networksetup -listallnetworkservices`).
-   The VM then never asks the Mac, and so never the house's or the tailnet's
-   resolver, for a name.
+6. **Name servers.** Already set above; check with
+   `networksetup -getdnsservers Ethernet`. The VM never asks the Mac, and so
+   never the house's or the tailnet's resolver, for a name.
 7. **`echo $ImageOS` must print nothing.** GitHub's images set it; the mise
    action keys on it.
 8. **The job runner**, the one piece of ours in the image. It starts at
@@ -478,8 +524,10 @@ zsh`, or SSH to `tart ip waddle-runner-base` as `admin`.
    #!/bin/bash
    # Runs one GitHub Actions job from the just-in-time configuration the host
    # shares in, then powers the VM off. Without that folder this is a
-   # maintenance boot: do nothing.
+   # maintenance boot: do nothing. The folder may be mounted a little after
+   # login, so its absence is believed only after a minute.
    job="/Volumes/My Shared Files/job"
+   for _ in $(seq 30); do [ -d "$job" ] && break; sleep 2; done
    [ -d "$job" ] || exit 0
    for _ in $(seq 60); do [ -s "$job/jitconfig" ] && break; sleep 2; done
    if [ -s "$job/jitconfig" ]; then
@@ -503,7 +551,11 @@ zsh`, or SSH to `tart ip waddle-runner-base` as `admin`.
 
    *Not tested: that the image logs `admin` in at boot so that a LaunchAgent
    runs (the templates set automatic login). If it does not, the same script
-   goes in `/Library/LaunchDaemons` with `UserName` `admin`.*
+   goes in `/Library/LaunchDaemons` with `UserName` `admin`. Not tested
+   either: when the shared folder appears relative to login. If the script
+   gives up before the folder is mounted, the VM runs no job and never
+   powers off, and the launcher waits out its 110 minutes; the rehearsal
+   with a `--dir` share (step 7) is where to see it.*
 9. Shut down (`sudo shutdown -h now`), then on the host free the download:
    `tart prune --entries caches`. `tart list` must still show
    `waddle-runner-base`.
@@ -815,12 +867,21 @@ then logs that account in after every restart.
    (`waddle-job-…`), the step "Report the runner's memory and load" says
    `memory: 8.0 GB, cpus: 4`, and the cache steps name keys ending
    `-self-hosted`. The first leg on a new engine fingerprint builds cold.
+4. **Check the runner's labels**, while it is registered and before trusting
+   the label as the only way in:
+   `gh api repos/tylervick/waddle/actions/runners --jq '.runners[] | [.name, (.labels | map(.name) | join(","))] | @tsv'`
+   (the owner's login). They must be `waddle-mini` and nothing else. *Not
+   confirmed: GitHub's page does not say whether a just-in-time runner is
+   also given the default labels `self-hosted`, `macOS` and `ARM64`.* If it
+   is, a job that asks for `self-hosted` reaches the Mac too; the guard
+   refuses that label in this repository's files, and the exposure to a pull
+   request that writes it is the one already described.
 
 ## Updating
 
 | When | What |
 |---|---|
-| Every month, and before the token's expiry date | The runner: GitHub stops giving jobs to a runner more than 63 days behind a release. Boot the base image without the launcher's folder (`tart run waddle-runner-base --no-graphics`), replace `~/actions-runner` (step 4.5), shut down. A new token: replace the file (step 1.4). |
+| Every month, and before the token's expiry date | The runner: GitHub stops giving jobs to a runner more than 63 days behind a release. Boot the base image without the launcher's folder and with the job's network (`tart run waddle-runner-base --no-graphics --net-softnet --net-softnet-block="out @host"`), replace `~/actions-runner` (step 4.5), shut down. A new token: replace the file (step 1.4). |
 | `XCODE_VERSION`, `SIMULATOR_OS`, `SIMULATOR_OS_DUO` or a `SIMULATOR_DEVICE*` pin changes in `ci.yml` | The image no longer matches, and the leg fails by name ("not found on this runner image", or the simulator check). Delete the variable first, rebuild the image, rehearse, set it again. Renovate's pull requests for `mise.toml` need nothing: a job installs a newer tool itself. |
 | Tart, Softnet or macOS on the host is upgraded | `brew upgrade` replaces Softnet without its set-user-ID bit: redo step 1.3. Run the network test again before the next job; stop the launcher meanwhile (`sudo launchctl bootout system/com.waddle.runner-launcher`). |
 | The base image is rebuilt | Build under a new name and rehearse. Then, with the launcher stopped: `tart delete waddle-runner-base`, `tart clone <new> waddle-runner-base`, `tart delete <new>`. |
@@ -864,16 +925,21 @@ remain), with Ubuntu labels standing in for the two kinds of runner:
 - A value that is not JSON is not parsed behind a false event test; where it
   is reached, the run fails, the legs are never made and a job that needs
   them is skipped (run 52890977945).
-- A leg on a label no runner has stays queued; the real watchdog script, run
+- A leg on a label no runner has stays queued; the watchdog script, run
   against it, cancelled the run and re-ran it, and attempt 2 ran every leg
-  on the hosted label and went green (run 52892756497).
+  on the hosted label and went green (run 52892756497). That was the
+  script's first version. Its loop was reworked after review (a run held in
+  the concurrency group, a leg made late, a list of labels, a last look
+  before the cancel); those are covered by its suite and were not run
+  against GitHub again.
 
 **Not proven until a runner exists:**
 
 - anything in [Build](#build): the image's contents, the iOS 27.2 runtime
   under Xcode 27.1, Softnet's host rule and a Standard account's use of it,
-  Tart from a daemon, the launcher as a whole. The scripts here were checked
-  for syntax and never run;
+  Tart from a daemon, the launcher as a whole, the in-VM script and when it
+  sees the shared folder, and which labels a just-in-time runner ends up
+  with. The scripts here were checked for syntax and never run;
 - the setup action and the unit tests on that machine, and how long a leg
   takes there;
 - the watchdog workflow itself: it is read from `main`, so it first runs
