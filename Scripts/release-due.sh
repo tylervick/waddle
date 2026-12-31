@@ -92,6 +92,11 @@ NON_BINARY_PATHS=(
     # rerun-unacquired-jobs.yml is its only caller, on Ubuntu, after a run has
     # ended; nothing that builds or archives the app reads it.
     ':(exclude)Scripts/rerun-unacquired-jobs.sh'
+    # Cancels and re-runs a CI run of main whose legs the self-hosted runner
+    # did not take. self-hosted-queue-watchdog.yml is its only caller, on
+    # Ubuntu, beside a run that is under way; nothing that builds or
+    # archives the app reads it.
+    ':(exclude)Scripts/self-hosted-queue-watchdog.sh'
     # The mise config for tools that never reach the binary (uv). Only this
     # one file: mise.toml stays IN, and so does any other mise config, which
     # could pin a build tool.

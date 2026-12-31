@@ -1,0 +1,98 @@
+name: Self-hosted queue watchdog
+
+# When a CI run of main sends unit-test legs to the self-hosted runner and
+# the runner does not take them, cancel the run and re-run it on GitHub's
+# runners.
+#
+# ci.yml's `runs-on` for the unit-test legs reads the repository variable
+# MAIN_UNIT_TEST_RUNNERS, and on the first attempt of a push to main sends
+# the legs it names to the owner's Mac (docs/self-hosted-runner.md). That
+# Mac is one machine with FileVault on: after a power cut it waits at its
+# unlock screen. A job for a runner that is not there is not failed. It is
+# queued, for up to 24 hours, with every later merge behind it in main's
+# concurrency group, and nothing that reads finished runs ever sees it.
+# Scripts/self-hosted-queue-watchdog.sh holds every rule and its header
+# states them.
+#
+# With the variable unset the one job here is skipped, which is how this
+# file is on main before any runner exists.
+#
+# THIS RUN GOES RED WHEN IT HAD TO ACT, on purpose. The CI run it rescued
+# ends green on GitHub's runners, and a rescue nobody hears of would repeat
+# on every merge, ten minutes each, until someone looked. A red run here
+# means: the runner is away. Bring it back, or delete the variable.
+#
+# `workflow_run`, as rerun-unacquired-jobs.yml is and for its reasons: a job
+# cannot cancel and re-run the run it is part of. And WHAT RUNS HERE IS
+# MAIN'S: the file and the script are read from the default branch and run
+# with this repository's token. It takes nothing from the watched run but
+# its number, which GitHub made. Do not add `ref:`, an artifact download, or
+# `${{ github.event.workflow_run.* }}` inside a `run:` block.
+#
+# A change to this file or the script is first exercised when it is on main.
+# Scripts/test-self-hosted-queue-watchdog.sh is what a pull request can check.
+on:
+  workflow_run:
+    # By NAME, as GitHub matches it: the `name:` of ci.yml.
+    # Scripts/check-runner-switch.sh fails if one is renamed and not the other.
+    workflows: ["CI"]
+    types: [requested]
+
+# Nothing by default; the one job states what it needs.
+permissions: {}
+
+# One watch for each run. The run id is a number GitHub made.
+concurrency:
+  group: self-hosted-queue-watchdog-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Watch the legs sent to the self-hosted runner
+    # A push to main, and a variable that is set: the only runs with a leg
+    # off GitHub's runners. The script checks the same again from the API,
+    # with the attempt, and is what decides.
+    if: >-
+      github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main'
+      && vars.MAIN_UNIT_TEST_RUNNERS != ''
+    runs-on: ubuntu-24.04
+    # The script gives up after 150 looks a minute apart, then may wait 15
+    # more for a cancel to land. Above both.
+    timeout-minutes: 180
+    permissions:
+      # To cancel the run and re-run its failed jobs, and to read its jobs.
+      actions: write
+      # To check out the script.
+      contents: read
+    steps:
+      # The default branch's copy, whatever the watched run was testing: no
+      # `ref:`. No credentials left behind; nothing here uses git again.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Scripts/self-hosted-queue-watchdog.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Watch, and fall back if the runner is away
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A number GitHub assigns, and the script refuses anything else.
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          # The variable's value arrives as an environment variable, never
+          # as text in the script below; the script reads it with jq, as
+          # data.
+          RUNNER_MAP: ${{ vars.MAIN_UNIT_TEST_RUNNERS }}
+        run: |
+          # The verdict is the script's one line of stdout; a failure has
+          # none and fails the step, with the reason on stderr.
+          verdict="$(Scripts/self-hosted-queue-watchdog.sh)"
+          echo "$verdict"
+          echo "$verdict" >> "$GITHUB_STEP_SUMMARY"
+          case "$verdict" in
+            "fallback - "*|"cancelled - "*)
+              echo "::error::The self-hosted runner did not take main's unit-test legs. $verdict. Bring the runner back or delete the repository variable MAIN_UNIT_TEST_RUNNERS (docs/self-hosted-runner.md)."
+              exit 1 ;;
+            "gave-up - "*) echo "::warning::$verdict" ;;
+          esac
