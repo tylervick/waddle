@@ -72,6 +72,17 @@ is as small as it can be. The judgement is the owner's: where the issue offers
 options and asks the pull request to justify one, that choice is theirs to
 make, not yours to assume.
 
+A step done by hand is written so the result can be compared with the last
+one. State three things in the issue's `## Needs the owner` section:
+
+- **The path:** which game, map and actions, in order.
+- **What to capture:** a screenshot or a screen recording, where a later
+  change will be judged against it.
+- **The form of the result:** a table the owner fills in with yes or no, not a
+  sentence. "Confirm it works" cannot be checked off; three rows of yes can.
+
+A feel or a look is the owner's judgement. Do not put a number on it.
+
 ### 5. Land it as a pull request
 
 Body carries `Closes #<N>`. Never merge locally; never push to `main`. The owner
@@ -125,9 +136,10 @@ gh issue list --state open --limit 1000 --json number,title,labels \
   --jq '.[] | select(any(.labels[]; .name == "needs:owner")) | "\(.number)\t\(.title)"'
 ```
 
-Open issues without the label are the rest of the backlog. Two of them are not
-tasks and are maintained by machines: Renovate's Dependency Dashboard and the
-TestFlight feedback digest.
+Open issues without the label are the rest of the backlog. A few are not tasks
+and are maintained by machines: Renovate's Dependency Dashboard and the digest
+issues. They carry the `standing` label, which keeps them out of the format
+check and out of any count of the backlog.
 
 Deciding what is worth doing first is not hard and does not need a procedure —
 three separate agents given only the pile and the repository produced good,
