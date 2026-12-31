@@ -54,7 +54,7 @@ the label: its text is untrusted. The in-app "Report a bug" form
 (`.github/ISSUE_TEMPLATE/bug_report.yml`) applies `needs:triage` to every issue
 it opens, since anyone on the internet can use it. Never remove `needs:triage`
 yourself. There is no label that means "an agent may take this"; no label is
-that state.
+that state. The `agent:*` labels are retired and are not to be applied.
 
 Add `needs:owner` only when a specific step cannot be done without the owner:
 
@@ -131,14 +131,6 @@ Mechanics of the check (all in that script):
   having checked nothing.
 - Add the section *before* the label, or in the same edit. The `labeled`
   event runs the check.
-
-### Retired labels
-
-`agent:eligible`, `agent:blocked`, `agent:in-progress`, `agent:stuck` and
-`agent:next` belonged to the unattended loop, retired 2026-11-20
-(`docs/archive/unattended-loop/`). Do not apply them. An older issue may still
-carry one, with a "Blocked for the loop: …" paragraph; nothing reads the
-labels now, and a reason that was only a loop rule is no longer a block.
 
 ## Evidence first: quote the measurement, don't assert the problem
 
@@ -326,7 +318,6 @@ number — `issue 42`, `#42`, `per #42`. None of those is a keyword.
 | `needs:owner` with no unblock condition | If an event would lift it, name that event so the check is mechanical. If nothing will, say so outright. |
 | `needs:owner` because "an agent might get it wrong", or because it edits a workflow | Neither is a reason. The owner is the merge gate on every pull request. |
 | `needs:owner` on an issue that is only waiting for another issue | That is sequencing. Say "do not start before #N is on `main`" at the top, with no label. |
-| An `agent:*` label applied | Retired. Open issues need no label to be workable. |
 | `Fixed #13` assumed safe because the rule names three verbs | Nine keywords close, in any case, anywhere in the message. |
 | Provenance says "found while testing" | Name the PR, review, trial record, or date. It is the only surviving context. |
 | Issue changes behaviour an existing test pins, without saying so | Name the tests that will change, so updating them is the work and not a rule broken. |
