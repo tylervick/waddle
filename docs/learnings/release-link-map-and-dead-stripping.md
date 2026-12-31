@@ -152,6 +152,12 @@ without them really saves has to be measured from that build's map.
   `Scripts/build-engine.sh` merges everything into `libWoofEngine.a`, and six
   member names are in more than one library (`lpc.c.o` is in libsndfile,
   libFLAC and libvorbis). Hence `WoofEngine-members.tsv`.
+- **A map that cannot be written is a warning, not a failed link.** Given a
+  path in a directory that does not exist, `ld` prints "could not write map
+  file" and exits 0. Through `xcodebuild` the directory is made first (the
+  map is a declared output of the link; measured with a path under a
+  directory that did not exist), so the archive is safe on a clean runner,
+  but `archive.sh` checks for the file all the same.
 - **The map holds bytes that are not text** (a symbol can be named for a
   string literal's contents). `awk` and `sed` stop at them with "illegal byte
   sequence", silently short; use `LC_ALL=C` and `grep -a`.
