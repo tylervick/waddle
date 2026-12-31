@@ -58,8 +58,12 @@ from pathlib import Path
 # given with a path here.
 BASE_ARGS = ["-noautoload", "-nodraw", "-noblit", "-nosound", "-nogui"]
 # The longest demo takes about 20 s alone and a whole chain about 70 s on an
-# M-series Mac. A run that is still going after this is hung, not slow.
-TIMEOUT_SECONDS = 900
+# M-series Mac, and a GitHub runner was about 2.5 times slower. A run still
+# going after its limit is hung, not slow. Kept short enough that every run
+# hanging (four at a time: 4 x 180 s, then the chains) still ends, with its
+# list of failures printed, inside demo-differential.yml's 30-minute job.
+ALONE_TIMEOUT_SECONDS = 180
+CHAIN_TIMEOUT_SECONDS = 420
 
 
 class Failure(Exception):
@@ -112,12 +116,30 @@ def download(url, dest, pins):
     print(f"fetched {url}")
 
 
+def digest_file(path):
+    return path.with_name(path.name + ".sha256")
+
+
 def extract(archive, member, dest_dir):
     # The member is read by the exact name the table gives and written under
     # its base name, so nothing in an archive chooses where it lands.
+    dest = dest_dir / Path(member).name
+    digest_file(dest).unlink(missing_ok=True)
     with zipfile.ZipFile(archive) as bundle, bundle.open(member) as source:
-        with open(dest_dir / Path(member).name, "wb") as out:
+        with open(dest, "wb") as out:
             shutil.copyfileobj(source, out)
+    # Written last, from the file as it left an archive whose own hash is
+    # pinned: cached() trusts a file only while it still matches this.
+    digest_file(dest).write_text(sha256(dest) + "\n")
+
+
+def cached(path):
+    """Whether a fixture is in the cache whole. One cut short by an
+    interrupted run, or changed since, is fetched again."""
+    try:
+        return digest_file(path).read_text().strip() == sha256(path)
+    except OSError:
+        return False
 
 
 def provision(records, demotest, cache, pins):
@@ -126,14 +148,14 @@ def provision(records, demotest, cache, pins):
     tmp = cache / "download.tmp"
     for record in records:
         wanted_from_wad = [record["wad"]] + ([record["deh"]] if "deh" in record else [])
-        if not all((cache / name).exists() for name in wanted_from_wad):
+        if not all(cached(cache / name) for name in wanted_from_wad):
             if "wad_url" not in record:
                 raise Failure(f"{record['wad']} is not cached and its record names no wad_url")
             download(record["wad_url"], tmp, pins)
             for name in wanted_from_wad:
                 extract(tmp, name, cache)
             tmp.unlink()
-        if not (cache / record["demo"]).exists():
+        if not cached(cache / record["demo"]):
             download(record["demo_url"], tmp, pins)
             extract(tmp, record["demo"], cache)
             tmp.unlink()
@@ -160,15 +182,15 @@ def engine_args(record, cache, session_dir, statdump=True):
     return args + ["-statdump", str(result)], result
 
 
-def run(command, cwd, env, log):
+def run(command, cwd, env, log, timeout):
     with open(log, "wb") as stream:
         try:
             status = subprocess.run(
                 command, cwd=cwd, env=env, stdout=stream, stderr=subprocess.STDOUT,
-                timeout=TIMEOUT_SECONDS,
+                timeout=timeout,
             ).returncode
         except subprocess.TimeoutExpired:
-            return f"still running after {TIMEOUT_SECONDS} s (log: {log})"
+            return f"still running after {timeout} s (log: {log})"
     return None if status == 0 else f"exited {status} (log: {log})"
 
 
@@ -203,7 +225,7 @@ def play_alone(port, hosted, record, cache, expected_dir, work, env, tag):
     args, result = engine_args(record, cache, session)
     command = [str(port)] + (["--session", str(session)] if hosted else []) + args
     label = f"{tag}: {record['demo']}"
-    error = run(command, session, env, session / "engine.log")
+    error = run(command, session, env, session / "engine.log", ALONE_TIMEOUT_SECONDS)
     if error:
         return [f"{label}: {error}"]
     return compare(label, result, expected_dir / name)
@@ -222,7 +244,7 @@ def play_chain(port, records, trusted, cache, work, env, tag):
         command += ["--session", str(session)] + args
         results.append((record, f"{tag}: session {index}, {record['demo']}", result))
     failures = []
-    error = run(command, chain, env, chain / "engine.log")
+    error = run(command, chain, env, chain / "engine.log", CHAIN_TIMEOUT_SECONDS)
     if error:
         failures.append(f"{tag}: {error}")
     for record, label, result in results:
@@ -326,4 +348,10 @@ if __name__ == "__main__":
         sys.exit(main())
     except Failure as failure:
         print(f"error: {failure}", file=sys.stderr)
+        sys.exit(2)
+    except (OSError, KeyError, tomllib.TOMLDecodeError, zipfile.BadZipFile) as error:
+        # A missing pin file, a table without a field, an archive without the
+        # member it should hold: the tool could not do its job, which is 2.
+        # 1 is kept for a demo that came out different.
+        print(f"error: {type(error).__name__}: {error}", file=sys.stderr)
         sys.exit(2)

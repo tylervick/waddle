@@ -100,7 +100,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: Vendor/build/demo-host/fixtures
-          key: demo-fixtures-${{ hashFiles('Engine/woof/demotest/config.toml', 'Scripts/fixtures/demo-differential.sha256') }}
+          # v2: each cached file now has a .sha256 beside it, which a cache
+          # saved before that lacks.
+          key: demo-fixtures-v2-${{ hashFiles('Engine/woof/demotest/config.toml', 'Scripts/fixtures/demo-differential.sha256') }}
 
       # --pristine: upstream at the pin is fetched, built unpatched and played
       # too, so a pin move is checked against the pin it moved to.
