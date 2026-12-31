@@ -190,8 +190,8 @@ suites: a stub tree that matches passes; a stub with one altered sample value
 fails and names that array; a stub with the arrays intact but `_SAMPLE_RATE_44100`
 set fails on the option assertion; a stub with no options header at all fails
 rather than passing. Prove each case discriminates by deleting the
-corresponding check and confirming the case goes red — `Scripts/check-red-green.sh`
-scores this, and PRs #57 and #61 are why.
+corresponding check and confirming the case goes red — the red-green proof script
+(since removed) scored this, and PRs #57 and #61 are why.
 
 A learning file under `docs/learnings/` records the reorganised-not-changed trap
 in one paragraph and points at this script rather than restating it, per the

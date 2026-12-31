@@ -3,8 +3,9 @@
 `ci.yml` pins the iPhone simulator in `SIMULATOR_DEVICE` and `SIMULATOR_OS`,
 and a bump there is proven by the next CI run. The same phone is also named in
 places only a person runs: `mise run test`, the README's copy of that command,
-the default destination of `Scripts/check-red-green.sh`, and the default
-device of `Scripts/provision-test-wads.sh`. Nothing runs those in CI, so
+and the default device of `Scripts/provision-test-wads.sh`. Until issue #787
+removed that script, the default destination of the red-green proof script
+was a fourth. Nothing runs those in CI, so
 nothing fails when they are left behind.
 
 The Xcode 27.1 bump (PR #349, 2026-11-09) moved CI to iPhone 18 Pro because
@@ -18,7 +19,7 @@ also appears in dozens of comments that are correct history, so the grep is
 not something anyone reads to the end.
 
 **The check:** `Scripts/check-simulator-pins.sh` reads the pins from
-`ci.yml` and refuses a tree where `ui-tests.yml` or any of those four places
+`ci.yml` and refuses a tree where `ui-tests.yml` or any of those places
 says something else. For a day, from 2026-12-20, `ci.yml` named two runtimes,
 `SIMULATOR_OS` for the unit tests and `SIMULATOR_OS_UI` for the UI tests,
 while two UI tests failed on the runtime the unit tests had moved to

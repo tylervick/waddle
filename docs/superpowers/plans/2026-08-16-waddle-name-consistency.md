@@ -36,7 +36,7 @@
 
 **Modified (clusters, per spec §2):**
 - Xcode identity: `App/project.yml`
-- Build invocations: `mise.toml`, `.github/workflows/{ci,ui-tests,testflight,cold-build}.yml`, `.github/actions/setup-waddle-build/action.yml`, `Scripts/{archive,capture-screenshots,check-red-green,build-deps,generate-build-info,provision-test-wads,upload,test-build-deps,test-check-red-green,test-fetch-testflight-feedback}.sh`, `Scripts/loop-prompt.md`, `Scripts/extract-mark.py`, `.claude/skills/*/SKILL.md`
+- Build invocations: `mise.toml`, `.github/workflows/{ci,ui-tests,testflight,cold-build}.yml`, `.github/actions/setup-waddle-build/action.yml`, `Scripts/{archive,capture-screenshots,build-deps,generate-build-info,provision-test-wads,upload,test-build-deps,test-fetch-testflight-feedback}.sh` and the red-green proof script and its suite (both since removed), `Scripts/loop-prompt.md`, `Scripts/extract-mark.py`, `.claude/skills/*/SKILL.md`
 - Module imports: all 40 files under `App/Tests/` and `App/UITests/` carrying `@testable import WADdle`
 - Product strings: `App/Sources/Diagnostics/DiagnosticsExporter.swift`, `App/Sources/UI/{AboutView,ShelfView}.swift`, `App/Sources/Library/{ImportService,LibraryService}.swift`, `App/Tests/DiagnosticsExporterTests.swift`, `PRIVACY.md`, `App/Resources/Licenses/NOTICES.md`
 - Engine strings: `Engine/woof/src/woof_ios.c:235`, `Engine/woof/src/i_input.c:1034`
@@ -262,7 +262,7 @@ CI -- the tree is still red against it."
 These must land in one commit. Renaming the target renames the Swift module, which invalidates every `@testable import WADdle` at once; a partial change does not compile.
 
 **Files:**
-- Modify: `App/project.yml` (15 occurrences), `mise.toml` (5), `.github/workflows/ci.yml` (9), `.github/workflows/ui-tests.yml` (6), `.github/workflows/testflight.yml` (1), `.github/actions/setup-waddle-build/action.yml` (1), `Scripts/archive.sh` (3), `Scripts/capture-screenshots.sh` (4), `Scripts/check-red-green.sh` (4), `Scripts/build-deps.sh` (2), `Scripts/generate-build-info.sh` (1), `Scripts/provision-test-wads.sh` (1), `Scripts/upload.sh` (1), `Scripts/test-build-deps.sh` (1), `Scripts/test-check-red-green.sh` (2), `Scripts/test-fetch-testflight-feedback.sh` (1), `Scripts/loop-prompt.md` (5), `Scripts/extract-mark.py` (1), `.claude/skills/waddle-filing-an-issue/SKILL.md` (4), `.claude/skills/waddle-writing-a-guard-script/SKILL.md` (2)
+- Modify: `App/project.yml` (15 occurrences), `mise.toml` (5), `.github/workflows/ci.yml` (9), `.github/workflows/ui-tests.yml` (6), `.github/workflows/testflight.yml` (1), `.github/actions/setup-waddle-build/action.yml` (1), `Scripts/archive.sh` (3), `Scripts/capture-screenshots.sh` (4), the red-green proof script, since removed (4), `Scripts/build-deps.sh` (2), `Scripts/generate-build-info.sh` (1), `Scripts/provision-test-wads.sh` (1), `Scripts/upload.sh` (1), `Scripts/test-build-deps.sh` (1), the red-green proof suite, since removed (2), `Scripts/test-fetch-testflight-feedback.sh` (1), `Scripts/loop-prompt.md` (5), `Scripts/extract-mark.py` (1), `.claude/skills/waddle-filing-an-issue/SKILL.md` (4), `.claude/skills/waddle-writing-a-guard-script/SKILL.md` (2)
 - Rename: `App/Sources/WADdleApp.swift` → `App/Sources/WaddleApp.swift`
 - Modify: all files under `App/Tests/` and `App/UITests/` carrying `@testable import WADdle`
 
@@ -291,13 +291,11 @@ sed -i '' 's/WADdle/Waddle/g' \
   .github/actions/setup-waddle-build/action.yml \
   Scripts/archive.sh \
   Scripts/capture-screenshots.sh \
-  Scripts/check-red-green.sh \
   Scripts/build-deps.sh \
   Scripts/generate-build-info.sh \
   Scripts/provision-test-wads.sh \
   Scripts/upload.sh \
   Scripts/test-build-deps.sh \
-  Scripts/test-check-red-green.sh \
   Scripts/test-fetch-testflight-feedback.sh \
   Scripts/loop-prompt.md \
   Scripts/extract-mark.py \
@@ -723,7 +721,7 @@ tree satisfies it."
 git status --porcelain
 ```
 
-Expected: empty. A non-empty tree makes `Scripts/check-red-green.sh` refuse — see `docs/learnings/fixture-stub-trips-own-dirty-tree-guard.md`.
+Expected: empty. A non-empty tree made the red-green proof script (since removed) refuse — see `docs/learnings/git-fixtures-inherit-signing-config.md`.
 
 - [ ] **Step 2: Regenerate and run the whole suite from scratch**
 

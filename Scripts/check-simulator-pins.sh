@@ -5,8 +5,8 @@
 # Issue #360: the Xcode 27.1 bump (PR #349) moved SIMULATOR_DEVICE in ci.yml
 # to iPhone 18 Pro, because the xcode-27 runner image has no iPhone 17 Pro,
 # and left four other places naming the old phone: `mise run test`, the
-# README's copy of that command, the default destination of
-# Scripts/check-red-green.sh, and the default device of
+# README's copy of that command, the default destination of the red-green
+# proof script (since removed), and the default device of
 # Scripts/provision-test-wads.sh. Nothing failed. Each is only ever run by
 # hand, so the drift sat for eleven days, and the first fix (PR #404) still
 # missed the last one -- which would have provisioned RealWADTests' fixtures
@@ -16,22 +16,19 @@
 # SIMULATOR_OS. Everything else must say the same thing:
 #
 #   1. .github/workflows/ui-tests.yml pins the same two values.
-#   2. Scripts/check-red-green.sh defaults RG_DESTINATION to that device AND
-#      that OS (its suite's stubbed simulator list follows the default; the
-#      suite itself fails if those two part), and assigns it nowhere else.
-#   3. mise.toml's whole-scheme leg names that device.
-#   4. README.md's copy of that command names that device.
-#   5. Scripts/provision-test-wads.sh defaults to that device, so the
+#   2. mise.toml's whole-scheme leg names that device.
+#   3. README.md's copy of that command names that device.
+#   4. Scripts/provision-test-wads.sh defaults to that device, so the
 #      documented no-argument provisioning step lands on the simulator
 #      RealWADTests then runs on.
-#   6. ui-tests.yml's workflow_dispatch `device` input defaults to that
+#   5. ui-tests.yml's workflow_dispatch `device` input defaults to that
 #      device. A manual dispatch always has inputs.device set to this default,
 #      and the workflow reads `inputs.device || env.SIMULATOR_DEVICE`, so on a
 #      dispatch this line, not the env pin of rule 1, picks the phone
 #      (issue #416).
-#   7. README.md's description of that input states the same default.
+#   6. README.md's description of that input states the same default.
 #
-# 3-7 carry no OS on purpose (see the note in mise.toml), so only the device
+# 2-6 carry no OS on purpose (see the note in mise.toml), so only the device
 # name is compared there.
 #
 # There is no skip path. Every input is a tracked file in this repository; if
@@ -44,7 +41,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # real tree. Callers in CI pass nothing.
 CI_FILE="${SIMULATOR_PINS_CI_FILE:-$ROOT/.github/workflows/ci.yml}"
 UI_FILE="${SIMULATOR_PINS_UI_TESTS_FILE:-$ROOT/.github/workflows/ui-tests.yml}"
-RG_FILE="${SIMULATOR_PINS_RED_GREEN_FILE:-$ROOT/Scripts/check-red-green.sh}"
 MISE_FILE="${SIMULATOR_PINS_MISE_FILE:-$ROOT/mise.toml}"
 README_FILE="${SIMULATOR_PINS_README_FILE:-$ROOT/README.md}"
 PROVISION_FILE="${SIMULATOR_PINS_PROVISION_FILE:-$ROOT/Scripts/provision-test-wads.sh}"
@@ -61,7 +57,7 @@ finish_if_violations() {
     fi
 }
 
-for f in "$CI_FILE" "$UI_FILE" "$RG_FILE" "$MISE_FILE" "$README_FILE" "$PROVISION_FILE"; do
+for f in "$CI_FILE" "$UI_FILE" "$MISE_FILE" "$README_FILE" "$PROVISION_FILE"; do
     if [ ! -r "$f" ]; then
         err "cannot read $f"
     fi
@@ -149,20 +145,7 @@ if [ -n "$PIN" ] && [ "$PIN" != "$os" ]; then
     err "$UI_FILE pins SIMULATOR_OS \"$PIN\", but ci.yml pins \"$os\""
 fi
 
-# 2. check-red-green.sh's default. Matched as the whole assignment so a
-#    mention of the destination in a comment does not satisfy it, and exactly
-#    one line may begin `RG_DESTINATION=`: a later reassignment would win over
-#    a correct default line. grep -c exits 1 on a count of zero, which is an
-#    answer here, not a failure; the file was proven readable above.
-want="RG_DESTINATION=\"\${RG_DESTINATION:-platform=iOS Simulator,name=$device,OS=$os}\""
-assignments="$(grep -c '^RG_DESTINATION=' "$RG_FILE" || true)"
-if [ "$assignments" -gt 1 ]; then
-    err "$RG_FILE assigns RG_DESTINATION on $assignments lines; expected only the default: $want"
-elif ! grep -Fxq "$want" "$RG_FILE"; then
-    err "$RG_FILE does not default to ci.yml's simulator; expected the line: $want"
-fi
-
-# 3 and 4. The whole-scheme `xcodebuild ... test` leg, in mise.toml and in the
+# 2 and 3. The whole-scheme `xcodebuild ... test` leg, in mise.toml and in the
 #    README's copy of it. Anchored on the trailing "' test" so the iPad leg,
 #    which ends "' \", cannot stand in for it, and matched as a whole line so
 #    the right destination in a comment does not excuse a stale live one.
@@ -180,20 +163,20 @@ for f in "$MISE_FILE" "$README_FILE"; do
     fi
 done
 
-# 5. provision-test-wads.sh's default device.
+# 4. provision-test-wads.sh's default device.
 want="DEVICE=\"\${1:-$device}\""
 if ! grep -Fxq "$want" "$PROVISION_FILE"; then
     err "$PROVISION_FILE does not default to ci.yml's simulator; expected the line: $want"
 fi
 
-# 6. The device a manual UI Tests dispatch runs on.
+# 5. The device a manual UI Tests dispatch runs on.
 read_one "$UI_FILE" "workflow_dispatch 'device' input with a '        default: \"...\"' line" \
     "$(dispatch_device_defaults "$UI_FILE")"
 if [ -n "$PIN" ] && [ "$PIN" != "$device" ]; then
     err "$UI_FILE defaults the dispatch 'device' input to \"$PIN\", but ci.yml pins \"$device\""
 fi
 
-# 7. The README's statement of that default. The line is found by its
+# 6. The README's statement of that default. The line is found by its
 #    opening "- `device` " and read up to its closing "Default `...`.", so a
 #    reworded line reports as missing instead of passing unread.
 read_one "$README_FILE" "'- \`device\` ... Default \`...\`.' line documenting the dispatch input" \
@@ -203,4 +186,4 @@ if [ -n "$PIN" ] && [ "$PIN" != "$device" ]; then
 fi
 
 finish_if_violations
-echo "check-simulator-pins: ok - \"$device\" (iOS $os) in ci.yml, ui-tests.yml (pin and dispatch default), check-red-green.sh, mise.toml, README.md (command and dispatch default) and provision-test-wads.sh"
+echo "check-simulator-pins: ok - \"$device\" (iOS $os) in ci.yml, ui-tests.yml (pin and dispatch default), mise.toml, README.md (command and dispatch default) and provision-test-wads.sh"
