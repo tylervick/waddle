@@ -148,8 +148,8 @@ refused_beta prefix "a longer name"
 pass "only the suite's whole name registers it"
 
 # 7. The review of PR #473, first shape: a job the release does not wait for.
-#    ci.yml's changed-paths is `if: false && ...`; such a job's steps never
-#    fail anything. The error says the suite was found, but not where it counts.
+#    ci.yml's changed-paths was `if: false && ...` then (the job is gone
+#    since, issue 785); such a job's steps never fail anything. The error says the suite was found, but not where it counts.
 workflow notneeded helpers <<'EOF'
   helpers:
     steps:
@@ -166,8 +166,8 @@ grep -q 'Scripts/test-beta.sh is named in .*but not where its failure fails ever
   || fail "the named-but-not-counted message was not used: $(cat "$TMP/err")"
 pass "a suite only in a job the release does not wait for is refused"
 
-# 8. Second shape: a push-only job, like revyl-main, which needs the checks
-#    but is not one. Not in the release's needs:, so it does not count.
+# 8. Second shape: a push-only job that publishes main's build, which needs
+#    the checks but is not one. Not in the release's needs:, so it does not count.
 workflow pushonly helpers <<'EOF'
   helpers:
     steps:
@@ -467,8 +467,6 @@ pass "every suite in this tree is run where its failure fails a pull request"
 #     naming the suite.
 SUITE_LINE='^ *Scripts/test-glyph-source\.sh$'
 grep -q "$SUITE_LINE" "$CI" || fail "ci.yml does not run test-glyph-source.sh on a line of its own"
-grep -q '^  changed-paths:$' "$CI" || fail "ci.yml has no changed-paths job to mutate"
-grep -q '^  revyl-main:$' "$CI" || fail "ci.yml has no revyl-main job to mutate"
 helper_step='^      - name: Verify the build-script helpers$'
 grep -q "$helper_step" "$CI" || fail "ci.yml has no helper step to mutate"
 # Prints ci.yml without the suite's line and with $1 (an awk program run on
@@ -486,10 +484,13 @@ live_mutant() {
   n=$((n + 1))
 }
 live_mutant "with the line deleted" ''
-live_mutant "moved into the changed-paths job" \
-  '/^  [a-z-]+:$/ { j = $0 } j == "  changed-paths:" && /^    steps:$/ { print; print "'"$STEP"'"; next }'
-live_mutant "moved into the revyl-main job" \
-  '/^  [a-z-]+:$/ { j = $0 } j == "  revyl-main:" && /^    steps:$/ { print; print "'"$STEP"'"; next }'
+# ci.yml has no job of its own that the release does not wait for (the three
+# it had are gone, issue 785), so the two shapes of one are appended: a job
+# that is switched off, and a push-only one behind the checks.
+live_mutant "moved into a switched-off job the release does not wait for" \
+  'END { print "  preview-paths:"; print "    if: false && github.event_name == \"pull_request\""; print "    runs-on: ubuntu-24.04"; print "    steps:"; print "'"$STEP"'" }'
+live_mutant "moved into a push-only job the release does not wait for" \
+  'END { print "  publish-main:"; print "    needs: [helper-suites, helper-suites-linux, unit-tests]"; print "    if: github.event_name == \"push\""; print "    runs-on: ubuntu-24.04"; print "    steps:"; print "'"$STEP"'" }'
 live_mutant "moved into an if: false step" \
   '/'"$helper_step"'/ { print "      - if: false"; print "        run: Scripts/test-glyph-source.sh" }'
 live_mutant "moved into a continue-on-error step" \

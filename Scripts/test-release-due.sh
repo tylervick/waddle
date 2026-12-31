@@ -214,7 +214,6 @@ commit_path Scripts/check-x.sh "ci: a guard"
 commit_path Scripts/release-due.sh "# ci: the gate itself"
 commit_path Scripts/fixtures/x.txt "test: a fixture"
 commit_path .github/workflows/x.yml "ci: a workflow"
-commit_path .revyl/config.yaml "ci: the Revyl config"
 commit_path Design/source/x.svg "design: a glyph source"
 # The icon pipeline, whose output ships only once committed under App/, and
 # the mise config for tools no build step runs (PR #473).

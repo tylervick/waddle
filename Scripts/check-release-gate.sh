@@ -43,10 +43,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CI_FILE="${RELEASE_GATE_CI_FILE:-$ROOT/.github/workflows/ci.yml}"
 GATED_JOB=testflight
 
-# Jobs that are not checks, and so are not waited for. `changed-paths` and
-# `revyl-preview` publish a preview for a pull request and never run on
-# `main`; `revyl-main` publishes main's build and is itself behind the tests.
-NOT_A_CHECK=" changed-paths revyl-preview revyl-main "
+# Jobs that are not checks, and so are not waited for: ones that publish
+# something instead of checking something. There are none at present (the
+# three that were here, a pull-request preview build and its path filter and
+# a publish of main's build, went with the service they published to, issue
+# 785). A job that belongs here is added to this list by name.
+# RELEASE_GATE_NOT_A_CHECK lets the test suite name its fixture's jobs, so
+# the exemption stays covered while the real list is empty; callers in CI
+# pass nothing.
+NOT_A_CHECK=" ${RELEASE_GATE_NOT_A_CHECK:-} "
 
 violations=0
 err() {

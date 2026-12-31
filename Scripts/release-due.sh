@@ -106,7 +106,6 @@ NON_BINARY_PATHS=(
     # deploy workflow, by its full path for the same reason.
     ':(exclude)Server/support-page/'
     ':(exclude).github/'
-    ':(exclude).revyl/'
     ':(exclude)*.md'
     ':(exclude)COPYING'
     ':(exclude)renovate.json'

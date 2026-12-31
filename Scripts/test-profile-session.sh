@@ -605,12 +605,12 @@ if grep -q "simctl install\|xctrace record" "$CALLS"; then fail "a live simulato
 pass "a profiling build is built without the crash report address and never installed with one"
 
 # 14. LIVE, against this checkout: the seam is compiled in by exactly one
-#     symbol, and only profile-session.sh may set it. If an archive, CI or
-#     Revyl build ever passed it, a shipping app would auto-start a demo for
+#     symbol, and only profile-session.sh may set it. If an archive or CI
+#     build ever passed it, a shipping app would auto-start a demo for
 #     anyone who set three environment variables.
 grep -q "WADDLE_PROFILE_HARNESS" "$ROOT/App/Sources/ProfileHarness.swift" \
   || fail "ProfileHarness.swift no longer reads WADDLE_PROFILE_HARNESS"
-others="$(grep -rl "WADDLE_PROFILE_HARNESS" "$ROOT/Scripts" "$ROOT/.github" "$ROOT/.revyl" "$ROOT/App/project.yml" "$ROOT/mise.toml" 2>/dev/null \
+others="$(grep -rl "WADDLE_PROFILE_HARNESS" "$ROOT/Scripts" "$ROOT/.github" "$ROOT/App/project.yml" "$ROOT/mise.toml" 2>/dev/null \
   | grep -v "/Scripts/profile-session.sh$" | grep -v "/Scripts/test-profile-session.sh$" || true)"
 [ -z "$others" ] || fail "WADDLE_PROFILE_HARNESS is set outside profile-session.sh: $others"
 pass "only profile-session.sh compiles the profiling seam in"

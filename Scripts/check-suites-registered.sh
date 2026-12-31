@@ -22,8 +22,8 @@
 #     --print-needs is what says which jobs those are, and that guard already
 #     refuses a needed job with an `if:` or `continue-on-error` of its own.
 #     This one refuses them too, so it does not depend on running second. A job
-#     the release does not wait for (changed-paths, revyl-main) is off or
-#     push-only, and does not count;
+#     the release does not wait for (one that publishes instead of checking)
+#     is off or push-only, and does not count;
 #   - in a step with no `if:`, no `continue-on-error` other than false, no
 #     `shell:` other than bash or sh (a custom one can drop `-e`) -- its own,
 #     or one set by `defaults: run: shell:` on its job or the workflow -- and
