@@ -1,0 +1,125 @@
+name: Revyl walk
+
+# A trial, not a check: on a pull request that changes the app, Revyl's proof
+# agent installs the pull request's simulator build on a cloud simulator,
+# walks the launcher and the menus, and leaves one comment with a verdict,
+# screenshots and a link to the recording. Nothing waits on it and no branch
+# rule names it. To end the trial, delete this file; nothing else refers to it.
+#
+# It needs one thing outside the repository: the REVYL_API_KEY secret, from a
+# Revyl account with free minutes left. The Revyl GitHub App is not needed;
+# the comment is posted with this job's own token.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - "App/**"
+      - "Engine/**"
+      - "mise.toml"
+      - ".github/workflows/revyl-walk.yml"
+
+# A new push stops the walk of the old commit: cancelling the job stops the
+# Revyl run, so a superseded commit stops spending device minutes.
+concurrency:
+  group: revyl-walk-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  XCODE_VERSION: "27.1"
+
+jobs:
+  walk:
+    name: Walk the launcher and menus
+    # Not drafts, so work in progress spends no minutes. Not forks, which get
+    # no secrets: the action would skip, but only after the build was paid for.
+    if: >-
+      github.event.pull_request.draft == false
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-waddle-build
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      # The same line the old Revyl jobs used. Three parts of it are easy to
+      # get wrong:
+      # - WADDLE_PROOF_HARNESS keeps the touch overlay visible. A simulator
+      #   reports a keyboard and a controller that are not there, which hides
+      #   the overlay, and the proof action has no input for a launch variable
+      #   or argument, so the build is the only place to say it.
+      # - '$(inherited)' in single quotes: without it the setting replaces
+      #   Debug's own conditions (docs/learnings/
+      #   command-line-compilation-condition-replaces-debug.md); unquoted, the
+      #   shell runs it as a command.
+      # - ARCHS=arm64: the engine framework has no x86_64 simulator slice
+      #   (docs/learnings/generic-simulator-destination-adds-x86_64.md).
+      # ENABLE_DEBUG_DYLIB=NO makes Waddle.app a bundle that runs on its own.
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WADDLE_PROOF_HARNESS' \
+            build
+
+      # continue-on-error and fail-on-error: false together keep this job
+      # green whatever Revyl says or does, so a Revyl outage or a spent
+      # allowance never reads as a failing pull request. The verdict is in the
+      # comment.
+      #
+      # timeout-minutes is how long the step waits, not a limit on the run: a
+      # walk still going after it keeps going at Revyl, and the comment links
+      # it.
+      - name: Walk it on a Revyl simulator
+        continue-on-error: true
+        uses: RevylAI/revyl-gh-action/proof@0e376c8415ba3404c29e18b599f060d70e65fc32 # v2.8.1
+        with:
+          app-path: build/Build/Products/Debug-iphonesimulator/Waddle.app
+          platform: ios
+          app-name: Waddle
+          cli-version: "0.3.134"
+          fail-on-error: "false"
+          timeout-minutes: "20"
+          instructions: |
+            Waddle is an iOS launcher for Doom-engine games. Whatever this pull
+            request changes, also walk the launcher and the menus below and
+            show each in a screenshot. Do not play: no moving, shooting or
+            finishing a level. Stop after about 25 actions.
+
+            1. Launch. The app ships with no game, so a fresh install shows one
+               tile, Freedoom, with a Get button and a size. Tap Get and wait
+               for the download (about 24 MB). Freedoom Phase 1 and Phase 2
+               take its place. Never try to import a file: the device has none.
+            2. Open a game's page from its tile, then go back.
+            3. Open Settings, and from it Control Feel, Files and About. Go
+               back to the shelf.
+            4. Start Freedoom Phase 1 with New Game or Play. "No saves yet" is
+               correct on a first run.
+            5. The game screen is drawn by the engine and has no accessibility
+               tree, so judge it from screenshots. The touch controls on top
+               of it are ordinary buttons. They are faint on purpose: thin
+               translucent circles and rounded rectangles. This build always
+               shows them, so report them missing if they are.
+            6. Tap the touch controls' menu button to open Doom's own menu and
+               screenshot it. Moving through that menu with the stick or the
+               USE button may not work on this simulator; say whether it did,
+               and do not count it as a defect if it did not.
+
+            Report as defects: a crash, an error alert, a screen that never
+            finishes loading, text that is cut off or overlaps, and a control
+            that does nothing in steps 1 to 4.
+        env:
+          REVYL_API_KEY: ${{ secrets.REVYL_API_KEY }}
