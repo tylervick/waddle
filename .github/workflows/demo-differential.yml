@@ -1,0 +1,125 @@
+name: Demo differential
+
+# Plays upstream Woof's regression demos through the engine as the app
+# compiles it (the iOS patch set on, WOOF_IOS defined) and through upstream
+# at the same pin, and fails if the game simulation differs.
+# Scripts/demo-differential.sh is the whole of it and runs the same on a
+# developer's Mac; docs/learnings/demo-differential.md says what it catches.
+#
+# A workflow of its own, not a job in ci.yml, for the reasons
+# crash-report-receiver.yml gives: every job in ci.yml is something the
+# TestFlight release waits for (Scripts/check-release-gate.sh), and this one
+# fetches from dsdarchive.com and GitHub. And it has nothing to say about a
+# change that leaves the engine alone, which is most of them, so it takes a
+# macOS runner only when the paths below change. A macOS runner because the
+# engine's iOS entry point includes mach-o headers; no simulator and no Xcode
+# project.
+on:
+  pull_request:
+    paths:
+      - Engine/woof/**
+      - Scripts/demo-differential.sh
+      - Scripts/demo-differential.py
+      - Scripts/demo-host/**
+      - Scripts/fixtures/demo-differential.sha256
+      # The SDL and OpenAL Soft tags, and the Woof pin, are read from these.
+      - Scripts/build-deps.sh
+      - Scripts/vendor-woof.sh
+      - .config/mise.toml
+      - mise.toml
+      - .github/workflows/demo-differential.yml
+  push:
+    branches: [main]
+    # The same list as above.
+    paths:
+      - Engine/woof/**
+      - Scripts/demo-differential.sh
+      - Scripts/demo-differential.py
+      - Scripts/demo-host/**
+      - Scripts/fixtures/demo-differential.sha256
+      - Scripts/build-deps.sh
+      - Scripts/vendor-woof.sh
+      - .config/mise.toml
+      - mise.toml
+      - .github/workflows/demo-differential.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-differential-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # The same Xcode ci.yml builds the app with.
+  XCODE_VERSION: "27.1"
+  DEMO_DIFFERENTIAL_DIR: ${{ github.workspace }}/Vendor/build/demo-host
+
+jobs:
+  replay:
+    name: Replay demos (patched and upstream)
+    runs-on: xcode-27
+    # Measured on an M-series Mac: 1m45s to build SDL3 and OpenAL Soft cold,
+    # under 30 s for both engines, 50 s for the replays, plus a 53 MB fetch.
+    # The rest is headroom for a loaded runner.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          APP="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::$APP not found on this runner image."
+            ls -d /Applications/Xcode*.app
+            exit 1
+          fi
+          sudo xcode-select -s "$APP"
+          xcodebuild -version
+
+      # cmake and ninja from mise.toml, uv from .config/mise.toml.
+      - name: Install pinned CLI tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
+
+      # SDL3 and OpenAL Soft built for macOS. The script rebuilds them when
+      # its stamp does not name the tags build-deps.sh pins, so a stale entry
+      # under a matching key costs a rebuild and cannot change a result.
+      - name: Restore the host libraries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: Vendor/build/demo-host/deps
+          key: demo-host-deps-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('Scripts/build-deps.sh', 'Scripts/demo-differential.sh', 'mise.toml') }}
+
+      # The WADs and demos, 153 MB unpacked. Each archive is checked against
+      # Scripts/fixtures/demo-differential.sha256 when it is fetched; what is
+      # restored here is what a run under the same key fetched and checked.
+      - name: Restore the demo fixtures
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: Vendor/build/demo-host/fixtures
+          key: demo-fixtures-${{ hashFiles('Engine/woof/demotest/config.toml', 'Scripts/fixtures/demo-differential.sha256') }}
+
+      # --pristine: upstream at the pin is fetched, built unpatched and played
+      # too, so a pin move is checked against the pin it moved to.
+      #
+      # Not --sessions, yet. Played as successive sessions of one process,
+      # four of the seven demos come out different after a Judgment.wad
+      # session: something that game sets up survives into the next one
+      # (docs/learnings/demo-differential.md). That is an engine fault this
+      # script found and cannot fix. Add --sessions here in the pull request
+      # that fixes it.
+      - name: Replay the demos
+        run: Scripts/demo-differential.sh --pristine
+
+      - name: Upload the engine logs and results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: demo-differential-work
+          path: |
+            Vendor/build/demo-host/work
+            Vendor/build/demo-host/*.log
+          if-no-files-found: ignore

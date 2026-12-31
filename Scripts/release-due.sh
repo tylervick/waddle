@@ -92,6 +92,14 @@ NON_BINARY_PATHS=(
     # rerun-unacquired-jobs.yml is its only caller, on Ubuntu, after a run has
     # ended; nothing that builds or archives the app reads it.
     ':(exclude)Scripts/rerun-unacquired-jobs.sh'
+    # The demo differential: a macOS command-line build of the engine that
+    # replays upstream's regression demos. demo-differential.yml and a
+    # developer are its only callers; archive.sh, build-engine.sh and
+    # App/project.yml read none of it, so none of it can change the archived
+    # app. (Its pin file is under Scripts/fixtures/, already out.)
+    ':(exclude)Scripts/demo-differential.sh'
+    ':(exclude)Scripts/demo-differential.py'
+    ':(exclude)Scripts/demo-host/'
     # The mise config for tools that never reach the binary (uv). Only this
     # one file: mise.toml stays IN, and so does any other mise config, which
     # could pin a build tool.

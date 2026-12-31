@@ -230,6 +230,11 @@ for f in prepare-ui-test-simulator.sh ui-test-infra-retry.sh ui-test-launch-repo
     ui-test-selection.sh ui-test-shards.sh; do
     commit_path "Scripts/$f" "# ci: a UI-test helper"
 done
+# The demo differential, which replays demos through a macOS build of the
+# engine and is read by no build of the app.
+commit_path Scripts/demo-differential.sh "# test(engine): the demo differential"
+commit_path Scripts/demo-differential.py "# test(engine): its runner"
+commit_path Scripts/demo-host/host_main.c "// test(engine): its command-line host"
 commit_path .config/mise.toml "# chore: a non-binary tool pin"
 commit_path README.md "docs: readme"
 commit_path renovate.json "chore: renovate"
