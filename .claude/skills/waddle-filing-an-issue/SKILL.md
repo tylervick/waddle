@@ -32,9 +32,11 @@ If the issue is about adding or changing a `Scripts/check-*.sh` guard, the
 ```
 
 Start from `.github/ISSUE_TEMPLATE/task.md` and delete its HTML comments.
-Nothing checks these three mechanically any more (the check that did was keyed
-to a label that is retired), so the format holds only because whoever files
-the issue writes it. It earns its few lines: of the 38 pull requests the
+`Scripts/check-issue-format.sh` checks that the first two exist and are not
+empty on every open issue the owner's account filed, unless it carries
+`needs:triage` or `standing` (see "Three kinds of done" below). That is a
+floor: what goes in them holds only because whoever files the issue writes
+it. The format earns its few lines: of the 38 pull requests the
 August 2026 loop opened from issues written this way, a review on 2026-11-20
 counted 36 merged unchanged.
 
@@ -44,6 +46,36 @@ counted 36 merged unchanged.
 - **Verification** is the exact command; see below.
 - **Provenance** names the pull request, review, or date the issue came from.
   It is the only context that survives.
+
+## Three kinds of done
+
+Every Definition of done ends with one line saying how it is checked:
+
+```
+Checked by: a command | a person on a device | the owner's eye
+```
+
+| Kind | What the issue must give | Shape to copy |
+|---|---|---|
+| **A command** | The command, and what its new tests cover. A repeat count is a number: "ten passes in a row", never "several runs" | `gh issue view 627` |
+| **A person on a device** | The path (which game, map and actions), what to capture (a screenshot or a recording), and the form of the result: a table answered yes or no | `gh issue view 598` (a Device Hub recipe with counts), `gh issue view 243` (a result table) |
+| **The owner's eye** | The states to capture, framed so they can be held beside the mockup or the last build. The answer is "matches" or "does not, and where" | `gh issue view 713` |
+
+**A number needs a baseline.** If the issue claims a time, a size, a rate or
+a count, give the baseline, its date and the command that took it, as
+`gh issue view 612`'s budgets do. With no baseline, the first deliverable is
+the measurement and the target is set from it; `gh issue view 781` is written
+that way. Never write a target nobody has measured against.
+
+**Do not put a number on a feel or a look.** Touch feel, how the music sounds
+and whether the art looks right are the owner's judgement on their device.
+The useful thing is a fixed path and a fixed result form, so two sessions can
+be compared.
+
+**Standing issues.** A few open issues are channels, not tasks: Renovate's
+dashboard and the digest issues a workflow comments on. They carry the
+`standing` label and owe no Definition of done. Do not put the label on a
+task to get it past the check.
 
 ## Open by default, or `needs:owner`
 
@@ -87,8 +119,8 @@ owner's approval; say so.
 
 ### A `needs:owner` issue says what it needs
 
-`Scripts/check-issue-format.sh` fails the **Issue Format** workflow if any open
-`needs:owner` issue lacks a non-empty section under this literal heading:
+`Scripts/check-issue-format.sh` also fails the **Issue Format** workflow if any
+open `needs:owner` issue lacks a non-empty section under this literal heading:
 
 ```
 ## Needs the owner
@@ -119,7 +151,8 @@ Mechanics of the check (all in that script):
 - Matching is exact on the whole line `## Needs the owner`, after a trailing
   `\r` is stripped (so the web form's CRLF bodies behave like API-created
   ones). `### Needs the owner`, `## Needs the owner:` and `## needs the owner`
-  all read as *missing*.
+  all read as *missing*. `## Definition of done` and `## Verification` are
+  matched the same way.
 - A section is "empty" only if it has no non-whitespace characters at all, so
   a leftover HTML comment passes. The check is a floor, not a standard.
 - **Where it runs:** `.github/workflows/issue-format.yml`, on `issues`
@@ -264,8 +297,8 @@ reaches `main` — **including inside backticks, inside a fenced block, and insi
 prose merely describing the mechanism.** Markdown formatting is not an
 exemption; GitHub reads the raw message. A commit in this repo once closed a
 live issue exactly that way, by quoting one in prose. The rule is recorded in
-`docs/superpowers/plans/2026-08-10-test-proof-signal.md:23` and
-`docs/superpowers/plans/2026-08-11-whats-to-test.md:23`.
+`docs/superpowers/plans/2026-08-10-test-proof-signal.md:25` and
+`docs/superpowers/plans/2026-08-11-whats-to-test.md:25`.
 
 The rule is usually quoted as "`Closes` / `Fixes` / `Resolves`", but **GitHub
 honours nine keywords**, case-insensitively, in the subject *or* the body:
@@ -308,8 +341,9 @@ number — `issue 42`, `#42`, `per #42`. None of those is a keyword.
 | Sections | `## Definition of done`, `## Verification`, `## Provenance` |
 | Open to agents | by default if filed by the owner or their agent; no label needed. Not with `needs:triage` or from anyone else |
 | Owner step | `needs:owner` label plus a `## Needs the owner` section: the step, why, what unblocks it |
-| Enforced | the `## Needs the owner` section only, by `Scripts/check-issue-format.sh` via `.github/workflows/issue-format.yml`, on issue events + weekly cron |
-| Labels | one kind (`bug`/`enhancement`/`documentation`/`test`/`chore`/`deps`); `needs:owner` if it applies; a size (`size:xs`/`s`/`m`) if useful |
+| Checked by | `a command`, `a person on a device` or `the owner's eye`, as the last line of the Definition of done |
+| Enforced | non-empty `## Definition of done` and `## Verification` on the owner's open issues without `needs:triage` or `standing`, and `## Needs the owner` on `needs:owner` issues, by `Scripts/check-issue-format.sh` via `.github/workflows/issue-format.yml`, on issue events + weekly cron |
+| Labels | one kind (`bug`/`enhancement`/`documentation`/`test`/`chore`/`deps`); `needs:owner` if it applies; a size (`size:xs`/`s`/`m`) if useful; `standing` only on a channel issue that is not a task |
 | Check it yourself | `Scripts/check-issue-format.sh` (needs an authenticated `gh`) |
 
 ## Common mistakes
@@ -320,6 +354,8 @@ number — `issue 42`, `#42`, `per #42`. None of those is a keyword.
 | Heading written `### Needs the owner` or `## Needs the owner:` | Matching is exact on the whole line at level 2. The section reads as missing. |
 | Definition of done names an activity | Name the observable condition. Not "fix the size cap" but "`ZipExtractor` rejects any entry whose uncompressed size exceeds the cap, and a test proves it." |
 | "X is broken" with no output | Paste the measurement, dated, with the command that produced it. |
+| A target with no baseline ("launch in under 2 s") | Give the baseline, its date and the command. With none, make the measurement the first deliverable and set no target yet. |
+| "Confirm on the device" with no result form | Give the path, what to capture, and a yes/no table for the owner to fill in. |
 | Verification says "run the tests" | Give the exact command, unmodified-runnable, plus what the new cases must cover. |
 | New test demanded with no discrimination proof | Name the thing to break, and the expected fail-then-pass. |
 | `needs:owner` with no stated step | Write the `## Needs the owner` section: the step, why only the owner, what unblocks it. Issue Format is red until it exists. |
