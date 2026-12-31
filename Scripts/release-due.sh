@@ -92,6 +92,11 @@ NON_BINARY_PATHS=(
     # rerun-unacquired-jobs.yml is its only caller, on Ubuntu, after a run has
     # ended; nothing that builds or archives the app reads it.
     ':(exclude)Scripts/rerun-unacquired-jobs.sh'
+    # Cancels and re-runs a CI run of main whose legs the self-hosted runner
+    # did not take. self-hosted-queue-watchdog.yml is its only caller, on
+    # Ubuntu, beside a run that is under way; nothing that builds or
+    # archives the app reads it.
+    ':(exclude)Scripts/self-hosted-queue-watchdog.sh'
     # The demo differential: a macOS command-line build of the engine that
     # replays upstream's regression demos. demo-differential.yml and a
     # developer are its only callers; archive.sh, build-engine.sh and

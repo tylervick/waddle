@@ -49,14 +49,31 @@ runs:
           ls -d /Applications/Xcode*.app
           exit 1
         fi
-        sudo xcode-select -s "$APP"
+        # GitHub's image has several Xcodes and passwordless sudo. A
+        # self-hosted runner (docs/self-hosted-runner.md) has this one
+        # selected when it is built, so sudo is asked for only when the
+        # selection has to change, and never for a password: -n fails
+        # instead of waiting at a prompt nobody will answer.
+        if [ "$(xcode-select -p 2>/dev/null)" != "$APP/Contents/Developer" ]; then
+          sudo -n xcode-select -s "$APP"
+        fi
         xcodebuild -version
 
     # cmake / ninja / xcodegen at the versions mise.toml pins. The image
     # ships cmake and ninja at other versions and no xcodegen at all, so
     # this is what keeps CI's toolchain identical to a developer's.
+    #
+    # The action keeps the installed tools in GitHub's cache (161 MB on
+    # 2026-12-30). On a self-hosted runner that is switched off: the tools
+    # are installed in the machine's image at these versions, so there is
+    # nothing to fetch, and when a pin has moved past the image they are
+    # installed from their registries, slower but right. The action's own
+    # key already keeps the two kinds of runner apart (it carries GitHub's
+    # image name, or "self-hosted").
     - name: Install pinned CLI tools
       uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5
+      with:
+        cache: ${{ runner.environment != 'self-hosted' }}
 
     # Assign to a variable on its own line, rather than interpolating the
     # command substitution directly into the echo. engine-fingerprint.sh
@@ -81,6 +98,16 @@ runs:
     # No restore-keys on either cache, deliberately: a near-miss would hand
     # back a framework that does not match its inputs, which is the exact
     # failure this design exists to prevent. A miss must mean a rebuild.
+    #
+    # Both keys end in "-self-hosted" on a self-hosted runner and in nothing
+    # on GitHub's, so GitHub's keys are what they were. The two kinds of
+    # runner never restore each other's entries: main's entries are the ones
+    # every pull request restores, and a framework built on another machine
+    # has not been shown to be the same framework (same Xcode version, but
+    # nothing checks its build, and check-engine-fresh.sh cannot tell). It
+    # also means nothing built on the owner's Mac is ever linked into a pull
+    # request's test build. The price is one cold build per fingerprint on
+    # each side. Scripts/check-runner-switch.sh refuses a key without it.
     - name: Restore engine framework
       id: engine-cache
       if: inputs.skip-cache != 'true'
@@ -90,7 +117,7 @@ runs:
           Vendor/out/WoofEngine.xcframework
           Vendor/out/WoofEngine.xcframework.fingerprint
           App/Resources/woof.pk3
-        key: engine-xcode${{ inputs.xcode-version }}-${{ steps.fingerprint.outputs.value }}-${{ hashFiles('mise.toml') }}
+        key: engine-xcode${{ inputs.xcode-version }}-${{ steps.fingerprint.outputs.value }}-${{ hashFiles('mise.toml') }}${{ runner.environment == 'self-hosted' && '-self-hosted' || '' }}
 
     - name: Restore SDL3 + OpenAL Soft
       id: deps-cache
@@ -103,7 +130,7 @@ runs:
         # Scripts/patches/** is in the key because build-deps.sh applies those
         # patches on top of the pinned checkouts (issue #291): a cached build
         # made before a patch changed would silently lack it.
-        key: deps-xcode${{ inputs.xcode-version }}-${{ hashFiles('Scripts/build-deps.sh', 'Scripts/patches/**') }}-${{ hashFiles('mise.toml') }}
+        key: deps-xcode${{ inputs.xcode-version }}-${{ hashFiles('Scripts/build-deps.sh', 'Scripts/patches/**') }}-${{ hashFiles('mise.toml') }}${{ runner.environment == 'self-hosted' && '-self-hosted' || '' }}
 
     # With skip-cache the restore steps do not run, so cache-hit is empty and
     # these conditions hold. Stated explicitly rather than relying on that.
