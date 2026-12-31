@@ -1,5 +1,7 @@
 # Games and Files — Plan 1: `Game` model, migration, service and shelf
 
+> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the base-game/preset split (`WADFile`-as-game + `Loadout` + `PlayableItem`) with one persisted `Game` entity, migrate existing installs onto it without moving a single saves directory, and run the shelf, launcher and every existing launcher screen off `Game` — with the screens' layouts otherwise unchanged.

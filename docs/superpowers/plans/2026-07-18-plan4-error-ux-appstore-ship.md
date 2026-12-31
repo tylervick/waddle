@@ -1,5 +1,7 @@
 # Plan 4: Error UX & App Store Ship Implementation Plan
 
+> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Turn the playable app into a submittable one: engine errors surfaced as friendly alerts, import feedback, a lone-PWAD shortcut, an About/licenses screen satisfying GPL compliance, app icon + privacy manifest, App Store metadata + screenshots, the accumulated ledger carries, and an archive ready for App Store Connect.

@@ -1,5 +1,7 @@
 # Agent Substrate: Durable Backlog & Compounding Learnings — Design Spec
 
+> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
+
 **Date:** 2026-08-06
 **Status:** Implemented on this branch; PR #36 open, not yet merged (2026-08-06).
 **Successor:** Spec 2 (unattended single-item loop) — to be written after this

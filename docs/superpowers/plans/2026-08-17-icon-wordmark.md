@@ -1,5 +1,7 @@
 # Icon Wordmark Implementation Plan
 
+> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the rendered webbed-foot app icon with `WAD`/`DLE` set in Freedoom's `DBIGFONT`, tinted nukage green, and move the app's accent colour to match.
@@ -772,7 +774,7 @@ black -- white on this green is 1.29:1."
 
 **Files:**
 - Rewrite: `Design/README.md`
-- Modify: `App/Resources/Licenses/NOTICES.md`, `docs/superpowers/specs/2026-08-13-launcher-ux-design.md:113-119`, `docs/superpowers/specs/2026-08-10-app-icon-pipeline-design.md:1`, `docs/learnings/INDEX.md`
+- Modify: `App/Resources/Licenses/NOTICES.md`, `docs/superpowers/specs/2026-08-13-launcher-ux-design.md:115-121`, `docs/superpowers/specs/2026-08-10-app-icon-pipeline-design.md:1`, `docs/learnings/INDEX.md`
 - Create: `docs/learnings/freedoom-fonts-are-uppercase-fon2.md`
 
 **Interfaces:**

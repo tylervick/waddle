@@ -1,5 +1,7 @@
 # App icon pipeline — design
 
+> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
+
 > **Superseded on 2026-08-17** by `2026-08-17-icon-wordmark-design.md`. The
 > subject of this document — extracting a rendered subject from an AI image and
 > vectorizing it — no longer exists: the mark is now the app's name set in

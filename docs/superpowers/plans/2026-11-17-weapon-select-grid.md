@@ -1,5 +1,7 @@
 # Weapon-Select Grid Implementation Plan
 
+> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Tapping the bottom centre of the game picture opens the predecessor's 3×3 weapon grid, and lifting a finger on an owned weapon switches to exactly that weapon.

@@ -1,10 +1,12 @@
 # Replacing the agent loop's leading signal with a red-green test proof
 
+> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
+
 ## Why the current signal has to go
 
 `Scripts/loop-prompt.md` records `coderabbit_findings_first` — CodeRabbit's
 Major/Critical count on the run's pull request, snapshotted before any fix — as
-the loop's leading signal. `docs/superpowers/specs/2026-08-07-agent-loop-design.md`
+the loop's leading signal. `docs/archive/unattended-loop/2026-08-07-agent-loop-design.md`
 justified it as free: CodeRabbit already reviews every pull request, so
 collecting the number costs nothing.
 

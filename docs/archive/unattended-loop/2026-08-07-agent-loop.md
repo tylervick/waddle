@@ -1,5 +1,7 @@
 # Agent Loop Implementation Plan
 
+> **Archived with the unattended loop, retired 2026-11-20.** Nothing here is run or a rule for anyone. Paths inside are as they were in August 2026; this file was at `docs/superpowers/plans/`. See `README.md` beside it.
+
 > **SUPERSEDED — do not execute.** Task 1 (the composition spike) ran and
 > returned `COMPOSITION FAILED`: workers launched via `orca orchestration
 > worker-start` never executed, and `--timeout-ms` does not fire. Tasks 2–6 of

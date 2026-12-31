@@ -1,5 +1,7 @@
 # Touch Soft-Keyboard Input — Design Spec
 
+> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
+
 **Date:** 2026-07-20
 **Status:** Approved pending user review
 **App:** WADdle (com.tylervick.BoomBox) — Woof! source port, SDL3, iOS

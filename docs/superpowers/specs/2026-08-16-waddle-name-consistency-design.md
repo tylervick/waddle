@@ -1,5 +1,7 @@
 # Name consistency: WADdle → Waddle
 
+> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
+
 **Status: approved at the brainstorming gate (2026-08-16).**
 
 The app's name is **Waddle**. `WADdle` is a *wordmark* — a visual treatment of
