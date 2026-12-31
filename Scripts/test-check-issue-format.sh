@@ -295,4 +295,72 @@ env -u GITHUB_REPOSITORY_OWNER PATH="$TMP/g/bin:/usr/bin:/bin" OWNER_ANSWER=the-
 grep -q -- '.author.login == "the-owner"' "$TMP/g-args" || fail "the login gh gave did not reach the selector: $(cat "$TMP/g-args")"
 pass "asks gh for the owner off a runner, and refuses when there is no usable login"
 
+# 8. The unedited issue template is refused for both sections. This feeds the
+#    real .github/ISSUE_TEMPLATE/task.md through the check: its guidance is in
+#    HTML comments, and a section that holds only a comment is empty. If the
+#    template ever gains prefilled text under either heading, this fails, and
+#    the template is what to change. #12 has a comment and then real content,
+#    in both sections, and passes; #13's comment is never closed, so what
+#    follows it is hidden, as GitHub shows it.
+make_fixture "$TMP/h"
+mkdir -p "$TMP/h/bin"
+TEMPLATE="$ROOT/.github/ISSUE_TEMPLATE/task.md"
+[ -f "$TEMPLATE" ] || fail "the issue template is not at $TEMPLATE"
+T_RAW=$(b64 < "$TEMPLATE")
+T_FILLED=$(printf '## Definition of done\n<!-- one sentence -->\nA thing is true.\n## Verification\n<!-- the command,\n     over two lines --> `mise run test`\n' | b64)
+T_OPEN=$(printf '## Definition of done\nA thing is true.\n## Verification\n<!-- never closed\nmise run test\n' | b64)
+cat > "$TMP/h/bin/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "auth" ] && [ "\$2" = "status" ]; then exit 0; fi
+if [ "\$1" = "issue" ] && [ "\$2" = "list" ]; then
+    printf '%s\t-\thouse\t%s\n' 11 "$T_RAW"
+    printf '%s\t-\thouse\t%s\n' 12 "$T_FILLED"
+    printf '%s\t-\thouse\t%s\n' 13 "$T_OPEN"
+    exit 0
+fi
+exit 1
+STUB
+chmod +x "$TMP/h/bin/gh"
+if env PATH="$TMP/h/bin:/usr/bin:/bin" GITHUB_REPOSITORY_OWNER=the-owner "$TMP/h/Scripts/check-issue-format.sh" >"$TMP/hout" 2>&1; then
+    fail "passed an issue that is the unedited template"
+fi
+grep -q "#11 has no content under '## Definition of done'" "$TMP/hout" || fail "the unedited template's Definition of done passed: $(cat "$TMP/hout")"
+grep -q "#11 has no content under '## Verification'" "$TMP/hout" || fail "the unedited template's Verification passed: $(cat "$TMP/hout")"
+grep -q "#12" "$TMP/hout" && fail "reported #12, which has content beside its comments: $(cat "$TMP/hout")"
+grep -q "#13 has no content under '## Verification'" "$TMP/hout" || fail "read past a comment that never closes in #13: $(cat "$TMP/hout")"
+[ "$(grep -c '^error: ' "$TMP/hout")" -eq 3 ] || fail "expected exactly three errors, got: $(cat "$TMP/hout")"
+pass "refuses the unedited issue template for both sections"
+
+# 9. A line that opens and closes a code span of three backticks is not the
+#    start of a fenced block. #21 has one in Verification, a command followed
+#    by prose; the headings after it are still headings, so its Needs the
+#    owner section is found. #22 has the same line and then really lacks the
+#    section, and is still reported. #23's fence carries an info string and is
+#    a real block: the heading inside it is text, so its Verification is empty.
+make_fixture "$TMP/i"
+mkdir -p "$TMP/i/bin"
+F_ONE=$(printf '## Definition of done\nA thing is true.\n## Verification\n```mise run test``` ten times in a row.\n## Needs the owner\nA device. Unblocks when measured.\n' | b64)
+F_ONE_BAD=$(printf '## Definition of done\nA thing is true.\n## Verification\n```mise run test``` ten times in a row.\n## Provenance\nx\n' | b64)
+F_INFO=$(printf '## Definition of done\nA thing is true.\n```sh\n## Verification\nmise run test\n```\n' | b64)
+cat > "$TMP/i/bin/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "auth" ] && [ "\$2" = "status" ]; then exit 0; fi
+if [ "\$1" = "issue" ] && [ "\$2" = "list" ]; then
+    printf '%s\towner-step\thouse\t%s\n' 21 "$F_ONE"
+    printf '%s\towner-step\thouse\t%s\n' 22 "$F_ONE_BAD"
+    printf '%s\t-\thouse\t%s\n' 23 "$F_INFO"
+    exit 0
+fi
+exit 1
+STUB
+chmod +x "$TMP/i/bin/gh"
+if env PATH="$TMP/i/bin:/usr/bin:/bin" GITHUB_REPOSITORY_OWNER=the-owner "$TMP/i/Scripts/check-issue-format.sh" >"$TMP/iout" 2>&1; then
+    fail "passed despite #22 and #23"
+fi
+grep -q "#21" "$TMP/iout" && fail "a one-line code span hid #21's later headings: $(cat "$TMP/iout")"
+grep -q "#22 is needs:owner but has no content" "$TMP/iout" || fail "did not report #22, which has no Needs the owner section: $(cat "$TMP/iout")"
+grep -q "#23 has no content under '## Verification'" "$TMP/iout" || fail "took a heading inside a fenced block with an info string for #23's Verification: $(cat "$TMP/iout")"
+[ "$(grep -c '^error: ' "$TMP/iout")" -eq 2 ] || fail "expected exactly two errors, got: $(cat "$TMP/iout")"
+pass "a code span opened and closed on one line does not start a fenced block"
+
 echo "All check-issue-format tests passed."

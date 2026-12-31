@@ -153,8 +153,9 @@ Mechanics of the check (all in that script):
   ones). `### Needs the owner`, `## Needs the owner:` and `## needs the owner`
   all read as *missing*. `## Definition of done` and `## Verification` are
   matched the same way.
-- A section is "empty" only if it has no non-whitespace characters at all, so
-  a leftover HTML comment passes. The check is a floor, not a standard.
+- A section is "empty" if nothing but whitespace is left once HTML comments
+  are taken out, so a section left as the template's comment fails. The check
+  is a floor, not a standard.
 - **Where it runs:** `.github/workflows/issue-format.yml`, on `issues`
   (`opened`, `edited`, `labeled`, `reopened`), plus a weekly backstop
   (`cron: "0 6 * * 1"`) and `workflow_dispatch`. It is deliberately *not* in
@@ -350,7 +351,7 @@ number — `issue 42`, `#42`, `per #42`. None of those is a keyword.
 
 | Mistake | Fix |
 |---|---|
-| Template HTML comments left under a heading | Delete them and write the content. Under `## Needs the owner` they even *pass* the check, which only tests for non-whitespace. |
+| Template HTML comments left under a heading | Delete them and write the content. A section that holds only a comment counts as empty and fails the check. |
 | Heading written `### Needs the owner` or `## Needs the owner:` | Matching is exact on the whole line at level 2. The section reads as missing. |
 | Definition of done names an activity | Name the observable condition. Not "fix the size cap" but "`ZipExtractor` rejects any entry whose uncompressed size exceeds the cap, and a test proves it." |
 | "X is broken" with no output | Paste the measurement, dated, with the command that produced it. |

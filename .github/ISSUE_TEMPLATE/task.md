@@ -35,12 +35,10 @@ needs:owner issue with nothing under "## Needs the owner".
 
 ## Verification
 
-<!-- The exact command that demonstrates it. A repeat count is a number
-     ("ten runs in a row"), never "several". -->
-
-```
-mise run test
-```
+<!-- The exact command that demonstrates it, in a fenced block: `mise run test`,
+     or something narrower. A repeat count is a number ("ten runs in a row"),
+     never "several". Nothing is filled in for you here: a section left as
+     this comment fails the Issue Format check. -->
 
 ## Provenance
 

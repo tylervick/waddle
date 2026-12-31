@@ -80,17 +80,47 @@ owner_login() {
 # The first rule strips a trailing \r so issues filed through the GitHub web
 # form (CRLF bodies) match the same as API-created ones (LF only) --
 # otherwise every heading here silently mismatches and every section reads
-# as empty. A `## ` line inside a fenced block is not a heading.
+# as empty. A `## ` line inside a fenced block is not a heading. A line that
+# opens with three backticks and has three more further along is a whole
+# code span on one line (a command followed by prose), not the start of a
+# block: taking it for one hid every heading after it.
 section_of() { # body heading
     printf '%s\n' "$1" | awk -v h="## $2" '
         { sub(/\r$/, "") }
-        /^[ \t]*```/ { fence = !fence }
+        /^[ \t]*```/ {
+            rest = $0
+            sub(/^[ \t]*`+/, "", rest)
+            if (index(rest, "```") == 0) fence = !fence
+        }
         !fence && $0 == h { inside = 1; next }
         !fence && inside && /^## / { exit }
         inside { print }
     '
 }
-is_blank() { [ -z "$(printf '%s' "$1" | tr -d '[:space:]')" ]; }
+# Blank means nothing but whitespace once HTML comments are taken out. The
+# issue template's guidance is in HTML comments, so a section left as the
+# template gave it has only a comment in it, and GitHub shows nothing there.
+# A comment may run over several lines; one never closed hides the rest, as
+# it does on the page.
+is_blank() { # section
+    [ -z "$(printf '%s\n' "$1" | awk '
+        {
+            line = $0; out = ""
+            while (1) {
+                if (hidden) {
+                    i = index(line, "-->")
+                    if (!i) break
+                    line = substr(line, i + 3); hidden = 0
+                } else {
+                    i = index(line, "<!--")
+                    if (!i) { out = out line; break }
+                    out = out substr(line, 1, i - 1)
+                    line = substr(line, i + 4); hidden = 1
+                }
+            }
+            print out
+        }' | tr -d '[:space:]')" ]
+}
 
 if ! command -v gh >/dev/null 2>&1; then
     echo "skip - gh not installed; issue format not checked"
