@@ -1298,7 +1298,12 @@ files touched on both sides) produced five textual conflicts this way. See
 5. `cmake --build Vendor/build/woof-iphoneos --target woof -- -k 0` collects
    every compile error in one pass (renamed identifiers surface here, not in
    the merge); then `Scripts/build-engine.sh`.
-6. Run the unit suite and the multi-session UI suites (`EngineSmokeTests`,
+6. `Scripts/demo-differential.sh --pristine` replays upstream's regression
+   demos through the merged tree and through the new pin, unpatched, with no
+   simulator: a merge that changed the simulation fails here in about a
+   minute. If upstream's `demotest/config.toml` gained a demo, it prints the
+   line to add to `Scripts/fixtures/demo-differential.sha256`.
+7. Run the unit suite and the multi-session UI suites (`EngineSmokeTests`,
    `SessionStartStateTests`, `MenuStateAcrossSessionsTests`,
    `BackgroundSuspendTests`, `QuitGameTests`, `TouchControlsTests`): the unit
    suite links the framework but never starts a second session, which is where
