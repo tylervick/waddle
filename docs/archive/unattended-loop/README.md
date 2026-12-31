@@ -25,16 +25,7 @@ as they were.
 | `loop-precheck.sh`, `test-loop-precheck.sh` | Issue selection and claim handling, with its hermetic suite |
 | `loop-report.sh`, `test-loop-report.sh` | The trial report, with its hermetic suite |
 
-| `2026-08-07-agent-loop-design.md` | The loop's design spec |
-| `2026-08-07-agent-loop.md`, `2026-08-07-agent-loop-shape-a.md` | Its first implementation plan, and the one that replaced it |
-| `2026-08-07-agent-loop-spike-findings.md`, `2026-08-07-agent-loop-review-response.md` | What the spike found, and the plan answering the design review |
-| `2026-08-14-trial-record-signal-integrity-design.md` | A diagnosis of the trial records' signal, never implemented |
-
-The six dated files came from `docs/superpowers/specs/` and
-`docs/superpowers/plans/` on 2026-12-30, with one note added under each title.
-They still name each other by their old paths.
-
-The scripts and the prompt are as they were on `main` at 563f6fe, moved from `Scripts/`. The only
+The files are as they were on `main` at 563f6fe, moved from `Scripts/`. The only
 edit is in the two suites, which now find their script beside them, so both
 still pass when run from here by hand. The scripts themselves still compute
 the repository root as `..` and would need that changed before real use.

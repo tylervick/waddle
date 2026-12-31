@@ -1,7 +1,5 @@
 # MIDI wavetable design — SONiVOX EAS as the default music synth
 
-> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
-
 **Date:** 2026-08-17
 **Status:** Approved design, pending decomposition
 **Context:** #116. Closes the last unresolved item from the 2026-08-13 parity

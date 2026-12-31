@@ -1,7 +1,5 @@
 # Games and Files — Plan 2: the game page, Settings, and the end of Manage
 
-> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
-
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace Details, the preset editor, the base-game picker flow and the Manage screen with one edit-in-place **game page**, move file storage and hidden games under Settings, and put Add on the shelf — spec §3 in full, on top of plan 1's `Game` model.

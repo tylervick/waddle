@@ -1,7 +1,5 @@
 # Agent Loop: CI & Review Response Implementation Plan
 
-> **Archived with the unattended loop, retired 2026-11-20.** Nothing here is run or a rule for anyone. Paths inside are as they were in August 2026; this file was at `docs/superpowers/plans/`. See `README.md` beside it.
-
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make each loop run wait for CI and CodeRabbit, snapshot the review

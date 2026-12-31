@@ -1,7 +1,5 @@
 # Agent-loop composition spike findings
 
-> **Archived with the unattended loop, retired 2026-11-20.** Nothing here is run or a rule for anyone. Paths inside are as they were in August 2026; this file was at `docs/superpowers/plans/`. See `README.md` beside it.
-
 Task 1 of `docs/superpowers/plans/2026-08-07-agent-loop.md`. This is a spike
 (GATE): it proves or disproves the assumptions the rest of the plan rests on.
 It produces findings, not production code. Every command below was run from

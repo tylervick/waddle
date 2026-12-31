@@ -1,7 +1,5 @@
 # Setting TestFlight "What to Test" notes on upload
 
-> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
-
 ## The problem
 
 Nothing in the release path sets a build's "What to Test" text. `Scripts/upload.sh`

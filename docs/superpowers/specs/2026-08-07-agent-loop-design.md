@@ -1,7 +1,5 @@
 # Agent Loop: Unattended Single-Item Runs — Design Spec
 
-> **Archived with the unattended loop, retired 2026-11-20.** Nothing here is run or a rule for anyone. Paths inside are as they were in August 2026; this file was at `docs/superpowers/specs/`. See `README.md` beside it.
-
 **Date:** 2026-08-07
 **Status:** Designed. Architecture revised 2026-08-07 after the composition
 spike (`docs/superpowers/plans/2026-08-07-agent-loop-spike-findings.md`)

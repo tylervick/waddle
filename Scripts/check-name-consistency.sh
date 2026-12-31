@@ -26,10 +26,6 @@ EXEMPT=(
     'Design/'                                 # the wordmark itself lives here
     'docs/superpowers/plans/'                 # dated records of completed work
     'docs/superpowers/specs/'                 # dated records of completed work
-    # One dated record that was under docs/superpowers/plans/ until the loop's
-    # plans were archived (2026-12-30). The same file, exempt as before; the
-    # rest of the archive is not.
-    'docs/archive/unattended-loop/2026-08-07-agent-loop.md'
     'docs/learnings/the-name-is-waddle.md'    # states the rule, must name the spelling
     'Scripts/check-name-consistency.sh'       # this guard
     'Scripts/test-check-name-consistency.sh'  # and its tests

@@ -1,7 +1,5 @@
 # Ledger triage record
 
-> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
-
 Extraction of `.superpowers/sdd/progress.md` into GitHub issues, per
 `docs/superpowers/specs/2026-08-06-agent-substrate-design.md`. That ledger is
 gitignored and exists on one machine; this file is the durable account of what

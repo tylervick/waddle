@@ -1,7 +1,5 @@
 # TestFlight CI Workflow — Design Spec
 
-> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
-
 **Date:** 2026-07-29
 **Status:** Implemented in PRs #20–#24 (2026-07-30). First CI release: build 205.
 **Branch:** `tylervick/testflight-ci`

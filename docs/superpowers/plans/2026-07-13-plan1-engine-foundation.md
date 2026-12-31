@@ -1,7 +1,5 @@
 # Plan 1: Engine Foundation Implementation Plan
 
-> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
-
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A minimal iOS app (working name "BoomBox") that boots the Woof! engine with bundled Freedoom on the iOS Simulator, runs the demo loop, and can quit back to the SwiftUI launcher and relaunch — all in one process.

@@ -1,7 +1,5 @@
 # Touch-Driven Engine Menus Implementation Plan
 
-> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
-
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A player can tap Woof's in-game menu items (and drag its sliders) on the touch overlay, answer Y/N prompts with Yes/No buttons, and later open the menu by tapping the title screen.

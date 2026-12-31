@@ -1,7 +1,5 @@
 # Trial-record signal integrity
 
-> **Archived with the unattended loop, retired 2026-11-20.** Nothing here is run or a rule for anyone. Paths inside are as they were in August 2026; this file was at `docs/superpowers/specs/`. See `README.md` beside it.
-
 **Status:** diagnosis, with a proposed order of work. No implementation yet.
 **Date:** 2026-08-14
 **Issues:** #71, #145, #146, #147 — all owner-only.

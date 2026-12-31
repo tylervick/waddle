@@ -1,7 +1,5 @@
 # Play & Library Rework — Plan B: Play Tab Implementation Plan
 
-> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
-
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Rebuild the Play tab around directly-playable items (base games one-tap + presets), a unified detail page as the preset Read/Update/Delete surface, one-door preset creation, per-item touch-scheme override wired into launch, and the migration that retires the phantom base-game loadouts (preserving saves).

@@ -1,7 +1,5 @@
 # Design system — tokens, components, and the game page
 
-> **Historical record, frozen 2026-12-30.** This file says what was planned when it was written, not how the app is now; its status line and checkboxes were not kept up. GitHub issues are the live backlog (`CLAUDE.md`, "How work flows"). See `docs/superpowers/README.md`.
-
 Design pass over the SwiftUI shell. Extends the visual system in
 `2026-08-13-launcher-ux-design.md` §5 (always dark, art-forward, native
 underneath) rather than replacing it. The shelf was the only screen that was

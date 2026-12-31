@@ -297,8 +297,8 @@ reaches `main` — **including inside backticks, inside a fenced block, and insi
 prose merely describing the mechanism.** Markdown formatting is not an
 exemption; GitHub reads the raw message. A commit in this repo once closed a
 live issue exactly that way, by quoting one in prose. The rule is recorded in
-`docs/superpowers/plans/2026-08-10-test-proof-signal.md:25` and
-`docs/superpowers/plans/2026-08-11-whats-to-test.md:25`.
+`docs/superpowers/plans/2026-08-10-test-proof-signal.md:23` and
+`docs/superpowers/plans/2026-08-11-whats-to-test.md:23`.
 
 The rule is usually quoted as "`Closes` / `Fixes` / `Resolves`", but **GitHub
 honours nine keywords**, case-insensitively, in the subject *or* the body:
