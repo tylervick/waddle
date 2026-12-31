@@ -232,7 +232,6 @@ done
 commit_path .config/mise.toml "# chore: a non-binary tool pin"
 commit_path README.md "docs: readme"
 commit_path renovate.json "chore: renovate"
-commit_path .coderabbit.yaml "chore: the CodeRabbit config"
 # The crash report receiver, a Cloudflare Worker with its own deploy (#753).
 commit_path Server/crash-report-receiver/src/index.ts "feat(server): the crash report receiver"
 commit_path Server/crash-report-receiver/package-lock.json "chore(deps): the receiver's tools"

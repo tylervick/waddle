@@ -66,7 +66,6 @@ NOT_SEEN_BY_UI_TESTS=(
     ':(exclude,glob)COPYING'
     ':(exclude,glob)renovate.json'
     ':(exclude,glob)orca.yaml'
-    ':(exclude,glob).coderabbit.yaml'
     # The shell suites. ci.yml's helper jobs run them; the UI tests do not.
     ':(exclude,glob)Scripts/test-*.sh'
     # The release path: archive, upload, the notes, and the gate that decides
