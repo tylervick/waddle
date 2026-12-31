@@ -804,6 +804,23 @@ only ever runs once):
   `WoofIOS_DebugSessionStartLumpsKB()`, which `SessionStartStateTests` bounds
   across two title-only sessions.
 
+- `src/g_umapinfo.c` -- issue #805. `MI_ResetSession()`, called from
+  `WoofIOS_Run`'s reset block, frees every entry of the `umapinfo` table and
+  the `secretlevels` list and clears `gamemapinfo`, which points into the
+  table. `MI_ParseUniversalMapInfo` only adds to the table or replaces the
+  entry for the same map, and upstream parses once per process, so nothing
+  ever emptied it: a game with no `UMAPINFO` entry for a map ran that map
+  under an earlier session's entry (level name, music, sky, next map and
+  ending, par time, boss actions, secret-level marks). Upstream is not
+  affected: `D_DoomMain` runs once there and it has no in-process restart.
+  Neither Freedoom IWAD carries a `UMAPINFO` lump, so the session UI suites
+  cannot reach it; `Scripts/demo-differential.sh --sessions` does, with
+  `Judgment.wad` followed by four WADs that have none, and
+  `demo-differential.yml` runs it. When re-vendoring: check that the table is
+  still one `m_array` of entries whose strings are `malloc`'d
+  (`FreeMapEntry` frees all but `lumpname`), and look for new file-scope
+  state in `g_umapinfo.c`.
+
 - `src/p_dirty.c`, `src/g_compatibility.c`, `src/p_setup.c` -- the last of
   issue #268. `P_ResetSessionDirtyLevels()` empties `p_dirty`'s archive of
   completed levels, which grew per session and which

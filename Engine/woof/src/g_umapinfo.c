@@ -639,6 +639,31 @@ void MI_ParseUniversalMapInfo(int lumpnum)
     SC_Close(s);
 }
 
+#ifdef WOOF_IOS
+// Called from WoofIOS_Run before every D_DoomMain() (issue #805). The table is
+// only ever added to: an entry is replaced when a later lump names the same
+// map, and nothing removes one. Upstream parses once per process, so that is
+// "this game's maps"; here it was every map any earlier session's WADs had
+// described. A game with no UMAPINFO entry for a map then ran it under the
+// previous game's: its name, music and sky, its next map and ending, its par
+// time, and its boss actions, which decide what a dead boss opens.
+// gamemapinfo points into the table, so it goes too; every level load sets it
+// again. EpiCustom and the episode menu are MN_ResetMenuTables' (mn_menu.c).
+void MI_ResetSession(void)
+{
+    MI_Entry_t *entry;
+    array_foreach(entry, umapinfo)
+    {
+        char *lumpname = entry->lumpname; // FreeMapEntry leaves this one
+        FreeMapEntry(entry);
+        free(lumpname);
+    }
+    array_free(umapinfo);
+    array_free(secretlevels);
+    gamemapinfo = NULL;
+}
+#endif
+
 // Slot handling
 MI_Entry_t *MI_MapEntry(int episode, int map)
 {
