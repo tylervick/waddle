@@ -115,7 +115,7 @@ scope:
 
 - **`test_proof_first` is the leading signal and it functions.** It replaced
   `coderabbit_findings_first` as the primary signal for exactly this class of
-  reason (`2026-08-10-test-proof-signal-design.md`), and its `error` verdict already
+  reason (the 2026-08-10 test proof signal spec, since removed), and its `error` verdict already
   models "not measured" honestly rather than as a zero.
 - **`ci_result`, `verification_result` and `outcome`'s terminal values are real.**
   They come from commands that actually ran.
@@ -152,7 +152,7 @@ falls out of #71's fix.
   user's comment body and parsing an opaque `checkboxId` UUID, and races the bot's
   own edits. The comment form is documented by CodeRabbit and costs one call.
 - **Do not make the red-green proof gate CI.** Settled in
-  `2026-08-10-test-proof-signal-design.md`; a gating proof reads `proved` forever.
+  the 2026-08-10 test proof signal spec (since removed); a gating proof reads `proved` forever.
 - **Do not hand any of this to the loop.** Every file involved —
   `Scripts/loop-report.sh`, `Scripts/test-loop-report.sh`, `Scripts/loop-prompt.md` —
   is on the never-modify list. Run 35 refused #71 on exactly these grounds in 150

@@ -664,7 +664,7 @@ git -C Vendor/src/sonivox checkout -- arm-wt-22k/lib_src/wt_200k_samples.c
 Scripts/check-eas-bank.sh; echo "exit=$?"
 ```
 
-Expected: first run exits non-zero naming `eas_samples`; second exits 0. Paste both into the PR. `Scripts/check-red-green.sh` scores claims of this shape, and claims of exactly this shape have been false in this repo before (PRs #57, #61).
+Expected: first run exits non-zero naming `eas_samples`; second exits 0. Paste both into the PR. The red-green proof script (since removed) scored claims of this shape, and claims of exactly this shape have been false in this repo before (PRs #57, #61).
 
 - [ ] **Step 7: Write the learning and index it**
 

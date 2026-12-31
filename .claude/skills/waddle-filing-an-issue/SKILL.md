@@ -229,12 +229,11 @@ cases including the failure path.
 ### Demand a discrimination proof for any safety property
 
 A test that runs is not a test that discriminates. This repo has shipped both
-failures: `docs/superpowers/specs/2026-08-10-test-proof-signal-design.md` records
-PR #57, whose body claimed verification "by deleting the corresponding line and
-watching the suite go red" — a reviewer deleted line 25 and every test still
-passed — and PR #61, which shipped a vacuous test caught by hand before merge.
-`Scripts/check-red-green.sh` scores exactly this and has a `vacuous` verdict
-for it; run it by hand, CI does not.
+failures: PR #57, whose body claimed verification "by deleting the
+corresponding line and watching the suite go red" — a reviewer deleted line 25
+and every test still passed — and PR #61, which shipped a vacuous test caught
+by hand before merge. Nothing scores this automatically, so the issue has to
+ask for the proof.
 
 So when the issue concerns a guard, a refusal, a fail-closed path, or anything
 whose value is that it catches something, put the proof in the Verification
@@ -256,7 +255,6 @@ reaches `main` — **including inside backticks, inside a fenced block, and insi
 prose merely describing the mechanism.** Markdown formatting is not an
 exemption; GitHub reads the raw message. A commit in this repo once closed a
 live issue exactly that way, by quoting one in prose. The rule is recorded in
-`docs/superpowers/plans/2026-08-10-test-proof-signal.md:23` and
 `docs/superpowers/plans/2026-08-11-whats-to-test.md:23`.
 
 The rule is usually quoted as "`Closes` / `Fixes` / `Resolves`", but **GitHub

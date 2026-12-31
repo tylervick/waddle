@@ -54,7 +54,7 @@ and `-only-testing:WADdleUITests` in:
 
 - `mise.toml`
 - `.github/workflows/ci.yml`, `ui-tests.yml`, `testflight.yml`, `cold-build.yml`
-- `Scripts/archive.sh`, `Scripts/capture-screenshots.sh`, `Scripts/check-red-green.sh`
+- `Scripts/archive.sh`, `Scripts/capture-screenshots.sh`, the red-green proof script (since removed)
 - `.claude/skills/waddle-filing-an-issue/SKILL.md`
 
 ### 2.3 Source
@@ -95,7 +95,7 @@ nothing else.
 argue against rewriting them:
 
 - They are cited as *provenance*, not followed as runbooks.
-  `check-red-green.sh`, `whats-to-test.sh`, `loop-report.sh`, and both skill
+  The red-green proof script (since removed), `whats-to-test.sh`, `loop-report.sh`, and both skill
   guides point at dated specs to explain why something is the way it is. A
   citation whose text has been quietly altered is a weaker citation.
 - Every stale identifier in them fails **loudly** at the point of use —

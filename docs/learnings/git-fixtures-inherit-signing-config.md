@@ -69,3 +69,26 @@ this; re-confirmed on the second attempt, where `git tag v1` in a scratch repo
 still printed `fatal: no tag message?`. Hit a third time on 2026-08-12 tagging
 `build-207` by hand in the real checkout, which is what exposed the broken
 remedy in the release workflow.
+
+## A file written into the fixture is an untracked file
+
+A test double that lands inside a throwaway repository (a stub binary in
+`$repo/bin`, the call log it appends to) is untracked, and `git status
+--porcelain` in that repository is no longer empty. If the code under test
+reads the tree's cleanliness, every case fails on the double and not on the
+logic under test. Either write the double outside the repository (`$TMP/bin`
+on `PATH`), or have the fixture's first commit carry a `.gitignore` for it:
+ignored files do not appear in plain `git status --porcelain`, so the
+cleanliness check stays meaningful for everything else.
+
+The same holds in the real checkout. Anything a build or a workflow step
+writes into the repository root, and `.gitignore` does not cover, makes the
+tree read as modified to whatever asks later. Two scripts ask:
+`Scripts/generate-build-info.sh` appends `+` to the commit it stamps into the
+app, and `Scripts/profile-session.sh` refuses to measure. Adding an iPad test
+leg to `ci.yml` (issue #131) wrote a second result bundle,
+`TestResults-ipad.xcresult`, while `.gitignore` named only the literal
+`TestResults.xcresult`; nothing went red, and the tree read as modified after
+every test run from then on. `.gitignore` now globs
+`TestResults*.xcresult`. A new artifact path means a new `.gitignore` entry in
+the same change.
