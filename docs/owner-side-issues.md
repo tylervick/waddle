@@ -13,12 +13,8 @@ picks one up, usually an agent working with the owner.
 Read this before starting one. It exists because the same three mistakes kept
 recurring across sessions, and all three are cheap to avoid if you know them.
 
-**Older issues.** Until 2026-11-20 the label was `agent:blocked` and the reason
-was a "Blocked for the loop: …" paragraph, written for an unattended loop that
-is now retired (`docs/archive/unattended-loop/`). An issue still in that form
-is read the same way, with one difference: a reason that was only a loop rule
-(a protected file, a workflow edit) is no longer a block.
-Workflow changes land in a normal pull request, called out in its description.
+A workflow edit is not an owner step: workflow changes land in a normal pull
+request, called out in its description.
 
 ## The pile is not a backlog
 
