@@ -194,6 +194,33 @@ new_workflow '  borrowed:
 refused "a job that calls a workflow in another repository" "a workflow outside this repository"
 pass "a job in flow style, with a complex, escaped or capitalised key, or calling another repository, is refused"
 
+# 4b. A decoy. The `runs-on:` line the guard reads is the inside of a quoted
+#     `name:` that runs over several lines, and the real key sits beside it
+#     with its dash escaped, so the job has a readable runner that is not its
+#     runner. A YAML parser reads the job as `runs-on: waddle-mini`; the
+#     second version of the guard said ok (second review of pull request
+#     803). Refused twice over: the tail of the scalar is a four-space line
+#     that is no key, and the real key begins with a quoted string holding an
+#     escape. The second form puts the job's keys at six spaces, where the
+#     four-space rule alone would not look.
+new_workflow '  evil:
+    name: "x
+    runs-on: ubuntu-latest
+    y"
+    "runs\x2Don": waddle-mini
+    steps:
+      - run: echo hi'
+refused "a decoy runs-on inside a quoted name" "a line at job-key depth that is not a plain key"
+new_workflow '  evil:
+      name: "x
+    runs-on: ubuntu-latest
+        y"
+      "runs\u002Don": waddle-mini
+      steps:
+        - run: echo hi'
+refused "a decoy runs-on with the job at six spaces" "begins with a quoted string holding an escape"
+pass "a decoy runs-on inside a quoted scalar, beside an escaped real key, is refused"
+
 # 4b. Plain GitHub labels are what every other job has, with or without a
 #     comment. A label that only starts like one is not.
 copy
@@ -317,6 +344,31 @@ insert_after "$ACTION" "          Vendor/out/iphonesimulator" "        restore-k
 refused "restore-keys in the setup action" "restore-keys"
 pass "a cache key that does not end in the self-hosted suffix is refused, in the action and in the job"
 
+# 7c. A cache in ANOTHER local action. The unit-test job could be given a
+#     second composite action with a cache of its own; the second version
+#     read the setup action alone and said ok (second review of pull request
+#     803). Every action under .github/actions is read.
+other_action() { # <key value> [extra line]
+    copy
+    mkdir -p "$TREE/.github/actions/warm-cache"
+    {
+        printf '%s\n' 'name: Warm cache' 'runs:' '  using: composite' '  steps:' \
+            '    - uses: actions/cache@0123456789012345678901234567890123456789' '      with:' \
+            '        path: build' "        key: $1"
+        if [ $# -gt 1 ]; then printf '%s\n' "$2"; fi
+    } > "$TREE/.github/actions/warm-cache/action.yml"
+}
+# shellcheck disable=SC2016
+other_action 'warm-${{ github.sha }}'
+refused "an unsuffixed cache key in a new local action" "warm-cache/action.yml:8"
+# shellcheck disable=SC2016
+other_action 'warm-${{ github.sha }}${{ runner.environment == '"'self-hosted'"' && '"'-self-hosted'"' || '"''"' }}'
+accepted "a suffixed cache key in a new local action"
+# shellcheck disable=SC2016
+other_action 'warm-${{ github.sha }}${{ runner.environment == '"'self-hosted'"' && '"'-self-hosted'"' || '"''"' }}' '        restore-keys: warm-'
+refused "restore-keys in a new local action" "warm-cache/action.yml has a cache with restore-keys"
+pass "a cache in any other local action is held to the same suffix"
+
 # 8. The watchdog and what it watches. GitHub matches `workflows:` by name
 #    and says nothing when no workflow has it.
 copy
@@ -340,6 +392,26 @@ copy
 replace_line "$WATCHDOG" "permissions: {}" "permissions: write-all"
 refused "the watchdog with workflow-level permissions" "workflow-level permissions are 'write-all'"
 pass "a watchdog that watches another name, reads another variable or holds a wider token is refused"
+
+# 8c. What starts the watchdog, and whose copy of the script it runs. A
+#     `workflow_dispatch` would let it be pointed by hand; a `ref:` on its
+#     checkout would run the pushed commit's script with a token that can
+#     cancel and re-run, before anyone had read that commit. Both passed the
+#     second version (second review of pull request 803).
+copy
+insert_after "$WATCHDOG" "    types: [requested]" "  workflow_dispatch:"
+refused "the watchdog with a second trigger" "on: is"
+copy
+replace_line "$WATCHDOG" "    types: [requested]" "    types: [requested, completed]"
+refused "the watchdog started by another event type" "on: is"
+copy
+# shellcheck disable=SC2016
+insert_after "$WATCHDOG" "          persist-credentials: false" '          ref: ${{ github.event.workflow_run.head_sha }}'
+refused "the watchdog checking out the pushed commit" "sets a ref: or repository:"
+copy
+insert_after "$WATCHDOG" "          persist-credentials: false" '          repository: someone/else'
+refused "the watchdog checking out another repository" "sets a ref: or repository:"
+pass "a watchdog with another trigger, or a checkout of anything but main, is refused"
 
 # 9. No skip path: a file the guard reads that is not there is a failure.
 for missing in "$CI" "$WATCHDOG" "$ACTION"; do

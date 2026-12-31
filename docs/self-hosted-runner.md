@@ -165,14 +165,18 @@ out is on GitHub's side, in two parts:
   a CI run of main is requested while the variable is set, and looks once a
   minute. A run that arrives while another is going has no jobs until the
   earlier one ends (up to 112 minutes in December); the watchdog waits for
-  it to start, for up to three hours. Once the run is under way, when a leg
+  it to start, for up to three hours. "Started" is read from the run's
+  jobs, not from its status: GitHub calls a run `queued` while its jobs
+  wait for runners, which is most of a run's life here. Once the run has
+  jobs, when a leg
   has waited ten looks in a row with no leg running on the label, it cancels
   the run and re-runs the failed jobs. A leg waiting behind another leg that
   is running is the queue working, and is not counted.
   `Scripts/self-hosted-queue-watchdog.sh` has every rule.
 
-  Its limits: a run held for more than three hours, or still going after two
-  and a half more, is given up on with a warning and nothing cancelled. When
+  Its limits: a run held for more than three hours, or with a leg still
+  waiting behind a busy runner two hours and twenty minutes after its jobs
+  appeared, is given up on with a warning and nothing cancelled. When
   a newer merge is already waiting, the stuck run is cancelled and not
   re-run, and the newer run is the one that carries `main` (and is watched
   in its turn). And the re-run it makes is attempt 2, which is one of the
@@ -439,6 +443,10 @@ tart exec waddle-runner-base sw_vers              # waits for the guest agent
 # the VM asks public ones (list the services with -listallnetworkservices).
 tart exec waddle-runner-base networksetup -setdnsservers Ethernet 1.1.1.1 9.9.9.9
 ```
+
+*Not tested: whether `networksetup -setdnsservers` needs `sudo` in the guest
+(the image's `admin` has it without a password); if the setting does not
+show in `-getdnsservers`, repeat it with `sudo`.*
 
 **The base image is booted with the same network as a job, always**: during
 this build, and at every later maintenance boot. It is somebody else's image
@@ -930,8 +938,10 @@ remain), with Ubuntu labels standing in for the two kinds of runner:
   on the hosted label and went green (run 52892756497). That was the
   script's first version. Its loop was reworked after review (a run held in
   the concurrency group, a leg made late, a list of labels, a last look
-  before the cancel); those are covered by its suite and were not run
-  against GitHub again.
+  before the cancel, and reading "started" from the jobs because a run with
+  waiting jobs is `queued`); those are covered by its suite and were not
+  run against GitHub again. The statuses the suite serves are the ones read
+  from live runs on 2026-12-31.
 
 **Not proven until a runner exists:**
 

@@ -63,9 +63,10 @@ jobs:
     runs-on: ubuntu-24.04
     # The script waits up to 180 looks a minute apart for a run held behind
     # an earlier one to start (the longest such wait seen was 112 minutes),
-    # watches it for up to 150 more, then may wait 15 for a cancel to land:
-    # 345. Above that, and under the six hours a job on GitHub's runner may
-    # take.
+    # watches it for up to 140 more, then may wait 15 for a cancel to land:
+    # 335 minutes of waiting, and each look's API calls on top. Twenty
+    # minutes above that, so that the script's own verdict is what ends the
+    # job, and under the six hours a job on GitHub's runner may take.
     timeout-minutes: 355
     permissions:
       # To cancel the run and re-run its failed jobs, and to read its jobs.

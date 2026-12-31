@@ -29,8 +29,13 @@ kinds of runner, because the documentation says little of it.
   40 pushes to `main` in December waited like that, from 6 to 112 minutes.
   A watcher started by `workflow_run: requested` that reads "no jobs" as
   "nothing to watch" leaves before the legs exist, which the first version
-  of the watchdog did (review of pull request 803). It waits for
-  `in_progress` now.
+  of the watchdog did (review of pull request 803).
+- **A run's status does not say whether it has started.** A run with jobs
+  is `queued`, not `in_progress`, while its jobs wait for runners, and was
+  seen `queued` with two jobs finished (run 52917037735 of `main`,
+  2026-12-31) and even with one running (run 52917228553). Only the job list tells a held run (no jobs)
+  from one under way. The watchdog's second version trusted the status and
+  would have watched nothing while GitHub's macOS jobs queued.
 - **A re-run evaluates `runs-on` again**, with the new `github.run_attempt`,
   for `gh run rerun` and for `--failed` after a cancel alike. That is the way
   out: the expression tests `github.run_attempt == 1`, so cancel and re-run

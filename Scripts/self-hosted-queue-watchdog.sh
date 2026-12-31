@@ -53,9 +53,19 @@
 # 6 to 112 minutes after the request (run 52090237878 the longest). The first
 # version of this counted those empty looks as "this run sent nothing to the
 # label" and exited after five, so the legs arrived later with nothing
-# watching (review of pull request 803). Now only a run that is `in_progress`
-# can be judged to have no leg on the label; until then the looks count
-# against WATCHDOG_PENDING_POLLS alone.
+# watching (review of pull request 803). A look that finds no job at all
+# concludes nothing and counts against WATCHDOG_PENDING_POLLS alone.
+#
+# "STARTED" IS READ FROM THE JOB LIST, NEVER FROM THE RUN'S STATUS. GitHub
+# calls a run `queued`, not `in_progress`, while it has jobs and (mostly) none
+# is running: on 2026-12-31 run 52917037735 of main was `queued` 77 minutes
+# after its first job, with two jobs finished and three waiting, and a
+# pull-request run was `queued` with a job in progress. The second version
+# of this took "not in_progress" to mean "held", read no jobs, and so was
+# blind exactly when GitHub's own macOS jobs were waiting for a runner, which
+# is most of the time here; with the Mac away it would have counted 180 looks
+# and given up (second review of pull request 803). The status is used for
+# one thing only, `completed`.
 #
 # Nor does it stop at the first look with every leg picked up. It stays until
 # the legs it saw have finished and none has appeared for
@@ -79,13 +89,13 @@
 #   WATCHDOG_POLL          seconds between looks (60)
 #   WATCHDOG_IDLE_POLLS    looks in a row with a leg waiting and the runner
 #                          idle before the run is cancelled (10)
-#   WATCHDOG_ABSENT_POLLS  looks in a row at a run that is under way with no
-#                          leg on the label waiting or running, before
+#   WATCHDOG_ABSENT_POLLS  looks in a row at a run that has jobs, none of them
+#                          a leg on the label waiting or running, before
 #                          deciding there is nothing (more) to watch (5)
-#   WATCHDOG_PENDING_POLLS looks at a run that has not started before giving
-#                          up (180: the longest wait seen was 112 minutes)
-#   WATCHDOG_MAX_POLLS     looks at a run that is under way before giving up
-#                          (150)
+#   WATCHDOG_PENDING_POLLS looks at a run with no job yet before giving up
+#                          (180: the longest wait seen was 112 minutes)
+#   WATCHDOG_MAX_POLLS     looks at a run that has jobs before giving up
+#                          (140)
 #   WATCHDOG_CANCEL_POLLS  looks to wait for a cancelled run to end (15)
 #   WATCHDOG_WATCHED_PATH, WATCHDOG_BRANCH
 #                          the workflow and branch a run must be of; set only
@@ -96,7 +106,7 @@ POLL="${WATCHDOG_POLL:-60}"
 IDLE_POLLS="${WATCHDOG_IDLE_POLLS:-10}"
 ABSENT_POLLS="${WATCHDOG_ABSENT_POLLS:-5}"
 PENDING_POLLS="${WATCHDOG_PENDING_POLLS:-180}"
-MAX_POLLS="${WATCHDOG_MAX_POLLS:-150}"
+MAX_POLLS="${WATCHDOG_MAX_POLLS:-140}"
 CANCEL_POLLS="${WATCHDOG_CANCEL_POLLS:-15}"
 WATCHED_PATH="${WATCHDOG_WATCHED_PATH:-.github/workflows/ci.yml}"
 BRANCH="${WATCHDOG_BRANCH:-main}"
@@ -191,18 +201,6 @@ while :; do
         exit 0
     fi
 
-    # Not under way yet: held behind an earlier run of main, with no jobs.
-    # Nothing about its legs can be read, so nothing is concluded.
-    if [ "$status" != in_progress ]; then
-        pending=$((pending + 1))
-        if [ "$pending" -ge "$PENDING_POLLS" ]; then
-            echo "gave-up - run $RUN_ID is still $status after $pending looks and has not started; its legs are not being watched, and nothing was cancelled"
-            exit 0
-        fi
-        sleep "$POLL"
-        continue
-    fi
-
     jobs="$(query "the jobs of run $RUN_ID" "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100")"
     counts="$(printf '%s' "$jobs" | jq -r --argjson labels "$LABELS" '
         [ .jobs[] | select((.labels // []) | any(. as $l | $labels | index($l))) ] as $sent
@@ -219,6 +217,19 @@ while :; do
     [ "$total" = "$page" ] \
         || err "run $RUN_ID has $total jobs and one page held $page; refusing to judge part of a run"
 
+    # No job at all: held behind an earlier run of main (or in its first
+    # second). Nothing about its legs can be read, so nothing is concluded.
+    # The run's status is not asked: see the header.
+    if [ "$total" -eq 0 ]; then
+        pending=$((pending + 1))
+        if [ "$pending" -ge "$PENDING_POLLS" ]; then
+            echo "gave-up - run $RUN_ID still has no job after $pending looks (it is $status) and has not started; its legs are not being watched, and nothing was cancelled"
+            exit 0
+        fi
+        sleep "$POLL"
+        continue
+    fi
+
     if [ "$waiting" -gt 0 ]; then
         absent=0
         if [ "$busy" -eq 0 ]; then
@@ -233,7 +244,7 @@ while :; do
         idle=0
         absent=0
     else
-        # Under way, and no leg on the label is waiting or running: none was
+        # It has jobs, and no leg on the label is waiting or running: none was
         # sent, or those sent are done. Several looks in a row, because a
         # run's jobs are not all listed in its first seconds, and a held-back
         # leg is made a moment after another ends.
@@ -243,7 +254,7 @@ while :; do
             if [ "$sent" -gt 0 ]; then
                 echo "ok - every job of run $RUN_ID sent to a self-hosted label was picked up and has finished ($sent sent)"
             else
-                echo "ok - no job of run $RUN_ID asked for a self-hosted label in $absent looks at it under way"
+                echo "ok - no job of run $RUN_ID asked for a self-hosted label in $absent looks at its jobs"
             fi
             exit 0
         fi

@@ -39,6 +39,12 @@
 #      `? runs-on`, a quoted or escaped key), GitHub reads them all, and
 #      the first version of this read none of them and said ok (review of
 #      pull request 803). They are refused as unreadable, not parsed.
+#      For the same reason, under `jobs:` a line at four spaces must be a
+#      plain key (`name:`, `steps:`), and no line may begin with a
+#      double-quoted string holding a backslash: a `runs-on:` line that is
+#      really the inside of a quoted `name:` running over several lines,
+#      with the real key written `"runs\x2Don"` beside it, passed the second
+#      version (second review of pull request 803).
 #   2. The expression anywhere but ci.yml's `unit-tests` job, or there more
 #      than once. A workflow that holds a secret (the TestFlight archive)
 #      must not run on a machine outside GitHub.
@@ -48,14 +54,21 @@
 #      above `jobs:`, where an `env:` reaches every job; `environment:` or
 #      `permissions:` inside that job; and workflow-level permissions other
 #      than `contents: read`.
-#   4. A cache the two kinds of runner would share: a cache `key:` in the
-#      setup action or in the `unit-tests` job itself that does not end in
-#      the self-hosted suffix, and any `restore-keys:` in either, which
-#      would match across the suffix.
+#   4. A cache the two kinds of runner would share: a cache `key:` in any
+#      action under .github/actions or in the `unit-tests` job itself that
+#      does not end in the self-hosted suffix, and any `restore-keys:` in
+#      either, which would match across the suffix. Every local action is
+#      read, not only the one the job uses today, so that a second action
+#      with a cache of its own cannot be slipped under the job. An action
+#      from another repository that caches by itself is not seen.
 #   5. A watchdog that has drifted from what it watches: its `workflows:`
 #      must name ci.yml's `name:`, it must read the same variable, and it
 #      must hold exactly `actions: write` and `contents: read` on its one
-#      job and nothing at workflow level. It runs from main with the
+#      job and nothing at workflow level; its `on:` must be `workflow_run`
+#      of that workflow, `requested`, and nothing else (a `workflow_dispatch`
+#      there is a way to point it at any run by hand); and nothing in it may
+#      set a `ref:`, so its checkout stays main's copy of the script and
+#      never the pushed commit's. It runs from main with the
 #      repository's token for every push; a wider grant there is a wider
 #      grant on a workflow no pull request ever exercises.
 #
@@ -130,6 +143,18 @@ workflow_facts() {
             injobs && /^ ? ?[^[:space:]]/ {
                 close_job()
                 printf "bad\t%s\t%d\ta line under jobs: that is not a plain job id: %s\n", name, NR, $0
+                next
+            }
+            # Inside a job: a four-space line that is not a plain key is the
+            # tail of a quoted scalar or a key in another spelling, and a
+            # quoted string with an escape in it at the start of a line can
+            # be a key that says anything.
+            injobs && /^    [^[:space:]]/ && !/^    [A-Za-z][A-Za-z0-9_-]*:([[:space:]]|$)/ {
+                printf "bad\t%s\t%d\ta line at job-key depth that is not a plain key: %s\n", name, NR, $0
+                next
+            }
+            injobs && /^[[:space:]]*(-[[:space:]]+)?"[^"]*\\/ {
+                printf "bad\t%s\t%d\ta line that begins with a quoted string holding an escape, which can spell any key: %s\n", name, NR, $0
                 next
             }
             injobs && job != "" && /^    runs-on:/ {
@@ -265,22 +290,28 @@ if [ "$workflow_permissions" != "contents:read" ]; then
     err "ci.yml's workflow-level permissions are '${workflow_permissions:-(none stated)}', not 'contents: read' alone, and the '$SWITCHED_JOB' legs take them to the self-hosted runner"
 fi
 
-# 4. Every cache key in the setup action ends in the suffix.
-keys="$(grep -nE '^[[:space:]]*key[[:space:]]*:' "$ACTION_FILE" | grep -v '^[0-9]*:[[:space:]]*#' || true)"
+# 4. Every cache key in every local action ends in the suffix. The setup
+#    action must have one, or this rule has stopped reading anything.
+keys="$(grep -nE '^[[:space:]]*(- )?key[[:space:]]*:' "$ACTION_FILE" | grep -v '^[0-9]*:[[:space:]]*#' || true)"
 if [ -z "$keys" ]; then
     err "$(basename "$(dirname "$ACTION_FILE")")/action.yml has no cache key: to read (has the setup action stopped caching? then rule 4 of this guard goes with it)"
-else
+fi
+for action in "$TREE"/.github/actions/*/action.yml "$TREE"/.github/actions/*/action.yaml; do
+    [ -f "$action" ] || continue
+    action_name="$(basename "$(dirname "$action")")/$(basename "$action")"
+    keys="$(grep -nE '^[[:space:]]*(- )?key[[:space:]]*:' "$action" | grep -v '^[0-9]*:[[:space:]]*#' || true)"
     while IFS= read -r keyline; do
+        [ -n "$keyline" ] || continue
         squeezed="$(printf '%s' "${keyline#*:}" | tr -d '[:space:]')"
         case "$squeezed" in
             *"$KEY_SUFFIX") ;;
-            *) err "setup-waddle-build/action.yml:${keyline%%:*}: this cache key does not end in the self-hosted suffix, so a build made on the self-hosted runner and one made on GitHub's would restore each other" ;;
+            *) err "$action_name:${keyline%%:*}: this cache key does not end in the self-hosted suffix, so a build made on the self-hosted runner and one made on GitHub's would restore each other" ;;
         esac
     done <<< "$keys"
-fi
-if grep -v '^[[:space:]]*#' "$ACTION_FILE" | grep -Eq '^[[:space:]]*restore-keys[[:space:]]*:'; then
-    err "setup-waddle-build/action.yml has a cache with restore-keys, which match by prefix and so across the self-hosted suffix"
-fi
+    if grep -v '^[[:space:]]*#' "$action" | grep -Eq '^[[:space:]]*(- )?restore-keys[[:space:]]*:'; then
+        err "$action_name has a cache with restore-keys, which match by prefix and so across the self-hosted suffix"
+    fi
+done
 
 # 5. The watchdog watches this workflow and reads this variable.
 ci_name="$(awk '/^name:/ { sub(/^name:[[:space:]]*/, ""); gsub(/["\047]/, ""); sub(/[[:space:]]+#.*$/, ""); print; exit }' "$CI_FILE")"
@@ -296,6 +327,22 @@ for want in "vars.$VARIABLE != ''" "RUNNER_MAP: \${{ vars.$VARIABLE }}"; do
         err "self-hosted-queue-watchdog.yml no longer has '$want': it must be switched by, and hand its script, the same variable ci.yml reads"
     fi
 done
+
+# ...is started by that and nothing else. The lines of its `on:`, squeezed.
+watchdog_on="$(awk '
+    /^[[:space:]]*#/ { next }
+    /^["\047]?on["\047]?:/ { inon = 1; v = $0; sub(/^[^:]*:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v); if (v != "") print v; next }
+    /^[^[:space:]]/ { inon = 0 }
+    inon && NF { v = $0; sub(/[[:space:]]+#.*$/, "", v); gsub(/[[:space:]]/, "", v); print v }
+' "$WATCHDOG_FILE" | tr '\n' ' ' | sed 's/ $//')"
+if [ "$watchdog_on" != "workflow_run: workflows:[\"$ci_name\"] types:[requested]" ]; then
+    err "self-hosted-queue-watchdog.yml's on: is '${watchdog_on:-(none read)}', not workflow_run of [\"$ci_name\"], types [requested], alone. Another trigger (workflow_dispatch, a schedule) is a way to start a job that holds actions: write against a run of somebody's choosing"
+fi
+# ...and runs main's copy of its script. `workflow_run` checks out the default
+# branch unless told otherwise; a ref: is how it would be told.
+if grep -v '^[[:space:]]*#' "$WATCHDOG_FILE" | grep -Eq '^[[:space:]]*(- )?["\047]?(ref|repository)["\047]?[[:space:]]*:'; then
+    err "self-hosted-queue-watchdog.yml sets a ref: or repository: for its checkout. It must run the script as it is on main, never the pushed commit's copy, with a token that can cancel and re-run"
+fi
 
 # ...and holds what it needs and no more. The lines of a `permissions:` key at
 # the given indent, squeezed and sorted, joined by spaces.
