@@ -43,6 +43,26 @@ esac
 grep -q "App/ExportOptions.plist" <<<"$OUT" || fail "default export plist not used"
 pass "no env -> no auth flags, no version override, default export plist"
 
+# 2b. THE LINK MAP (issue #780). The archive is the only Release link CI
+#     makes, so it is the one place a map of the shipped binary can come from:
+#     the archive line must turn the map on and name where it goes, and the
+#     export line, which links nothing, must not carry either setting.
+#     The path must be per target, spelled with a literal $(TARGET_NAME) for
+#     xcodebuild to expand. A command-line setting reaches the ZIPFoundation
+#     package target too, which links its own ZIPFoundation.o, and one fixed
+#     file name for both targets fails the build with "Multiple commands
+#     produce" (measured while writing this; see the learning).
+ARCHIVE_LINE="$(grep '^ARCHIVE: ' <<<"$OUT")"
+EXPORT_LINE="$(grep '^EXPORT: ' <<<"$OUT")"
+grep -qF ' LD_GENERATE_MAP_FILE=YES ' <<<"$ARCHIVE_LINE" \
+  || fail "the archive line does not turn the link map on: $ARCHIVE_LINE"
+grep -qF " LD_MAP_FILE_PATH=$ROOT/Vendor/archive/\$(TARGET_NAME)-LinkMap.txt " <<<"$ARCHIVE_LINE" \
+  || fail "the archive line does not write the link map to Vendor/archive, per target: $ARCHIVE_LINE"
+case "$EXPORT_LINE" in
+  *LD_GENERATE_MAP_FILE*|*LD_MAP_FILE_PATH*) fail "link-map settings on the export line: $EXPORT_LINE" ;;
+esac
+pass "the archive line carries the link-map settings, per target; the export line has none"
+
 # 3. All three ASC vars set -> auth flags on BOTH xcodebuild lines.
 OUT3="$(ARCHIVE_PRINT_ONLY=1 ASC_KEY_PATH=/tmp/k.p8 ASC_KEY_ID=KEYID \
         ASC_ISSUER_ID=ISSUER "$BASH32" "$ROOT/Scripts/archive.sh" 2>&1)" \
@@ -115,8 +135,18 @@ cat > "$TMP/guardbin/xcodebuild" <<STUB
 #!/bin/sh
 echo "xcodebuild \$*" >> "$TMP/guard.log"
 pwd -P > "$TMP/xcodebuild.cwd"
+if [ -f "$TMP/xcodebuild.map" ]; then
+  mkdir -p "$FAKE/Vendor/archive"
+  echo "# Path: stub" > "$FAKE/Vendor/archive/Waddle-LinkMap.txt"
+fi
 if [ -f "$TMP/xcodebuild.ok" ]; then exit 0; fi
 exit 64
+STUB
+cat > "$FAKE/Scripts/link-map-summary.py" <<STUB
+#!/bin/sh
+echo "members \$*" >> "$TMP/guard.log"
+echo "stub members"
+exit 1
 STUB
 cat > "$FAKE/Scripts/check-required-reason-apis.sh" <<STUB
 #!/bin/sh
@@ -132,7 +162,7 @@ cat > "$FAKE/Scripts/check-crash-report-endpoint.sh" <<STUB
 echo "endpoint \$*" >> "$TMP/guard.log"
 if [ "\$1" = --print ]; then echo "https://stub.example.test/v1/crash-report"; fi
 STUB
-chmod +x "$FAKE/Scripts/"*.sh "$TMP/guardbin/"*
+chmod +x "$FAKE/Scripts/"*.sh "$FAKE/Scripts/"*.py "$TMP/guardbin/"*
 run_fake_archive() { env -u ASC_KEY_PATH -u ASC_KEY_ID -u ASC_ISSUER_ID \
                          -u BUILD_NUMBER -u EXPORT_OPTIONS_PLIST -u ARCHIVE_PRINT_ONLY \
                          PATH="$TMP/guardbin:/usr/bin:/bin" "$@" \
@@ -174,6 +204,14 @@ xcodegen generate" ] \
 case "$(sed -n 5p "$TMP/guard.log")" in
   *" WADDLE_CRASH_REPORT_URL=https://stub.example.test/v1/crash-report archive") ;;
   *) fail "the archive was not given the printed address: $(sed -n 5p "$TMP/guard.log")" ;;
+esac
+# And the link-map settings (issue #780) are on the command that is run, not
+# only on the line ARCHIVE_PRINT_ONLY prints (case 2b): the two are written
+# separately in archive.sh and could drift.
+FAKEROOT="$(cd "$FAKE" && pwd)"
+case "$(sed -n 5p "$TMP/guard.log")" in
+  *" LD_GENERATE_MAP_FILE=YES LD_MAP_FILE_PATH=$FAKEROOT/Vendor/archive/\$(TARGET_NAME)-LinkMap.txt "*) ;;
+  *) fail "the archive was not given the link-map settings: $(sed -n 5p "$TMP/guard.log")" ;;
 esac
 [ "$(cat "$TMP/xcodebuild.cwd")" = "$(cd "$FAKE" && pwd -P)" ] \
   || fail "the archive must run from the repo root, where App/Waddle.xcodeproj resolves; ran from: $(cat "$TMP/xcodebuild.cwd")"
@@ -263,6 +301,49 @@ feedback $APP7F
 endpoint --archive $APP7F" ] \
   || fail "the endpoint check should read the archived app with --archive and end the run; ran: $(cat "$TMP/guard.log")"
 pass "a failing crash report endpoint check stops archive.sh before the export"
+
+# 7h. THE LINK MAP (issue #780). testflight.yml uploads the map the archive
+#     wrote, and the archive is the only Release link there is: an archive
+#     that wrote none must end the run before the export, saying so. A map
+#     left behind by an EARLIER archive must not satisfy this, so one is
+#     planted first; archive.sh has to remove it before it builds. (The stub
+#     xcodebuild writes a map only while $TMP/xcodebuild.map exists.)
+cat > "$FAKE/Scripts/check-crash-report-endpoint.sh" <<STUB
+#!/bin/sh
+echo "endpoint \$*" >> "$TMP/guard.log"
+if [ "\$1" = --print ]; then echo "https://stub.example.test/v1/crash-report"; fi
+STUB
+mkdir -p "$FAKE/Vendor/archive"
+echo "# Path: a map from an earlier archive" > "$FAKE/Vendor/archive/Waddle-LinkMap.txt"
+echo "stale" > "$FAKE/Vendor/archive/WoofEngine-members.tsv"
+: > "$TMP/guard.log"; echo 0 > "$TMP/notices.status"; : > "$TMP/xcodebuild.ok"
+if run_fake_archive > "$TMP/g7h" 2>&1; then
+  fail "archive.sh carried on with no link map from this archive"
+fi
+[ "$(tail -n 1 "$TMP/guard.log")" = "endpoint --archive $APP7F" ] \
+  || fail "a missing link map should end the run after the archive's guards, before anything else; ran: $(cat "$TMP/guard.log")"
+grep -q "wrote no link map at $FAKEROOT/Vendor/archive/Waddle-LinkMap.txt" "$TMP/g7h" \
+  || fail "a missing link map should be reported by path; output: $(cat "$TMP/g7h")"
+[ ! -e "$FAKE/Vendor/archive/WoofEngine-members.tsv" ] \
+  || fail "an earlier archive's members list was left in place"
+pass "an archive that writes no link map stops archive.sh before the export, even with a stale map present"
+
+# 7i. With a map, the list that splits it by library is written next, from
+#     the two build trees the engine archive was merged from (the map names
+#     every engine object libWoofEngine.a(name.o), whichever library it is
+#     from), and a failure to write it ends the run before the export. The
+#     stub fails, so this also stops short of the export's real xcodebuild.
+: > "$TMP/guard.log"; : > "$TMP/xcodebuild.map"
+if run_fake_archive > "$TMP/g7i" 2>&1; then
+  fail "archive.sh carried on past a failing members list"
+fi
+rm -f "$TMP/xcodebuild.ok" "$TMP/xcodebuild.map"
+[ "$(tail -n 2 "$TMP/guard.log")" = "endpoint --archive $APP7F
+members --write-members Woof=$FAKEROOT/Vendor/build/woof-iphoneos $FAKEROOT/Vendor/out/iphoneos/lib" ] \
+  || fail "expected the members list after the archive's guards, then nothing; ran: $(cat "$TMP/guard.log")"
+[ "$(cat "$FAKE/Vendor/archive/WoofEngine-members.tsv")" = "stub members" ] \
+  || fail "the members list was not written beside the link map"
+pass "with a link map, the members list is written beside it and its failure stops archive.sh"
 
 # --- upload.sh ---------------------------------------------------------
 # Stub xcrun so nothing is uploaded. upload.sh does NOT reset PATH, so a

@@ -405,6 +405,25 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      # The Release link's map (issue #780), also BEFORE the upload: which
+      # object every byte of this build's binary came from and what the
+      # linker dead-stripped, and the list that says which library each
+      # object of the merged libWoofEngine.a is from. Read both with
+      #   Scripts/link-map-summary.py Waddle-LinkMap.txt --members WoofEngine-members.tsv
+      # Scripts/archive.sh refuses to finish without either file, so the
+      # Archive step is where a missing one fails; `error` here covers a path
+      # that stops matching. The map holds symbol names and the runner's
+      # build paths, as the dSYM does, and nothing secret.
+      - name: Upload link map artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Waddle-${{ steps.buildnum.outputs.value }}-linkmap
+          path: |
+            Vendor/archive/Waddle-LinkMap.txt
+            Vendor/archive/WoofEngine-members.tsv
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Upload to TestFlight
         env:
           ASC_KEY_PATH: ${{ runner.temp }}/AuthKey_${{ secrets.ASC_KEY_ID }}.p8

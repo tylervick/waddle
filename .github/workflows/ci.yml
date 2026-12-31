@@ -145,6 +145,11 @@ jobs:
           Scripts/test-check-icon-json.sh
           Scripts/test-check-masked-gh-status.sh
           Scripts/test-globals-diff.sh
+          # Hermetic: reads committed fixture maps, and stubs nm. Guards the
+          # reader of the Release link map testflight.yml keeps (issue #780):
+          # a dead-stripped symbol counted as kept would report a library as
+          # paying for code the linker removed.
+          Scripts/test-link-map-summary.sh
           Scripts/test-check-eas-bank.sh
           # Case 1 runs against the real i_oalmusic.c, so this also enforces
           # the MIDI device order (EAS first, FluidSynth last) on every PR.

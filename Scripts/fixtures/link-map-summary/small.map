@@ -1,0 +1,47 @@
+# Path: /b/Build/Products/Release-iphoneos/Waddle.app/Waddle
+# Arch: arm64
+# Object files:
+[  0] linker synthesized
+[  1] /b/Build/Intermediates.noindex/Waddle.build/Release-iphoneos/Waddle.build/Objects-normal/arm64/AboutView.o
+[  2] /b/Build/Products/Release-iphoneos/ZIPFoundation.o
+[  3] /b/Build/Products/Release-iphoneos/libWoofEngine.a(d_main.c.o)
+[  4] /b/Build/Products/Release-iphoneos/libWoofEngine.a(SDL_gpu.c.o)
+[  5] /b/Build/Products/Release-iphoneos/libWoofEngine.a(lpc.c.o)
+[  6] /b/Build/Products/Release-iphoneos/libWoofEngine.a(lpc.c.o)
+[  7] /b/Build/Products/Release-iphoneos/libWoofEngine.a(mystery.c.o)
+[  8] /sdk/usr/lib/libSystem.tbd
+[  9] /toolchain/lib/libclang_rt.ios.a(os_version_check.c.o)
+[ 10] /b/Build/Products/Release-iphoneos/libWoofEngine.a(window.c.o)
+[ 11] /b/Build/Products/Release-iphoneos/libWoofEngine.a(vorbisenc.c.o)
+# Sections:
+# Address	Size    	Segment	Section
+0x100004000	0x00001000	__TEXT	__text
+0x100008000	0x00000100	__DATA	__data
+0x100008100	0x00001000	__DATA	__bss
+# Symbols:
+# Address	Size    	File  Name
+0x100004000	0x00000010	[  0] _objc_msgSend$count
+0x100004010	0x00000100	[  1] _$s6Waddle9AboutViewV4bodyQrvg
+0x100004110	0x00000030	[  2] _$s13ZIPFoundation7ArchiveC3urlAC10Foundation3URLV_tKcfc
+0x100004140	0x00000200	[  3] _D_DoomMain
+0x100004340	0x00000080	[  4] _SDL_CreateGPUDevice
+0x1000043C0	0x00000050	[  5] _FLAC__lpc_window_data
+0x100004410	0x00000024	[  6] _local_helper
+0x100004434	0x00000018	[  7] _mystery_entry
+0x10000444C	0x00000008	[  8] _malloc
+0x100004454	0x00000004	[  9] ___isPlatformVersionAtLeast
+0x100004458	0x00000060	[ 10] _unknown_window
+0x1000044B8	0x00000002	[ 99] _from_an_object_the_table_does_not_list
+0x100008000	0x00000020	[  1] _$s6Waddle8settingsSSvp
+0x100008020	0x00000008	[  1] literal string: a name the linker printed over
+two lines
+0x100008100	0x00000040	[  1] _$s6Waddle5cacheSaySiGvp
+0x100008140	0x00000800	[  3] _visplanes
+
+# Dead Stripped Symbols:
+#        	Size    	File  Name
+<<dead>>	0x00000008	[  1] _$s6Waddle10unusedViewVMa
+<<dead>>	0x00000010	[  3] _D_UnusedDemoCheck
+<<dead>>	0x00000040	[  4] _SDL_UnusedGPUHelper
+<<dead>>	0x0000000C	[  6] _vorbis_lpc_predict
+<<dead>>	0x00000400	[ 11] _vorbis_encode_init_vbr

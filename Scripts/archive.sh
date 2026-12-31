@@ -32,12 +32,37 @@ if [ -n "${BUILD_NUMBER:-}" ]; then
 fi
 EXPORT_PLIST="${EXPORT_OPTIONS_PLIST:-App/ExportOptions.plist}"
 ARCHIVE="$ROOT/Vendor/archive/Waddle.xcarchive"
+# The Release link's map (issue #780): which object file every byte of the
+# shipped binary came from, and what the linker dead-stripped. Without it
+# nobody could say how big SDL or libsndfile is in the build players get.
+# Scripts/link-map-summary.py reads it; testflight.yml keeps it as an
+# artifact. Writing a map does not change the binary:
+# docs/learnings/release-link-map-and-dead-stripping.md says how that was
+# checked.
+#
+# The path is beside the archive, not Xcode's default inside DerivedData, and
+# it is per target on purpose. These settings are on the command line so that
+# only the archive writes a map, and a command-line setting reaches every
+# target, including the ZIPFoundation package's, which links a relocatable
+# ZIPFoundation.o of its own: one fixed file name for both fails the build
+# with "Multiple commands produce". xcodebuild expands $(TARGET_NAME), so
+# the app's map is Waddle-LinkMap.txt.
+#
+# LINK_MAP_MEMBERS goes with it: the map names every engine object
+# `libWoofEngine.a(name.o)`, because Scripts/build-engine.sh merges Woof, SDL
+# and the rest into that one archive, and this file says which library each
+# object came from. The map cannot be split by library without it.
+LINK_MAP="$ROOT/Vendor/archive/Waddle-LinkMap.txt"
+LINK_MAP_MEMBERS="$ROOT/Vendor/archive/WoofEngine-members.tsv"
+LINK_MAP_ARGS=("LD_GENERATE_MAP_FILE=YES"
+               "LD_MAP_FILE_PATH=$ROOT/Vendor/archive/\$(TARGET_NAME)-LinkMap.txt")
 
 if [ "${ARCHIVE_PRINT_ONLY:-}" = "1" ]; then
     echo "ARCHIVE: xcodebuild -project App/Waddle.xcodeproj -scheme Waddle" \
          "-destination generic/platform=iOS -configuration Release" \
          "-archivePath $ARCHIVE" \
          "${ASC_ARGS[@]+"${ASC_ARGS[@]}"}" "${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}" \
+         "${LINK_MAP_ARGS[@]}" \
          "<WADDLE_CRASH_REPORT_URL, from check-crash-report-endpoint.sh --print>" "archive"
     echo "EXPORT: xcodebuild -exportArchive -archivePath $ARCHIVE" \
          "-exportOptionsPlist $EXPORT_PLIST" \
@@ -89,10 +114,15 @@ cd "$ROOT"
 # is read from the receiver's own configuration, and the check further down
 # reads it back out of the archive.
 ENDPOINT="$("$ROOT/Scripts/check-crash-report-endpoint.sh" --print)"
+# A map left by an earlier archive must not be taken for this one's. The map
+# is an output of the link, so removing it also makes an incremental archive
+# link again and write it.
+rm -f "$LINK_MAP" "$LINK_MAP_MEMBERS"
 xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
   -destination 'generic/platform=iOS' -configuration Release \
   -archivePath "$ARCHIVE" \
   "${ASC_ARGS[@]+"${ASC_ARGS[@]}"}" "${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}" \
+  "${LINK_MAP_ARGS[@]}" \
   "WADDLE_CRASH_REPORT_URL=$ENDPOINT" \
   archive
 # The binary about to be exported is the one Apple reads the privacy manifest
@@ -106,6 +136,18 @@ xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
 # without it would ship with the feature silently off: refuse an archive
 # whose Info.plist says anything but that address (issue #750).
 "$ROOT/Scripts/check-crash-report-endpoint.sh" --archive "$ARCHIVE/Products/Applications/Waddle.app"
+# The link map and the list that splits it by library (issue #780), before
+# the export: testflight.yml uploads both, and a release whose sizes cannot be
+# read should say so here, by name, and not as an artifact step finding no
+# file. The list is read from the same build trees the engine was merged from.
+if [ ! -s "$LINK_MAP" ]; then
+    echo "error: the archive wrote no link map at $LINK_MAP." >&2
+    echo "       LD_GENERATE_MAP_FILE and LD_MAP_FILE_PATH are passed to the archive above (issue #780)." >&2
+    exit 1
+fi
+"$ROOT/Scripts/link-map-summary.py" --write-members \
+    "Woof=$ROOT/Vendor/build/woof-iphoneos" "$ROOT/Vendor/out/iphoneos/lib" \
+    > "$LINK_MAP_MEMBERS"
 rm -rf "$ROOT/Vendor/archive/export"
 # The export MUST use the system rsync (/usr/bin/rsync, openrsync). A Homebrew
 # rsync 3.4.x earlier on PATH makes Xcode's IPA-copy step die with
