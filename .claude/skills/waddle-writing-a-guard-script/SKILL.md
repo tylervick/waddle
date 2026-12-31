@@ -17,8 +17,8 @@ written here went stale.)
 
 Read the two models before writing: `Scripts/check-simulator-available.sh` +
 `Scripts/test-check-simulator-available.sh` (stubs a binary on PATH), and
-`Scripts/check-red-green.sh` + `Scripts/test-check-red-green.sh` (builds
-throwaway git repos).
+`Scripts/check-name-consistency.sh` + `Scripts/test-check-name-consistency.sh`
+(builds throwaway git repos).
 
 ## The shape
 
@@ -62,7 +62,7 @@ Three techniques, all live in the repo:
 |---|---|
 | Write a stub binary into `$TMP/bin` and run with `env PATH="$TMP/bin:/usr/bin:/bin"` | `test-check-simulator-available.sh` stubs `xcrun`, one fixture per `simctl list` output shape |
 | Strip PATH to `/usr/bin:/bin` so a tool is *invisible*, and clear its credentials too | `test-check-issue-format.sh` runs `env PATH=/usr/bin:/bin GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=/nonexistent` — the step-level `GH_TOKEN` would otherwise leak in and run real `gh` |
-| Build a throwaway git repo per case | `test-check-red-green.sh`'s `make_repo`, `test-build-deps.sh` |
+| Build a throwaway git repo per case | `test-check-name-consistency.sh`'s `make_fixture`, `test-build-deps.sh` |
 
 Make stubs *strict*: end them with `echo "stub xcrun: unhandled args: $*" >&2;
 exit 64` so an unexpected call is a loud failure, not a silent pass.
@@ -141,8 +141,7 @@ standard: pointed at the tree before PR #66 the check reports three violations;
 before issue #68's fix, the one at `loop-report.sh:232`; at `Scripts/` today,
 none. Do the same — break the condition, confirm the case fails, restore,
 confirm it passes — and say so in the PR body. Claims of exactly that shape have
-been false here before (PR #57; see
-`docs/superpowers/specs/2026-08-10-test-proof-signal-design.md`).
+been false here before (PR #57).
 
 ## The four bash traps this repo keeps re-paying
 
@@ -176,13 +175,13 @@ comment list is a fully-measured zero.
 **2. `$(...)` around a function call discards everything but stdout.**
 `docs/learnings/command-substitution-discards-callee-state.md`. The subshell
 throws away the callee's variable writes *and* swallows its `exit`:
-`check-red-green.sh`'s `classify_domain` set the global `REVERTED` that the EXIT
-trap needed, and left the tree reverted and dirty; a test hook's `exit 70` killed
-only the subshell. Fix: run the callee directly and capture via redirection.
+a function that set the global its caller's EXIT trap needed lost the write,
+and the trap restored nothing; a test hook's `exit 70` killed only the
+subshell. Fix: run the callee directly and capture via redirection.
 
 ```bash
-classify_domain swift "$(swift_src)" "$(swift_test)" > "$verdict_tmp"
-sw="$(cat "$verdict_tmp")"
+classify "$input" > "$verdict_tmp"
+verdict="$(cat "$verdict_tmp")"
 ```
 
 **3. A loop body's trailing `&&` list trips `errexit` — only when the loop is a

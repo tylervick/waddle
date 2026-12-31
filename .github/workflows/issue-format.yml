@@ -1,7 +1,9 @@
 name: Issue Format
 
-# Checks that every open needs:owner issue says what needs the owner (see
-# Scripts/check-issue-format.sh for the rule and why it is this narrow).
+# Checks the house format of open issues: a Definition of done and a
+# Verification section on every issue the owner's account filed that is not
+# needs:triage or standing, and a "Needs the owner" section on every
+# needs:owner issue (see Scripts/check-issue-format.sh for both rules).
 #
 # Separate from ci.yml on purpose. The check depends on repo-wide mutable
 # state -- the set of currently open issues -- not on the contents of any one
@@ -32,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Verify needs:owner issue format
+      - name: Verify issue format
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

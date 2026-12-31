@@ -112,3 +112,37 @@ guard is measured against the exact shape that got through rather than a
 paraphrase. The lesson generalises: a detector that greps output is a mask
 too, and its pattern must be tested against a real failing transcript, not a
 hand-typed one.
+
+## The converse: a status read as data that means "never ran"
+
+Masking throws a failure away. The opposite mistake keeps the status and reads
+too much into it. A test suite run as `"./$t" || rc=1` returns one number with
+more than two meanings: 0 is "the assertions ran and held", an ordinary
+non-zero is "they ran and one did not", and two values mean they never ran at
+all:
+
+- **126**: the file was found and could not be executed (`Permission denied`,
+  a suite committed without `chmod +x`).
+- **127**: the command was not found (a bad shebang, a missing interpreter, a
+  typo'd name).
+
+These are the two statuses POSIX reserves for "could not execute the command".
+Anything that reads "non-zero" as "the check ran and noticed something" must
+route them elsewhere, or it reports a detection for a check that never
+started. Capture the real status (`status=0; "./$t" || status=$?`) and `case`
+on it instead of folding everything into one flag; `[ -x "$t" ]` beforehand
+rules out the common 126.
+
+Do not widen the "never ran" bucket past those two:
+
+- **128+n** is a process killed by signal n. A crash can be exactly the
+  regression under test, so it stays an ordinary failure.
+- **2** is what bash exits with on a syntax error, but it is not reserved for
+  that: `grep` exits 2 for a real error, and so do many tools. Treating 2 as
+  "never ran" swallows real failures.
+
+Test runners have the same split one level up. `xcodebuild`'s exit status
+cannot tell "a test failed" from "no simulator was available to run it on", so
+a script that needs the difference checks the destination first
+(`Scripts/check-simulator-available.sh`) instead of interpreting the status
+afterwards.

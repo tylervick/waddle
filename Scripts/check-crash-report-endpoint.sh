@@ -36,8 +36,7 @@
 #     passes it to xcodebuild;
 #   - nothing else that builds the app passes the setting a value: no other
 #     file under Scripts/ (shell, Python or anything else; the test suites
-#     apart), no workflow, not mise.toml and not .revyl/'s configuration,
-#     which holds an xcodebuild line of its own. Passing it empty is
+#     apart), no workflow and not mise.toml. Passing it empty is
 #     allowed. A build made from one of those is not the unit-test job's,
 #     so --dormant would never see it.
 # --print: the tree check, then the address alone on stdout.
@@ -121,7 +120,7 @@ grep -Eq '^[^#]*"WADDLE_CRASH_REPORT_URL=\$ENDPOINT"' "$ARCHIVER" \
 # first form of this loop read only Scripts/*.sh and the workflows.
 offenders=""
 for f in "$TREE"/Scripts/* "$TREE"/.github/workflows/*.yml "$TREE"/.github/workflows/*.yaml \
-         "$TREE"/mise.toml "$TREE"/.mise.toml "$TREE"/.revyl/*.yaml "$TREE"/.revyl/*.yml; do
+         "$TREE"/mise.toml "$TREE"/.mise.toml; do
     [ -f "$f" ] || continue
     case "${f#"$TREE"/}" in Scripts/check-crash-report-endpoint.sh|Scripts/test-*.sh) continue ;; esac
     # -I: a binary under Scripts/ is not a build command.

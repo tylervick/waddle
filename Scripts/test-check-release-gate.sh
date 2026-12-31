@@ -52,13 +52,13 @@ jobs:
           - leg: iPhone
     steps:
       - run: echo test
-  changed-paths:
+  preview-paths:
     if: false && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - run: echo paths
-  revyl-preview:
-    needs: changed-paths
+  preview-build:
+    needs: preview-paths
     if: >-
       false
       && github.event_name == 'pull_request'
@@ -66,7 +66,7 @@ jobs:
     steps:
       - run: echo preview
         continue-on-error: true
-  revyl-main:
+  publish-main:
     needs: [helper-suites, unit-tests]
     if: false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -86,7 +86,9 @@ YML
 }
 
 check() {
-    env RELEASE_GATE_CI_FILE="$TMP/ci.yml" "$ROOT/Scripts/check-release-gate.sh"
+    env RELEASE_GATE_CI_FILE="$TMP/ci.yml" \
+        RELEASE_GATE_NOT_A_CHECK="preview-paths preview-build publish-main" \
+        "$ROOT/Scripts/check-release-gate.sh"
 }
 
 # Runs the guard expecting a refusal whose message contains $1.

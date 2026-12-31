@@ -274,9 +274,8 @@ heartbeat line came late was 171 s, once; the rest of the four jobs' lines
 were under two minutes late.
 
 So `ui-tests.yml`'s `SIMULATOR_OS` is 27.2 since then, and there is one pin
-again: `Scripts/check-simulator-pins.sh` holds `ui-tests.yml` and
-`Scripts/check-red-green.sh`'s default to `SIMULATOR_OS` in `ci.yml`, as it
-did before the two runtimes parted. What that gives up: nothing in CI runs on
+again: `Scripts/check-simulator-pins.sh` holds `ui-tests.yml` to
+`SIMULATOR_OS` in `ci.yml`, as it did before the two runtimes parted. What that gives up: nothing in CI runs on
 the iOS 27.0 runtime any more. The UI tests run on 27.2 only, the unit tests
 on 27.2 and, on the Duo, 27.1. A layout or a behaviour that differs between
 27.0 and 27.2 is now seen on 27.2 alone: the two above are such differences,

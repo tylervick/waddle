@@ -21,8 +21,12 @@ and it reads like a crash until the exit records are checked
 (`dup2-fails-a-blocked-writer-with-sigpipe.md` has the method).
 
 Raising the number moves the guess and makes every passing run slower by the
-difference. `revyl-agent-latency-outruns-a-short-autoquit.md` is the same trap
-with a slower driver.
+difference. A slower driver meets the same trap sooner: an agent that reads
+the screen once per step, at fifteen to thirty seconds a step, found an
+eleven-step script's later readings all taken after a 90-second autoquit had
+ended the session, which read as the defect under test (2026-09-30). A budget
+has to come from the steps that need the session alive, not from what the
+engine needs to reach.
 
 ## What the tests do instead
 

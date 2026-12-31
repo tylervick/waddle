@@ -22,18 +22,6 @@ env:
   # Toolchain pins live here so a bump is a one-line edit. XCODE_VERSION also
   # feeds both cache keys inside the setup action.
   XCODE_VERSION: "27.1"
-  # Pinned for the same reason as the others: the installer resolves "latest"
-  # from GitHub releases, so an unpinned CLI changes under the job without a
-  # commit. This is the version the recipe was proven against.
-  REVYL_VERSION: "v0.1.119"
-  # SHA-256 of the revyl-darwin-arm64 release asset for REVYL_VERSION, from
-  # https://github.com/RevylAI/revyl-cli/releases/download/<version>/checksums.txt.
-  # The two Revyl jobs download that exact asset and verify it against this
-  # before it runs, instead of piping the vendor's installer into a shell:
-  # the installer is remote code that changes without notice, and it would
-  # run in a job that also holds REVYL_API_KEY. Bump the version and this
-  # digest together; a mismatch fails the job before anything credentialed.
-  REVYL_CLI_SHA256: "455e2a8a247dfa808e5598a84668c097f7f5ec4efb8a00d1c2e3c3bac39287cc"
   # Deliberately NOT the same number as XCODE_VERSION. The iOS 27.1 simulator
   # runtime Xcode 27.1 downloads supports exactly one device type, iPhone Duo
   # (actions/runner-images#15000: every other type is "Incompatible device"),
@@ -49,8 +37,8 @@ env:
   # in docs/learnings/a-silent-unit-leg-is-the-runner-not-a-test.md.
   #
   # The UI tests run on this runtime too: ui-tests.yml pins its own
-  # SIMULATOR_OS, and Scripts/check-simulator-pins.sh holds that pin and
-  # Scripts/check-red-green.sh's default to this one.
+  # SIMULATOR_OS, and Scripts/check-simulator-pins.sh holds that pin to
+  # this one.
   SIMULATOR_OS: "27.2"
   # The xcode-27 image pre-creates the iPhone 18 lineup and no iPhone 17 Pro.
   # The two have the same screen -- a simulator screenshot of each is
@@ -140,7 +128,6 @@ jobs:
           Scripts/test-runner-heartbeat.sh
           Scripts/test-delete-unused-simulator-runtimes.sh
           Scripts/test-ensure-ipad-simulator.sh
-          Scripts/test-check-red-green.sh
           Scripts/test-release-args.sh
           Scripts/test-check-substrate.sh
           Scripts/test-check-name-consistency.sh
@@ -156,7 +143,6 @@ jobs:
           Scripts/test-check-icons-fresh.sh
           Scripts/test-check-icon-json.sh
           Scripts/test-check-masked-gh-status.sh
-          Scripts/test-check-proof-harness-flag.sh
           Scripts/test-globals-diff.sh
           Scripts/test-check-eas-bank.sh
           # Case 1 runs against the real i_oalmusic.c, so this also enforces
@@ -522,8 +508,9 @@ jobs:
   # third used to reuse the first's products: about two minutes of runner
   # time per extra leg, and none of wall time. A change to the engine
   # fingerprint is built from source by all three at once instead of by one
-  # (whichever saves the cache second logs a warning; see the note on
-  # revyl-preview). And a pull request now holds four macOS runners for ten
+  # (whichever saves the cache second finds the key already reserved and
+  # logs a cache-save warning: a warning, not a failure, and the restore
+  # path is unaffected). And a pull request now holds four macOS runners for ten
   # minutes rather than one for forty, on an account that runs five at a
   # time, so several pull requests at once queue behind each other sooner.
   #
@@ -947,328 +934,6 @@ jobs:
           # missing artifact.
           if-no-files-found: ignore
           retention-days: 7
-
-  # Deliberately a SEPARATE job with no `needs:` on the unit-test legs, and that
-  # independence is the whole point. As a step inside what was then the single
-  # build-and-test job this was step 11 of 12 -- behind both unit-test legs and
-  # the red-green proof -- so on run
-  # 35410095359 (created 00:39:29) the upload did not start until 01:00:12,
-  # roughly twenty minutes in. A preview build you can launch on a device at
-  # minute five is worth far more than the same build at minute twenty, and
-  # adding a `needs:` on the tests would reintroduce exactly the latency this
-  # split removes. (The UI tests were never the blocker: ui-tests.yml is
-  # `push: main` only and never runs on a pull request.)
-  #
-  # The cost of independence, stated plainly: this job repeats the checkout and
-  # the setup action, so on a cold cache it builds SDL3/OpenAL and the engine a
-  # second time in parallel with the unit-test legs rather than sharing that
-  # work. That duplicated cost has NOT been measured on a runner yet, and
-  # nothing here should be read as a measurement of it. Several
-  # jobs racing on the same cache keys is also expected: whichever finishes
-  # second finds the key already reserved and logs a cache-save warning. That
-  # is a warning, not a failure, and the restore path is unaffected.
-  # Decides whether a preview build is worth a macOS runner at all.
-  #
-  # It exists because the two halves of this pipeline were gated differently.
-  # .revyl/config.yaml's pr_review.review_triggers.paths already scopes what
-  # Revyl will REVIEW -- App/**, Engine/**, Scripts/**, mise.toml -- but the
-  # publish job below had no filter, so a docs-only pull request restored the
-  # caches, built the app and uploaded an artifact that Revyl then ignored.
-  # #228 did exactly that.
-  #
-  # The two path lists are a pair and have to stay in step. They are duplicated
-  # rather than shared because one lives in a workflow and the other in a Revyl
-  # config, and nothing reads both. Drift one way wastes a build; drift the
-  # other way withholds the artifact from a review that wanted one, which stops
-  # being harmless once pr_review.strict_ci_check.build is true.
-  #
-  # Ubuntu rather than macOS, and one API call rather than a checkout: a gate
-  # that cost what it saves would be pointless.
-  changed-paths:
-    name: Detect app changes
-    # REVYL-PAUSED 2026-11-11: Revyl is switched off for the moment, here and
-    # in .revyl/config.yaml (pr_review.enabled). The leading `false &&` is the
-    # whole switch; to turn Revyl back on, delete it from the three jobs
-    # marked REVYL-PAUSED and set pr_review.enabled back to true.
-    if: false && github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      app: ${{ steps.filter.outputs.app }}
-    steps:
-      - id: filter
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_FILES_URL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files
-        run: |
-          # The API reports the pull request's own file list, so this needs no
-          # checkout and no merge-base arithmetic. --paginate is load-bearing:
-          # a page is 30 files by default and this repository has merged far
-          # larger changes than that.
-          files="$(gh api --paginate "$PR_FILES_URL" --jq '.[].filename')"
-
-          # `case` patterns, where * spans / -- so App/* matches a file at any
-          # depth under App/, which is what the Revyl path list means by
-          # "App/**". Globbing rules differ from pathname expansion here, and
-          # that difference is the reason this reads as it does.
-          while IFS= read -r f; do
-            case "$f" in
-              App/*|Engine/*|Scripts/*|mise.toml)
-                echo "app=true" >> "$GITHUB_OUTPUT"
-                echo "::notice::$f can change the binary; building a preview"
-                exit 0
-                ;;
-            esac
-          done <<< "$files"
-
-          echo "app=false" >> "$GITHUB_OUTPUT"
-          echo "::notice::no App/, Engine/, Scripts/ or mise.toml change; skipping the preview build"
-
-  revyl-preview:
-    name: Revyl preview build
-    # Pull requests only: the whole point is an artifact bound to a review.
-    # Hoisted from the step to the job so a push to main does not spend a
-    # runner on a checkout and a toolchain setup for a step that would skip.
-    # The `success()` half of the old condition is gone with the move -- there
-    # is no prior step in this job whose success it could mean, and gating on
-    # the tests is the thing this job exists not to do.
-    #
-    # draft: pr_review.review_triggers.drafts is false, so Revyl would not
-    # review a draft's artifact even if one arrived. Building it is spend with
-    # no reader.
-    #
-    # fork: a pull request from a fork receives no secrets, so REVYL_API_KEY is
-    # absent and the upload step takes its skip path -- but only AFTER a full
-    # checkout, toolchain setup and app build have been paid for. Deciding here
-    # instead makes that cost nothing. Fork contributors got no preview either
-    # way; this only stops charging for the disappointment.
-    needs: changed-paths
-    # REVYL-PAUSED 2026-11-11: see the note on changed-paths above.
-    if: >-
-      false
-      && github.event_name == 'pull_request'
-      && github.event.pull_request.draft == false
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && needs.changed-paths.outputs.app == 'true'
-    runs-on: xcode-27
-    # Headroom, not a measurement: the upload step itself was measured at 2m40s
-    # and 1m11s (see below) and setup at 12s warm / 3m59s cold in the job above.
-    # 45 minutes is far beyond any of those and is here to stop a wedged runner
-    # from burning an hour, not because anything approaches it.
-    timeout-minutes: 45
-    steps:
-      # Plain shallow checkout, unlike helper-suites' fetch-depth: 0. That
-      # job needs the build-* tags and the history behind them for its
-      # release-notes smoke; nothing here does. The only git
-      # reader on this path is generate-build-info.sh, which wants HEAD alone.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      # Same setup the test job uses, for the same reason: this build links the
-      # WoofEngine xcframework, which the action either restores from cache or
-      # builds. Its deps-built output is not consulted here -- the SONiVOX
-      # guards that depend on it live in the unit-tests legs and stay there.
-      - uses: ./.github/actions/setup-waddle-build
-        with:
-          xcode-version: ${{ env.XCODE_VERSION }}
-
-      # Publishes the simulator build to Revyl so a pull request has a real
-      # artifact to launch a device against (.revyl/config.yaml sets
-      # pr_review.build.kind: ci_upload_to_revyl, which means Revyl expects
-      # the artifact from here rather than building the app itself -- a cloud
-      # build would recompile the whole vendored dependency set a second time
-      # having already paid for it here).
-      #
-      # It builds rather than reusing a test build, and that is not waste -- it
-      # is also no longer avoidable, since this job no longer shares a runner
-      # with the test legs. Those legs build with ENABLE_DEBUG_DYLIB at its
-      # default, so their product carries Waddle.debug.dylib and
-      # __preview.dylib; that is the Xcode debug-dylib layout, not a standalone
-      # bundle, and it is not what should be installed on a device under test.
-      # -derivedDataPath still points somewhere separate, which now costs
-      # nothing to keep and documents that this tree is not the test legs'.
-      # build/ is used because .gitignore already covers it -- a new top-level
-      # directory would leave the tree dirty, which is precisely what
-      # check-red-green.sh refuses to run against
-      # (docs/learnings/fixture-stub-trips-own-dirty-tree-guard.md).
-      #
-      # Measured on hosted runners while this still lived inside the test job:
-      # 2m40s on run 35410095359 and 1m11s on 35410545973. The spread is the
-      # engine cache -- this step's own -derivedDataPath is a fresh tree every
-      # time (DerivedData is cached nowhere in this repository, deliberately),
-      # so the Swift compile is always cold and the rest tracks whether
-      # Vendor/out was restored. Those numbers are for the xcodebuild step only
-      # and do not include this job's own checkout and setup.
-      #
-      # If it ever grows dear, the cheap fix is the one the iPad leg
-      # documents: move this to `push: main` rather than delete it.
-      #
-      # ARCHS=arm64 is required, not tidiness: a generic simulator destination
-      # builds x86_64 too and the engine xcframework has only an arm64
-      # simulator slice. See
-      # docs/learnings/generic-simulator-destination-adds-x86_64.md.
-      # Same pinned, verified download as the revyl-main job below, and for
-      # the same reason: the step that holds REVYL_API_KEY should not also be
-      # the one that runs whatever the vendor's installer says today.
-      - name: Install the Revyl CLI
-        run: |
-          curl -fsSL -o revyl-darwin-arm64 \
-            "https://github.com/RevylAI/revyl-cli/releases/download/${REVYL_VERSION}/revyl-darwin-arm64"
-          echo "${REVYL_CLI_SHA256}  revyl-darwin-arm64" | shasum -a 256 -c -
-          mkdir -p "$HOME/.revyl/bin"
-          install -m 0755 revyl-darwin-arm64 "$HOME/.revyl/bin/revyl"
-          rm -f revyl-darwin-arm64
-          echo "$HOME/.revyl/bin" >> "$GITHUB_PATH"
-          "$HOME/.revyl/bin/revyl" --version
-      - name: Publish build to Revyl
-        # Paired with pr_review.strict_ci_check.build: false in
-        # .revyl/config.yaml. Neither this nor that is a permanent setting --
-        # they are both "this path has never run on a real pull request", and
-        # they should be flipped together once it has. Until then a Revyl-side
-        # outage must not be able to fail this job.
-        continue-on-error: true
-        env:
-          REVYL_API_KEY: ${{ secrets.REVYL_API_KEY }}
-        run: |
-          # Absent on pull requests from forks, which do not receive secrets,
-          # and on every run until the secret is added. Skipping is correct in
-          # both cases; failing would punish a contributor for a permission
-          # they cannot hold.
-          if [ -z "${REVYL_API_KEY:-}" ]; then
-            echo "::notice::REVYL_API_KEY is not set; skipping the Revyl upload"
-            exit 0
-          fi
-
-          # SWIFT_ACTIVE_COMPILATION_CONDITIONS carries WADDLE_PROOF_HARNESS,
-          # which keeps OverlayPresenter from hiding the touch overlay when
-          # GameController reports an attached keyboard or gamepad. THIS is the
-          # build that proof-of-changes installs -- .revyl/config.yaml sets
-          # pr_review.build.kind: ci_upload_to_revyl, so its own build_commands
-          # never run on the pull-request path and a flag set only there would
-          # do nothing. Both carry it; Scripts/check-proof-harness-flag.sh
-          # fails if either drops it. See
-          # docs/learnings/revyl-proof-cannot-set-launch-env.md.
-          #
-          # $(inherited) must stay single-quoted: bare, the shell would run it
-          # as command substitution, and without it the command-line override
-          # REPLACES the Debug value instead of extending it, dropping DEBUG
-          # and every `#if DEBUG` seam with it.
-          xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
-            -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build \
-            ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
-            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WADDLE_PROOF_HARNESS' \
-            build
-
-          ditto -c -k --keepParent \
-            build/Build/Products/Debug-iphonesimulator/Waddle.app \
-            build/Waddle.app.zip
-
-          # --commit takes the PULL REQUEST HEAD sha. github.sha is the
-          # ephemeral merge commit on a pull_request event, which exists on no
-          # branch and is not what Revyl matches a review against; passing it
-          # would register builds against a commit nobody can look up.
-          # Without --version the CLI names the build after the clock
-          # ("20260919-010233"), which identifies nothing in a list. The PR
-          # number and head sha are what someone reading the dashboard
-          # actually wants.
-          #
-          # --no-set-current is what makes running ungated safe. Nothing here
-          # knows whether the unit tests passed -- the unit-tests legs are still
-          # running alongside -- so this publishes previews for builds that go
-          # on to fail. That is the deliberate trade: a broken build is often
-          # exactly the one you want to launch on a device and watch break.
-          # What must NOT happen is a red build silently becoming the app's
-          # current version for everyone else, so the upload registers the
-          # build and stops short of promoting it. Whoever wants this one
-          # picks it by the --version string above.
-          revyl build upload \
-            --file build/Waddle.app.zip \
-            --platform ios \
-            --version "pr${{ github.event.pull_request.number }}-$(echo '${{ github.event.pull_request.head.sha }}' | cut -c1-7)" \
-            --app "8d5b0635-f1df-4a9f-8978-366771843c12" \
-            --repo "${{ github.repository }}" \
-            --commit "${{ github.event.pull_request.head.sha }}" \
-            --pr "${{ github.event.pull_request.number }}" \
-            --no-set-current \
-            --yes --json
-
-  # The pull-request preview above deliberately stops short of promoting its
-  # upload (--no-set-current: nothing there knows whether the tests passed).
-  # The cost of that is that the app's CURRENT build on Revyl -- the one a
-  # plain `revyl test run <name>` installs -- never advances on its own. On
-  # 2026-09-19 it was a hand-uploaded build from before the WADDLE_PROOF_HARNESS
-  # flag existed, so a device run of menu-state-across-sessions had no touch
-  # overlay to drive and could not open the in-game menu. Once one green
-  # build of main has been promoted, it is by definition safe to promote:
-  # it is what everyone has already merged.
-  #
-  # `needs:` is the gate the preview job cannot have: this runs only after
-  # the helper suites and every unit-test leg passed on this exact commit, so
-  # a red build never becomes current. The list is the same as the
-  # `testflight` job's, for the reason given there. Everything else mirrors the preview job --
-  # same runner, same setup action, same xcodebuild line with the
-  # WADDLE_PROOF_HARNESS flag (Scripts/check-proof-harness-flag.sh looks for
-  # that exact string), same upload -- except the version is named after
-  # main's sha, there is no --pr, and there is no --no-set-current.
-  revyl-main:
-    name: Revyl current build
-    needs: [helper-suites, helper-suites-linux, unit-tests]
-    # REVYL-PAUSED 2026-11-11: see the note on changed-paths above.
-    if: false && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          # Nothing here pushes or reads a private remote, so the job has no
-          # use for a stored GitHub credential, and the installer step below
-          # runs vendor shell it should not be able to find one next to.
-          persist-credentials: false
-      - uses: ./.github/actions/setup-waddle-build
-        with:
-          xcode-version: ${{ env.XCODE_VERSION }}
-      # A step of its own, with no secret in its environment, and no installer
-      # script: the exact release asset, verified against REVYL_CLI_SHA256
-      # (workflow env) before it can run.
-      - name: Install the Revyl CLI
-        run: |
-          curl -fsSL -o revyl-darwin-arm64 \
-            "https://github.com/RevylAI/revyl-cli/releases/download/${REVYL_VERSION}/revyl-darwin-arm64"
-          echo "${REVYL_CLI_SHA256}  revyl-darwin-arm64" | shasum -a 256 -c -
-          mkdir -p "$HOME/.revyl/bin"
-          install -m 0755 revyl-darwin-arm64 "$HOME/.revyl/bin/revyl"
-          rm -f revyl-darwin-arm64
-          echo "$HOME/.revyl/bin" >> "$GITHUB_PATH"
-          "$HOME/.revyl/bin/revyl" --version
-      - name: Publish main to Revyl as the current build
-        env:
-          REVYL_API_KEY: ${{ secrets.REVYL_API_KEY }}
-        run: |
-          if [ -z "${REVYL_API_KEY:-}" ]; then
-            echo "::notice::REVYL_API_KEY is not set; skipping the Revyl upload"
-            exit 0
-          fi
-          xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
-            -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build \
-            ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
-            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WADDLE_PROOF_HARNESS' \
-            build
-          ditto -c -k --keepParent \
-            build/Build/Products/Debug-iphonesimulator/Waddle.app \
-            build/Waddle.app.zip
-          revyl build upload \
-            --file build/Waddle.app.zip \
-            --platform ios \
-            --version "main-$(echo '${{ github.sha }}' | cut -c1-7)" \
-            --app "8d5b0635-f1df-4a9f-8978-366771843c12" \
-            --repo "${{ github.repository }}" \
-            --commit "${{ github.sha }}" \
-            --yes --json
 
   # Ships the merge to TestFlight. `needs:` is the whole of the gate on
   # quality: this runs only after the helper suites and every unit-test leg
