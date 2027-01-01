@@ -61,7 +61,7 @@ jobs:
     name: Replay demos (patched and upstream)
     runs-on: xcode-27
     # Measured on an M-series Mac: 1m45s to build SDL3 and OpenAL Soft cold,
-    # under 30 s for both engines, 50 s for the replays, plus a 53 MB fetch.
+    # under 30 s for both engines, 105 s for the replays, plus a 53 MB fetch.
     # The rest is headroom for a loaded runner.
     timeout-minutes: 30
     steps:
@@ -107,14 +107,12 @@ jobs:
       # --pristine: upstream at the pin is fetched, built unpatched and played
       # too, so a pin move is checked against the pin it moved to.
       #
-      # Not --sessions, yet. Played as successive sessions of one process,
-      # four of the seven demos come out different after a Judgment.wad
-      # session: something that game sets up survives into the next one
-      # (docs/learnings/demo-differential.md). That is an engine fault this
-      # script found and cannot fix. Add --sessions here in the pull request
-      # that fixes it.
+      # --sessions: every demo again as successive sessions of one process, in
+      # table order and in reverse, which is how the app runs one game after
+      # another and how issue 805 was found (a WAD's UMAPINFO outliving its
+      # session). It adds about a minute.
       - name: Replay the demos
-        run: Scripts/demo-differential.sh --pristine
+        run: Scripts/demo-differential.sh --pristine --sessions
 
       - name: Upload the engine logs and results
         if: failure()

@@ -491,6 +491,10 @@ int WoofIOS_Run(int argc, char **argv)
     P_ResetSessionLevelFormats();
     extern void G_ResetSessionCompatibility(void);
     G_ResetSessionCompatibility();
+    // The previous session's UMAPINFO entries, which a game without its own
+    // for a map would otherwise play that map under (issue #805).
+    extern void MI_ResetSession(void);
+    MI_ResetSession();
     extern void G_ResetRewind(boolean force);
     G_ResetRewind(true);
     extern void R_ResetSessionColormaps(void);

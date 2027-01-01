@@ -45,19 +45,25 @@ app never passes the flag. `--sessions` therefore compares `-levelstat`
 against the same demo played alone, which is itself checked against
 upstream's expected file.
 
-**`--sessions` fails today, and that is a finding, not a flake** (2026-12-30,
-pin `1462fadc`). Played as successive sessions of one process, every demo
-after a `Judgment.wad` session that has more than one level comes out
-different: Going Down ends at MAP26 of 32, Alien Vendetta and Plutonia 2 at
-level 6, Cyberdreams at 15 of 30. In the reverse order (Judgment last) all
-seven match. `Judgment.wad` then `gd.wad` alone reproduces it, with or
-without `-nodeh` or `-nooptions` on the Judgment session, so it is not that
-WAD's DeHackEd patch or OPTIONS lump; `longdays.wad` then `gd.wad` matches.
-The demos it changes are Boom, Doom 1.9 and Final Doom ones. What was not
-established: which state survives, whether it is the WAD (COMPLVL, UMAPINFO)
-or its being an MBF21 demo that matters, there being no second MBF21 WAD in
-the table, and whether a game played by hand is affected or only a demo. The workflow runs without `--sessions` until
-that is fixed; the fix's pull request turns it on.
+**`--sessions` found a WAD's UMAPINFO outliving its session** (issue 805,
+2026-12-30, pin `1462fadc`). Played as successive sessions of one process,
+every multi-level demo after a `Judgment.wad` session came out different:
+Going Down ended at MAP26 of 32, Alien Vendetta and Plutonia 2 at level 6,
+Cyberdreams at 15 of 30. In the reverse order (Judgment last) all seven
+matched. `g_umapinfo.c`'s `umapinfo` table is only ever added to, and upstream
+parses once per process; here the next game, having no entry of its own for
+MAP07 or MAP26, ran those maps under Judgment's, boss actions and next map
+included. It had nothing to do with MBF21 or demos: an ordinary new game on
+Alien Vendetta's MAP07 after a new game on Judgment showed the same 17
+entries and Judgment's MAP07 as the current map's. `MI_ResetSession()` clears
+the table at session start, and the workflow passes `--sessions`.
+
+Two things about finding it. Switching one lump kind off at a time on the
+first session's command line (`-nodeh`, `-nooptions`, `-nomapinfo`) named the
+module in three runs, where a diff of writable globals would have listed
+hundreds of variables. And the Freedoom-only session tests could never have
+seen it: neither Freedoom IWAD has a UMAPINFO lump, so the table stayed empty
+in every session they ran.
 
 **A host run writes under the home directory unless told otherwise.** The
 engine's config, saves and translucency cache go where `SDL_GetPrefPath`
