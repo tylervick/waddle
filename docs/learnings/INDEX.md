@@ -195,5 +195,6 @@ this list. `Scripts/check-substrate.sh` enforces the bijection and the length.
 - [A view re-shown mid-fade slides to its new place](a-view-brought-back-inside-its-fade-animates-to-its-new-place.md)
 - [A flick can end before the system lets the app see it](a-flick-can-end-before-the-system-lets-the-app-see-it.md)
 - [An address that makes a build live belongs to the archive alone](a-live-address-belongs-to-release-only.md)
+- [What each library costs in the Release binary, and how to measure it](release-link-map-and-dead-stripping.md)
 - [`runs-on` reads a variable; an absent runner waits](runs-on-can-read-a-variable-and-a-missing-runner-waits-a-day.md)
 - [Demos replay the patched engine against upstream, on a Mac, without a simulator](demo-differential.md)

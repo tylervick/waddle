@@ -1,0 +1,182 @@
+name: Revyl walk
+
+# A trial, not a check: on a pull request that changes the app, Revyl's proof
+# agent installs the pull request's simulator build on a cloud simulator,
+# walks the launcher and the menus, and leaves one comment with a verdict,
+# screenshots and a link to the recording. Nothing waits on it and no branch
+# rule names it. To end the trial, delete this file; nothing else refers to it.
+#
+# It needs one thing outside the repository: the REVYL_API_KEY secret, from a
+# Revyl account with free minutes left. The Revyl GitHub App is not needed;
+# the comment is posted with this job's own token.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - "App/**"
+      - "Engine/**"
+      - "mise.toml"
+      - ".github/workflows/revyl-walk.yml"
+
+# A new push stops the walk of the old commit: cancelling the job stops the
+# Revyl run (the action does it on the signal, and the last step does it
+# again), so a superseded commit stops spending device minutes.
+concurrency:
+  group: revyl-walk-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  XCODE_VERSION: "27.1"
+  # The Revyl CLI and the SHA-256 of its revyl-darwin-arm64 release asset, from
+  # https://github.com/RevylAI/revyl-cli/releases/download/<version>/checksums.txt.
+  # The action would otherwise download the binary itself and run it unchecked
+  # next to REVYL_API_KEY. Bump the two together; Renovate does not watch them.
+  REVYL_VERSION: "v0.3.134"
+  REVYL_CLI_SHA256: "f44323ca84b9618751d45ad1fa7a3e90206d7f7c121ce0a28c6ffbaf67eff2d1"
+
+jobs:
+  walk:
+    name: Walk the launcher and menus
+    # Not drafts, so work in progress spends no minutes. Not forks, which get
+    # no secrets: the action would skip, but only after the build was paid for.
+    #
+    # Not pull requests opened by a bot. Renovate's are same-repository and
+    # not drafts, so they would get REVYL_API_KEY: its bump of the Revyl
+    # action below would run the new action with the key before anyone had
+    # read it, each rebase of a mise.toml bump would be another walk, and a
+    # walk job that lost its runner would hold up Renovate's automerge. A
+    # skipped job does none of that.
+    if: >-
+      github.event.pull_request.draft == false
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.type != 'Bot'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-waddle-build
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      # The same line the old Revyl jobs used. Three parts of it are easy to
+      # get wrong:
+      # - WADDLE_PROOF_HARNESS keeps the touch overlay visible. A simulator
+      #   reports a keyboard and a controller that are not there, which hides
+      #   the overlay, and the proof action has no input for a launch variable
+      #   or argument, so the build is the only place to say it.
+      # - '$(inherited)' in single quotes: without it the setting replaces
+      #   Debug's own conditions (docs/learnings/
+      #   a-command-line-compilation-condition-replaces-debug.md); unquoted,
+      #   the shell runs it as a command.
+      # - ARCHS=arm64: the engine framework has no x86_64 simulator slice
+      #   (docs/learnings/generic-simulator-destination-adds-x86_64.md).
+      # ENABLE_DEBUG_DYLIB=NO makes Waddle.app a bundle that runs on its own.
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) WADDLE_PROOF_HARNESS' \
+            build
+
+      # The exact release asset, checked before anything runs it, in a step
+      # that holds no secret. REVYL_CLI_PATH is what makes the action use this
+      # binary instead of downloading its own.
+      - name: Install the Revyl CLI
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/revyl" \
+            "https://github.com/RevylAI/revyl-cli/releases/download/${REVYL_VERSION}/revyl-darwin-arm64"
+          echo "${REVYL_CLI_SHA256}  $RUNNER_TEMP/revyl" | shasum -a 256 -c -
+          chmod 0755 "$RUNNER_TEMP/revyl"
+          "$RUNNER_TEMP/revyl" --version
+          echo "REVYL_CLI_PATH=$RUNNER_TEMP/revyl" >> "$GITHUB_ENV"
+
+      # continue-on-error and fail-on-error: false together keep this job
+      # green whatever Revyl says or does, so a Revyl outage or a spent
+      # allowance never reads as a failing pull request. The verdict is in the
+      # comment.
+      #
+      # timeout-minutes is how long the step waits, not a limit on the run:
+      # the action leaves a walk that is still going after it to keep going at
+      # Revyl. The last step is what stops it.
+      - name: Walk it on a Revyl simulator
+        id: walk
+        continue-on-error: true
+        uses: RevylAI/revyl-gh-action/proof@0e376c8415ba3404c29e18b599f060d70e65fc32 # v2.8.1
+        with:
+          app-path: build/Build/Products/Debug-iphonesimulator/Waddle.app
+          platform: ios
+          app-name: Waddle
+          fail-on-error: "false"
+          timeout-minutes: "20"
+          instructions: |
+            Waddle is an iOS launcher for Doom-engine games. Whatever this pull
+            request changes, also walk the launcher and the menus below and
+            show each in a screenshot. Do not play: no moving, shooting or
+            finishing a level. Stop after about 25 actions.
+
+            Many pull requests here change nothing a device can show: a
+            workflow, a script, a test, engine internals. For those the walk
+            is the whole job. Do not lower the verdict or the verification
+            score for a change the build cannot show; judge by whether the
+            walk below found a defect, and say in one line which changes were
+            out of reach.
+
+            1. Launch. The app ships with no game, so a fresh install shows one
+               tile, Freedoom, with a Get button and a size. Tap Get and wait
+               for the download (about 24 MB). Freedoom Phase 1 and Phase 2
+               take its place. Never try to import a file: the device has none.
+            2. Open a game's page from its tile, then go back.
+            3. Open Settings, and from it Control Feel, Files and About. Go
+               back to the shelf.
+            4. Start Freedoom Phase 1 with New Game or Play. "No saves yet" is
+               correct on a first run.
+            5. The game screen is drawn by the engine and has no accessibility
+               tree, so judge it from screenshots. The touch controls on top
+               of it are ordinary buttons. They are faint on purpose: thin
+               translucent circles and rounded rectangles. This build always
+               shows them, so report them missing if they are.
+            6. Tap the touch controls' menu button to open Doom's own menu and
+               screenshot it. Moving through that menu with the stick or the
+               USE button may not work on this simulator; say whether it did,
+               and do not count it as a defect if it did not.
+
+            Report as defects: a crash, an error alert, a screen that never
+            finishes loading, text that is cut off or overlaps, and a control
+            that does nothing in steps 1 to 4.
+        env:
+          REVYL_API_KEY: ${{ secrets.REVYL_API_KEY }}
+
+      # A walk must not outlive this job. The action stops its run only while
+      # it is still waiting, so a run that is past the wait above, or whose
+      # job was cancelled before the action was listening, would keep spending
+      # device minutes with no job left for a later push to cancel.
+      # always() is what runs this on a cancelled job too. A run that has
+      # already ended is left alone. continue-on-error for the same reason as
+      # the walk: if Revyl cannot be reached, the warning says so and the job
+      # stays green.
+      - name: Stop a walk that is still running
+        if: always() && steps.walk.outputs.run-id != ''
+        continue-on-error: true
+        env:
+          REVYL_API_KEY: ${{ secrets.REVYL_API_KEY }}
+          RUN_ID: ${{ steps.walk.outputs.run-id }}
+        run: |
+          finished="$("$REVYL_CLI_PATH" agent get "$RUN_ID" --json | jq -r '.finished_at // empty')"
+          if [ -n "$finished" ]; then
+            echo "Walk $RUN_ID ended at $finished; nothing to stop."
+            exit 0
+          fi
+          echo "::warning::Walk $RUN_ID was still running at Revyl; stopping it."
+          "$REVYL_CLI_PATH" agent stop "$RUN_ID" --json
