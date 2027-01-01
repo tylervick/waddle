@@ -82,4 +82,49 @@ grep -q "CLAUDE.md is missing" "$TMP/out" || fail "did not report the CLAUDE.md 
 grep -q "orphan.md has 0 index entries" "$TMP/out" || fail "did not report the index problem"
 pass "reports every problem in a single run"
 
+# Index with its one entry padded to an exact length. The entry's fixed part,
+# `- [A learning](alpha.md) — `, is 27 characters and 29 bytes (the dash is
+# three bytes), so a hook of N x's makes a line of 27 + N characters.
+index_with_hook_of() { # dest, hook length
+    local hook
+    hook="$(printf 'x%.0s' $(seq 1 "$2"))"
+    printf '# Learnings Index\n\n- [A learning](alpha.md) — %s\n' "$hook" \
+        > "$1/docs/learnings/INDEX.md"
+}
+
+# 9. An index line of 121 characters -> refuse, naming the line and the cap.
+#    Without a cap the index became a second copy of the learnings: lines up
+#    to 1,199 characters by issue #786.
+make_fixture "$TMP/i"; index_with_hook_of "$TMP/i" 94
+if check "$TMP/i" >"$TMP/out" 2>&1; then fail "passed a 121-character index line"; fi
+grep -q "INDEX.md line 3 is 121 characters, over the 120-character cap" "$TMP/out" \
+    || fail "over-long-line error does not name the line and the cap: $(cat "$TMP/out")"
+pass "fails when an index line is over 120 characters, naming the line"
+
+# 10. Exactly 120 characters -> pass. The line is 122 bytes, and the guard is
+#     run in the C locale as CI runs it, so this also pins that the cap counts
+#     characters: a byte count would refuse every line near the cap for its dash.
+make_fixture "$TMP/j"; index_with_hook_of "$TMP/j" 93
+LC_ALL=C check "$TMP/j" >"$TMP/out" 2>&1 \
+    || fail "refused an index line of exactly 120 characters: $(cat "$TMP/out")"
+LC_ALL=en_US.UTF-8 check "$TMP/j" >"$TMP/out" 2>&1 \
+    || fail "refused a 120-character index line in a UTF-8 locale: $(cat "$TMP/out")"
+pass "passes an index line of exactly 120 characters, counted as characters"
+
+# 11. The 121-character line is refused in the C locale too, so the two
+#     locales agree on both sides of the cap.
+if LC_ALL=C check "$TMP/i" >"$TMP/out" 2>&1; then fail "passed a 121-character line in the C locale"; fi
+grep -q "INDEX.md line 3 is 121 characters" "$TMP/out" \
+    || fail "C-locale count is not 121: $(cat "$TMP/out")"
+pass "counts the same in the C locale"
+
+# 12. Every over-long line is named, not just the first, and a line that is
+#     not an entry (the index's own prose) is held to the cap as well.
+make_fixture "$TMP/k"; index_with_hook_of "$TMP/k" 200
+printf '%s\n' "$(printf 'y%.0s' $(seq 1 130))" >> "$TMP/k/docs/learnings/INDEX.md"
+if check "$TMP/k" >"$TMP/out" 2>&1; then fail "passed two over-long index lines"; fi
+grep -q "INDEX.md line 3 is 227 characters" "$TMP/out" || fail "did not name the long entry"
+grep -q "INDEX.md line 4 is 130 characters" "$TMP/out" || fail "did not name the long prose line"
+pass "names every over-long index line"
+
 echo "All check-substrate tests passed."

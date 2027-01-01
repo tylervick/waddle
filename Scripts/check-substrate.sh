@@ -7,6 +7,11 @@
 # CLAUDE.md that grows without bound stops being read at all. Each failure is
 # quiet and each is cheap to catch mechanically, so it is caught mechanically.
 #
+# An index line is also held to 120 characters: the link and a short hook.
+# With CLAUDE.md capped and the index not, the detail went into the index:
+# by 2026-12-30 it was 70,683 bytes with lines up to 1,199 characters, a second
+# copy of the learnings that every session was told to read (issue #786).
+#
 # Reports EVERY problem in one run rather than stopping at the first, so a
 # fix-up is one round trip.
 #
@@ -26,6 +31,7 @@ CLAUDE_MD="$ROOT/CLAUDE.md"
 LEARNINGS="$ROOT/docs/learnings"
 INDEX="$LEARNINGS/INDEX.md"
 CAP=50
+INDEX_LINE_CAP=120
 
 status=0
 err() { echo "error: $*" >&2; status=1; }
@@ -59,6 +65,24 @@ else
         [ -f "$LEARNINGS/$target" ] \
             || err "INDEX.md points at missing file: $target"
     done < <(grep -oE '\]\([^)]+\.md\)' "$INDEX" | sed -E 's/^\]\(//; s/\)$//' | sort -u)
+
+    # 3. No index line is over the cap. Characters, not bytes: perl decodes
+    #    the line itself, so the count is the same in a C locale (CI) and a
+    #    UTF-8 one, which `awk length` and `${#line}` are not. A perl that
+    #    cannot run is an error, not a pass.
+    if long="$(INDEX_LINE_CAP="$INDEX_LINE_CAP" perl -ne '
+            chomp; utf8::decode($_);
+            next unless length > $ENV{INDEX_LINE_CAP};
+            my $start = substr($_, 0, 60); utf8::encode($start);
+            printf "%d %d %s\n", $., length, $start;' "$INDEX")"; then
+        while read -r lineno chars start; do
+            if [ -n "$lineno" ]; then
+                err "INDEX.md line $lineno is $chars characters, over the ${INDEX_LINE_CAP}-character cap — keep the link and a short hook, and move the detail into the learning file: ${start}…"
+            fi
+        done <<< "$long"
+    else
+        err "could not measure INDEX.md's line lengths (perl failed)."
+    fi
 fi
 
 exit "$status"

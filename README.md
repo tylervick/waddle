@@ -60,9 +60,10 @@ each issue carries its own current state:
 ## Working in this repository
 
 `CLAUDE.md` carries the rules that apply to every change. `docs/learnings/`
-records the traps this project has already paid for — read
-[its index](docs/learnings/INDEX.md) before debugging anything that feels like
-it should already work.
+records the traps this project has already paid for. Before debugging anything
+that feels like it should already work, search it for the files and APIs being
+touched (for example `grep -ril <word> docs/learnings`); do not read the whole
+[index](docs/learnings/INDEX.md), which is one short line per file.
 
 GitHub issues are the backlog. A steward bot or an attended agent session
 starts work on an issue, and the work lands as a pull request the owner merges.

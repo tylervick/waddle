@@ -17,7 +17,8 @@ The review of PR #613 asked for a licence re-audit. Issue #614 measured it
 from the build: `ninja -t deps` lists every source and header each object was
 compiled from, and grepping those files' heads for copyright lines found 17
 components, from miniz and yyjson in `Engine/woof/third-party/` to ALAC,
-GSM 06.10 and G.72x in `Vendor/src/libsndfile/src/`.
+GSM 06.10 and G.72x in `Vendor/src/libsndfile/src/`; PFFFT and Nuked OPL3
+are among them.
 
 That audit grouped files by directory, and the fix's own pass found nine
 more that a directory view cannot see, because they sit next to the
