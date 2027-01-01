@@ -1,7 +1,7 @@
 # Waddle — working rules
 
-An iOS port of the Woof! Doom engine. See `README.md` for build instructions and
-`docs/learnings/INDEX.md` for traps this project has already paid for.
+An iOS port of the Woof! Doom engine; `README.md` has build instructions. For traps already paid
+for, search the files and APIs you touch (`grep -ril <word> docs/learnings`), not the whole index.
 
 ## Build & test
 

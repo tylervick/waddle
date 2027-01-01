@@ -27,6 +27,7 @@ so a loop variable named `path` clobbers PATH). Some are read-only and fail loud
 that names a *list of things* is where this bites, so prefer a suffix
 (`GROUP_RESP`, `BUILD_LIST`) over the bare plural.
 
-`bash -n` cannot see it. The hermetic suite did, because its fixture was a
-JSON array and the parse of an integer failed; a suite whose stub returned
-something a bare integer could pass as would not have.
+`bash -n` cannot see it. The hermetic suite (`Scripts/test-promote-build.sh`)
+did, because its fixture was a JSON array and the parse of an integer failed;
+a suite whose stub returned something a bare integer could pass as would not
+have.
