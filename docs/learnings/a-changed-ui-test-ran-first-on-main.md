@@ -68,4 +68,27 @@ nine). A change to `XCTestCase+UIHelpers.swift` selects the whole suite in the
 one job, about 88 minutes of phone tests, which is why a selecting job's
 ceiling is 180; its test steps get budgets from the size of the selection.
 
-**Provenance:** issue #617, 2026-12-05.
+## A changed-file list names paths that are gone
+
+How git reports a rename decides what a rule over the list sees, and each
+form has a blind side:
+
+- `git diff --name-only` detects renames by default and prints only the
+  destination. The old path is not in the list at all, so a rule keyed on it
+  (revert this file, find the readers of this fixture) never fires.
+- `--no-renames` prints both, as a delete and an add. Every list then carries
+  paths that do not exist at `HEAD`, and a renamed file's old path looks
+  exactly like a plain deletion.
+- `--name-status -M`, which `Scripts/ui-test-selection.sh` reads, keeps the
+  pair on one line (`R100<TAB>old<TAB>new`), so the old path can be handled as
+  a departure and the new one as a file.
+
+Whichever form is used, a rule that asks something *of* each path (it must
+have a suite, an owner, a mapping) can only ask it of a path that still exists
+at `HEAD`. Asked of a departed path it is unsatisfiable, and the result is a
+finding with no evidence behind it. A departed path is a fact about the diff:
+widen for it, as the deletion rule above does, or skip it, but do not demand
+anything from it.
+
+**Provenance:** issue #617, 2026-12-05. The rename section was measured on git
+2.54 for issue #787.

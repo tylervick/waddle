@@ -37,8 +37,8 @@ env:
   # in docs/learnings/a-silent-unit-leg-is-the-runner-not-a-test.md.
   #
   # The UI tests run on this runtime too: ui-tests.yml pins its own
-  # SIMULATOR_OS, and Scripts/check-simulator-pins.sh holds that pin and
-  # Scripts/check-red-green.sh's default to this one.
+  # SIMULATOR_OS, and Scripts/check-simulator-pins.sh holds that pin to
+  # this one.
   SIMULATOR_OS: "27.2"
   # The xcode-27 image pre-creates the iPhone 18 lineup and no iPhone 17 Pro.
   # The two have the same screen -- a simulator screenshot of each is
@@ -128,7 +128,6 @@ jobs:
           Scripts/test-runner-heartbeat.sh
           Scripts/test-delete-unused-simulator-runtimes.sh
           Scripts/test-ensure-ipad-simulator.sh
-          Scripts/test-check-red-green.sh
           Scripts/test-release-args.sh
           Scripts/test-check-substrate.sh
           Scripts/test-check-name-consistency.sh

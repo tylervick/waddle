@@ -19,8 +19,8 @@ $ xcodebuild ... -only-testing:WaddleTests test
 did not run, and nothing on screen says so. Run `mise run generate` and the
 same command reports 221.
 
-This is the same failure shape as
-[`exit-status-conflates-failed-with-never-ran.md`](exit-status-conflates-failed-with-never-ran.md):
+This is the same failure shape as the "never ran" section of
+[`masked-exit-status-fails-open.md`](masked-exit-status-fails-open.md):
 a green result that means "never ran", read as "passed".
 
 ## Why it bites hardest during TDD
