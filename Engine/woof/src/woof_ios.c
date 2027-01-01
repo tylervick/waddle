@@ -14,6 +14,7 @@
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -254,6 +255,14 @@ static _Atomic int64_t session_soundfont_load_ns = -1;
 static _Atomic int session_soundfont_loads;
 static uint64_t session_run_started_ns;
 static int64_t session_first_level_frame_ns = -1;
+// Issue #779: the loudest sample this session's decoders produced, on a
+// 16-bit scale (0 to 32767): for the music, and for each sound effect that
+// is not in DMX format, as "LUMP:peak," entries (woof.pk3 has five of its
+// own, so a single figure would not say whose it was; effects past the
+// buffer's end are left out). Read-only telemetry: nothing in the engine
+// reads them back. Effects are cached on the main thread only.
+static _Atomic int session_music_peak;
+static char session_sfx_peaks[256];
 
 static void ResetSessionCounters(void)
 {
@@ -267,6 +276,8 @@ static void ResetSessionCounters(void)
     atomic_store_explicit(&session_underruns, 0, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_load_ns, -1, memory_order_relaxed);
     atomic_store_explicit(&session_soundfont_loads, 0, memory_order_relaxed);
+    atomic_store_explicit(&session_music_peak, 0, memory_order_relaxed);
+    session_sfx_peaks[0] = '\0';
     session_first_level_frame_ns = -1;
     session_run_started_ns = SDL_GetTicksNS();
 }
@@ -306,6 +317,63 @@ void WoofIOS_CountSoundFontLoad(uint64_t ns)
 {
     atomic_store_explicit(&session_soundfont_load_ns, (int64_t)ns, memory_order_relaxed);
     atomic_fetch_add_explicit(&session_soundfont_loads, 1, memory_order_relaxed);
+}
+
+// `data` is `bytes` of 16-bit samples, or of 32-bit floats when `is_float`.
+// `sfx_lump` is the effect's lump name (eight bytes, not always terminated),
+// or NULL for music, whose peak has one writer (the music thread), so a
+// plain compare-then-store is enough.
+void WoofIOS_NoteDecodedAudio(const char *sfx_lump, const void *data,
+                              int bytes, bool is_float)
+{
+    int peak = 0;
+    if (is_float)
+    {
+        const float *samples = data;
+        float loudest = 0.0f;
+        for (int i = 0; i < bytes / (int)sizeof(float); ++i)
+        {
+            const float level = fabsf(samples[i]);
+            // A NaN compares false and is left out.
+            if (level > loudest)
+            {
+                loudest = level;
+            }
+        }
+        peak = loudest >= 1.0f ? 32767 : (int)(loudest * 32767.0f);
+    }
+    else
+    {
+        const int16_t *samples = data;
+        for (int i = 0; i < bytes / (int)sizeof(int16_t); ++i)
+        {
+            const int level = abs(samples[i]);
+            if (level > peak)
+            {
+                peak = level;
+            }
+        }
+        if (peak > 32767)
+        {
+            peak = 32767;
+        }
+    }
+    if (sfx_lump != NULL)
+    {
+        const size_t used = strlen(session_sfx_peaks);
+        char entry[24];
+        const int length =
+            snprintf(entry, sizeof(entry), "%.8s:%d,", sfx_lump, peak);
+        if (used + (size_t)length < sizeof(session_sfx_peaks))
+        {
+            memcpy(session_sfx_peaks + used, entry, (size_t)length + 1);
+        }
+    }
+    else if (peak > atomic_load_explicit(&session_music_peak,
+                                         memory_order_relaxed))
+    {
+        atomic_store_explicit(&session_music_peak, peak, memory_order_relaxed);
+    }
 }
 
 void WoofIOS_MarkFrameDrawn(bool in_level)
@@ -2137,10 +2205,12 @@ const char *WoofIOS_DebugMusicState(void)
     }
     snprintf(buf, sizeof(buf),
              "dev=%s|fmt=%s|fallback=%s|fallbackwad=%d|fldevices=%d|saved=%s|"
-             "reapplied=%d",
+             "reapplied=%d|musicpeak=%d|sfxpeaks=%s",
              I_DebugMusicDevice(), I_DebugMusicFormat(), I_MusicFallback(),
              I_MusicFallbackIsWADSoundFont() ? 1 : 0, fluidsynth,
-             I_DebugSavedMidiPlayer(), midi_reapplies);
+             I_DebugSavedMidiPlayer(), midi_reapplies,
+             atomic_load_explicit(&session_music_peak, memory_order_relaxed),
+             session_sfx_peaks);
     return buf;
 }
 

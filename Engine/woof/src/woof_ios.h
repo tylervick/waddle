@@ -171,8 +171,13 @@ void WoofIOS_DebugRequestMidiReapply(void);
 // Debug/test telemetry only:
 // "dev=<device that played>|fmt=<last song's format>|fallback=<as above>|
 //  fallbackwad=<1 if it was a WAD's SNDFONT>|fldevices=<n>|
-//  saved=<the device name woof.cfg saves>"
-// for the most recent session, n being the FluidSynth devices it listed.
+//  saved=<the device name woof.cfg saves>|reapplied=<n>|
+//  musicpeak=<0..32767>|sfxpeaks=<LUMP:0..32767,...>"
+// for the most recent session, n being the FluidSynth devices it listed. The
+// peaks (issue #779) are the loudest sample the session's music device
+// rendered (0 when it rendered none, or only zeros) and the loudest in each
+// sound effect libsndfile decoded (the effects that are not in DMX format),
+// by lump name, all before any volume is applied.
 const char *WoofIOS_DebugMusicState(void);
 
 // Debug/test telemetry only: "win=<w>x<h>", the engine's SDL window size in
@@ -578,5 +583,9 @@ void WoofIOS_CountMusicBuffer(uint64_t ns, int frames, int rate, bool prefill);
 void WoofIOS_CountMusicUnderrun(void);
 void WoofIOS_CountSoundFontLoad(uint64_t ns);
 void WoofIOS_MarkFrameDrawn(bool in_level);
+// Issue #779, for WoofIOS_DebugMusicState's peaks: i_oalmusic.c (every buffer
+// the music device renders) and i_oalsound.c (each effect libsndfile decodes).
+void WoofIOS_NoteDecodedAudio(const char *sfx_lump, const void *data,
+                              int bytes, bool is_float);
 
 #endif

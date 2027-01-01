@@ -266,6 +266,20 @@ Current patches:
     it succeeds.
   - **First level frame.** The game loop stamps the first `D_Display` with
     `gamestate == GS_LEVEL`, measured from `WoofIOS_Run`'s entry.
+- `src/i_oalmusic.c`, `src/i_oalsound.c`, `src/woof_ios.c` /
+  `src/woof_ios.h` — decoded audio level (issue #779, for
+  `WaddleUITests/AudioFormatDecodeTests`). Read-only telemetry, each part
+  `WOOF_IOS` and always on: `WoofIOS_NoteDecodedAudio` keeps the loudest
+  sample of a session, on a 16-bit scale, for the music (every buffer the
+  playing device renders, in `NotedFillStream`, outside #612's timed call) and
+  for each sound effect `I_OAL_CacheSound` hands to libsndfile (those not in
+  DMX format), by lump name, since `woof.pk3` has five of its own. Both are
+  taken before any volume or gain, reset with the session counters in
+  `WoofIOS_Run`, and read only by `WoofIOS_DebugMusicState`, as `musicpeak=`
+  and `sfxpeaks=`. Nothing in the
+  engine reads them back, so they cannot change what plays. The cost is one
+  pass over each 4096-frame music buffer and over each such effect once, when
+  it is cached.
 - `textscreen/txt_fileselect.c` — `system()`/`fork()`-based external
   file-select dialogs (zenity/osascript) don't exist on iOS and `system()`
   is marked unavailable in the iOS SDK (hard compile error). On

@@ -38,6 +38,10 @@
 #include "w_wad.h"
 #include "z_zone.h"
 
+#ifdef WOOF_IOS
+#include "woof_ios.h"
+#endif
+
 #define OAL_ROLLOFF_FACTOR      0.5f
 #define OAL_SPEED_OF_SOUND      343.3f
 // 16 mu/ft (https://www.doomworld.com/idgames/docs/editing/metrics)
@@ -696,6 +700,12 @@ boolean I_OAL_CacheSound(sfxinfo_t *sfx)
             }
 
             sampledata = wavdata;
+#ifdef WOOF_IOS
+            // Waddle patch (#779): the decoded effect's loudest sample, for
+            // WoofIOS_DebugMusicState.
+            WoofIOS_NoteDecodedAudio(lumpinfo[lumpnum].name, wavdata, size,
+                                     format != AL_FORMAT_MONO16);
+#endif
         }
 #else
         else

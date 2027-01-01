@@ -97,3 +97,43 @@ xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
 find ~/Library/Developer/CoreSimulator/Devices/<udid>/data/Containers/Data/Application \
   -name suspend.dsg
 ```
+
+## `audio-*`
+
+The nine files `WaddleUITests/AudioFormatDecodeTests` (issue #779) plays to
+check that each audio format a WAD can carry still decodes to sound. All of
+them are made by `Scripts/make-audio-test-fixtures.py` from a generated sine
+tone, or from notes it writes out byte by byte. Nothing in them comes from a
+game or from anyone else's recording, so there is no licence to carry; they
+are part of this repository under its own.
+
+| File | What it is | Played as |
+|---|---|---|
+| `audio-music.ogg` | 1 s of 440 Hz at half scale, mono 22,050 Hz, Ogg Vorbis | MAP01's music, through libsndfile |
+| `audio-music.flac` | the same tone, FLAC 16 bit | the same |
+| `audio-music.opus` | the same tone at 48,000 Hz (Opus has no 22,050 Hz mode), Ogg Opus | the same |
+| `audio-music.wav` | the same tone, WAV 16-bit PCM | the same |
+| `audio-music.mp3` | the same tone, MPEG-2 Layer III | MAP01's music, through minimp3 |
+| `audio-music.mid` | MIDI format 0: program 0, one A4 for a second | MAP01's music, through SONiVOX, and through the SoundFont below |
+| `audio-music.mus` | DMX MUS: instrument 0, one A4 for a second | MAP01's music, through SONiVOX |
+| `audio-sfx.wav` | 0.25 s of 880 Hz at half scale, mono 11,025 Hz, WAV 16-bit PCM | the pistol's sound effect, through libsndfile |
+| `audio-soundfont.sf3` | SoundFont 3: one preset (bank 0, program 0) whose one sample is the 440 Hz tone as an Ogg Vorbis stream | the music device, FluidSynth |
+
+Regenerate (needs `uv`, which fetches `numpy` and `soundfile`; `soundfile`
+carries its own libsndfile with every encoder used):
+
+```sh
+uv run Scripts/make-audio-test-fixtures.py
+```
+
+The encoders are not bit-reproducible across versions, so a regenerated file
+can differ in bytes and still be right; the suite is the check.
+
+To prove a case discriminates, write the same names holding silence (every
+sample zero, every note removed), copy one over its namesake, and run the
+suite: that format's case must fail and the others pass.
+
+```sh
+uv run Scripts/make-audio-test-fixtures.py --silent /tmp/silent-audio
+cp /tmp/silent-audio/audio-music.flac App/UITests/Fixtures/   # then git checkout it back
+```
