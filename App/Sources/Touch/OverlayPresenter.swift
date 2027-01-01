@@ -226,12 +226,18 @@ final class OverlayPresenter {
     ///   XCUITest through `app.launchEnvironment` (see `applyPolicy()` below
     ///   for why the simulator needs it at all).
     /// - `WADDLE_PROOF_HARNESS` is a compilation condition, for Revyl's
-    ///   proof runs. Those drive an already-installed app, and the action
-    ///   that starts them has no input for a launch variable or argument, so
-    ///   the build is the only injection point we control:
-    ///   `.github/workflows/revyl-walk.yml` passes this via
+    ///   proof-of-changes runs. Those drive an already-installed app and have
+    ///   no launch environment to set, and `.revyl/config.yaml` accepts no
+    ///   launch-variable field at any level -- probed across every name and
+    ///   nesting the contract has, see
+    ///   docs/learnings/revyl-proof-cannot-set-launch-env.md. The build is
+    ///   therefore the only injection point we control, so
+    ///   `build_commands` there passes this via
     ///   SWIFT_ACTIVE_COMPILATION_CONDITIONS. It is never defined for a
     ///   developer Debug build and cannot be reached in Release.
+    ///
+    /// `Scripts/check-proof-harness-flag.sh` keeps this symbol and the
+    /// `.revyl/config.yaml` setter from drifting apart.
     private var overlayForcedVisibleByHarness: Bool {
         #if WADDLE_PROOF_HARNESS
         return true
