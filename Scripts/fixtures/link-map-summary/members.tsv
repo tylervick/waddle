@@ -1,0 +1,9 @@
+# library<TAB>member[<TAB>external symbols, where the member name is in more than one library]
+Woof	d_main.c.o
+libSDL3.a	SDL_gpu.c.o
+libsndfile.a	lpc.c.o	_gsm_lpc_analysis
+libFLAC.a	lpc.c.o	_FLAC__lpc_window_data _FLAC__lpc_compute_autocorrelation
+libvorbis.a	lpc.c.o	_vorbis_lpc_from_data _vorbis_lpc_predict
+libFLAC.a	window.c.o	_FLAC__window_hann
+libvorbis.a	window.c.o	_vorbis_window
+libvorbisenc.a	vorbisenc.c.o

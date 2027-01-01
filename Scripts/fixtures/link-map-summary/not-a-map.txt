@@ -1,0 +1,4 @@
+This is the build log, not the link map.
+Ld /b/Build/Products/Release-iphoneos/Waddle.app/Waddle normal
+# Symbols:
+0x100004000	0x00000010	[  1] _main
