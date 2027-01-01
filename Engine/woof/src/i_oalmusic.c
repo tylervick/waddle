@@ -98,6 +98,8 @@ static stream_module_t *active_module;
 // source plays: they cannot underrun, and with dynamic sample loading the
 // song's first program changes load samples inside them, so their worst is
 // kept apart from the steady-state worst of UpdatePlayer's refills.
+static int NotedFillStream(byte *data, int frames, boolean prefill);
+
 static int TimedFillStream(byte *data, int frames, int rate, boolean prefill)
 {
     const Uint64 start = SDL_GetTicksNS();
@@ -105,8 +107,9 @@ static int TimedFillStream(byte *data, int frames, int rate, boolean prefill)
     WoofIOS_CountMusicBuffer(SDL_GetTicksNS() - start, rendered, rate, prefill);
     return rendered;
 }
+
 #define FILL_STREAM(data, frames, prefill) \
-    TimedFillStream((data), (frames), player.freq, (prefill))
+    NotedFillStream((data), (frames), (prefill))
 
 // Set while I_OAL_StopSong stops the source, so the music thread does not
 // count the stop it is about to see as an underrun.
@@ -138,6 +141,23 @@ typedef struct
 } stream_player_t;
 
 static stream_player_t player;
+
+#ifdef WOOF_IOS
+// Waddle patch (#779): the loudest sample of each rendered buffer, taken
+// outside the timed call, for WoofIOS_DebugMusicState. The formats are the
+// two AutoGain tells apart.
+static int NotedFillStream(byte *data, int frames, boolean prefill)
+{
+    const int rendered = TimedFillStream(data, frames, player.freq, prefill);
+    if (rendered > 0)
+    {
+        WoofIOS_NoteDecodedAudio(NULL, data, rendered * player.frame_size,
+                                 player.format != AL_FORMAT_MONO16
+                                 && player.format != AL_FORMAT_STEREO16);
+    }
+    return rendered;
+}
+#endif
 
 static SDL_Thread *player_thread_handle;
 static SDL_AtomicInt player_thread_running;
