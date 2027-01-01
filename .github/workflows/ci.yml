@@ -217,6 +217,13 @@ jobs:
           # would run after a failed or cancelled one. The gate is a list of
           # jobs now, where it used to be the one job everything ran in.
           Scripts/test-check-release-gate.sh
+          # The real workflows, then copies with one thing changed: refuses
+          # a `runs-on` that could reach the self-hosted runner by any road
+          # but the unit-test legs' switch above, that switch with a test
+          # taken out, and a secret, an environment or a shared cache key
+          # on those legs (docs/self-hosted-runner.md). The guard itself
+          # runs on this tree at the end of this step.
+          Scripts/test-check-runner-switch.sh
           # The real ci.yml, then broken copies of it: refuses a matrix in
           # which HeroCaptionFitTests runs on no leg, or on more than one, or
           # in which any other class is skipped.
@@ -333,6 +340,9 @@ jobs:
           # apps this workflow builds are Debug, so Scripts/archive.sh is
           # where the same guard reads a Release binary (issue #689).
           Scripts/check-feedback-capture-debug-only.sh
+          # Refuses a second road to the self-hosted runner. Pure text scan
+          # of .github/; no network, no token.
+          Scripts/check-runner-switch.sh
 
       # The hermetic suite above proves whats-to-test.sh against fixtures. This
       # runs it against THIS repository, on this pull request's own range, so a
@@ -466,6 +476,15 @@ jobs:
           # on a PATH with nothing else but jq; one live case holds the
           # workflow's `workflows:` names to ci.yml's and ui-tests.yml's.
           Scripts/test-rerun-unacquired-jobs.sh
+          # Decides whether a CI run of main is cancelled and re-run on
+          # GitHub's runners because the self-hosted runner did not take its
+          # legs (self-hosted-queue-watchdog.yml runs
+          # Scripts/self-hosted-queue-watchdog.sh, with a token that may
+          # cancel and re-run any run). That workflow only ever runs from
+          # main, so this is the one check a pull request gets. Hermetic: a
+          # gh stub answers from made-up job lists on a PATH with nothing
+          # else but jq and sleep.
+          Scripts/test-self-hosted-queue-watchdog.sh
 
   # One job per simulator, started together. They used to be three steps of
   # one job, and the order cost more than the work did. Over the same 29 green
@@ -518,7 +537,29 @@ jobs:
   # DerivedData cache has no key that is known to be right.
   unit-tests:
     name: Unit tests (${{ matrix.leg }})
-    runs-on: xcode-27
+    # GitHub's runner, unless the repository variable MAIN_UNIT_TEST_RUNNERS
+    # sends this leg of a push to main to the owner's own Mac. The variable
+    # is a JSON object from a leg's `slug` to a runner label, for example
+    # {"iphone":"waddle-mini"}; a leg it does not name stays here. Unset or
+    # empty, every leg runs on xcode-27 as it always has, which makes
+    # deleting the variable the off switch. docs/self-hosted-runner.md has
+    # the runner, what this guards against and what it does not.
+    #
+    # The order is the safety, and Scripts/check-runner-switch.sh holds it:
+    #   - `push` and `refs/heads/main` come first, so on a pull request the
+    #     variable is never read (proven: a value that is not JSON behind a
+    #     false test is not parsed). That is all this line can promise. It
+    #     cannot stop a pull request from writing the label into its own
+    #     copy of this file; the document says what does.
+    #   - `run_attempt == 1`: a re-run goes back to GitHub's runner. One job
+    #     waiting for a runner that is switched off waits 24 hours and no
+    #     limit here applies to it, so cancel and re-run is the way out, by
+    #     hand or by self-hosted-queue-watchdog.yml.
+    #   - `|| 'xcode-27'` last, for a leg the object does not name.
+    # A value that is not JSON fails the run on main before any leg starts
+    # and the release is skipped; a label no runner has waits (see above).
+    # Proven on a branch, runs 52890653130 and 52890977945, 2026-12-30.
+    runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && fromJSON(vars.MAIN_UNIT_TEST_RUNNERS || '{}')[matrix.slug] || 'xcode-27' }}
     # Deliberate headroom, as it was for the single job: a leg is expected in
     # about ten minutes, and the iPhone step alone has taken 48 on a slow
     # runner (issue #415). A tight limit would add cancellations of its own.
