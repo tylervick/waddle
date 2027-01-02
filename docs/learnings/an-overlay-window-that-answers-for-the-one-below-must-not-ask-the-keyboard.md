@@ -3,7 +3,7 @@
 The feedback capture's banner and sheet (issues 690 and 691) each sit in a
 window of their own that covers the screen. UIKit asks the topmost
 full-screen window's root controller about the status bar, the home
-indicator and which way the screen may turn, so `FeedbackOverlayController`
+indicator and which way the screen may turn, so `OverlayWindowController`
 answers each question by asking the controller on top of the highest visible
 window that is not its own.
 
@@ -14,12 +14,12 @@ exceeded due to excessive recursion". The crash report's main thread, over
 and over:
 
 ```
-FeedbackOverlayController.supportedInterfaceOrientations.getter
+OverlayWindowController.supportedInterfaceOrientations.getter
 -[UIViewController __supportedInterfaceOrientations]
 -[UIApplicationRotationFollowingController supportedInterfaceOrientations]
 -[UIInputWindowController supportedInterfaceOrientations]
 -[UITrackingElementWindowController supportedInterfaceOrientations]
-FeedbackOverlayController.supportedInterfaceOrientations.getter
+OverlayWindowController.supportedInterfaceOrientations.getter
 ```
 
 The keyboard's windows (`UIInputWindowController`, at a far higher level than
@@ -38,7 +38,7 @@ that is a cycle.
 
 `FeedbackCaptureSessionTests.testSaveAddsARowAndCancelAddsNone` and
 `testTheSheetAndItsNoteSurviveATurn` type into the sheet. Without the level
-filter in `FeedbackOverlayController.below`, both end in this crash as soon
+filter in `OverlayWindowController.below`, both end in this crash as soon
 as the keyboard comes up.
 
 **Provenance:** issue 691, 2026-12-15, iPhone 18 Pro simulator, iOS 27.0.

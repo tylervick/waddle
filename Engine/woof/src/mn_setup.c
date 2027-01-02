@@ -4765,6 +4765,63 @@ void MN_ResetSessionSetup(void)
         }
     }
 }
+
+// Closing the menus from the app with a setup screen up (WoofIOS_CloseMenu,
+// issue 748): what the MENU_ESCAPE branch of MN_SetupResponder does on its
+// way out, less the MN_ClearMenus the caller makes and the sound. Bare
+// MN_ClearMenus leaves setup_active set, and the next main menu is then
+// drawn as itself and steered as this screen (see MN_ResetSessionSetup).
+// Also ends an item that was being changed, which that branch never meets:
+// its Escape is taken by the item first.
+void MN_LeaveSetupForClose(void)
+{
+    if (!setup_active)
+    {
+        return;
+    }
+
+    // An S_ACTION item's value from before it was changed is kept in
+    // setup_cancel by both ways of changing it: a slider held by the
+    // pointer (active_thermo, MouseResponder) and an item selected and
+    // stepped with the keys (setup_select, Choice, with no active_thermo).
+    // Each has its own Escape (the branch above and ChangeEntry); this is
+    // both, and setup_cancel is not left for the next item cancelled.
+    if (setup_cancel != -1)
+    {
+        setup_menu_t *changing = active_thermo;
+
+        if (!changing && setup_select && current_menu
+            && current_menu[set_item_on].m_flags
+                   & (S_CHOICE | S_CRITEM | S_THERMO))
+        {
+            changing = &current_menu[set_item_on];
+        }
+
+        if (changing && changing->var.def)
+        {
+            *changing->var.def->location.i = setup_cancel;
+        }
+    }
+    setup_cancel = -1;
+
+    SetItemOn(set_item_on);
+    SetPageIndex(current_page);
+
+    if (current_menu)
+    {
+        current_menu[set_item_on].m_flags &= ~(S_HILITE | S_SELECT);
+    }
+
+    setup_active = false;
+    setup_active_secondary = false;
+    set_keybnd_active = false;
+    set_weapon_active = false;
+    setup_select = false;
+    setup_gather = false;
+    default_verify = false;
+    print_warning_about_changes = false;
+    active_thermo = NULL;
+}
 #endif
 
 boolean MN_SetupResponder(menu_action_t action, int ch)

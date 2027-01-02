@@ -149,6 +149,9 @@ struct TouchLayoutEditorView: View {
 struct TouchLayoutEditorSpace: Equatable {
     let size: CGSize
     var insets: UIEdgeInsets = .zero
+    /// Over the paused game (issue #748): what the session lays out by.
+    /// The layout is then the session's own, and not predicted.
+    var live: TouchLayoutLiveGeometry?
 
     var window: CGSize {
         CGSize(width: size.width + insets.left + insets.right, height: size.height + insets.top + insets.bottom)
@@ -158,6 +161,7 @@ struct TouchLayoutEditorSpace: Equatable {
     /// the canvas fills the window, so its frames are in the window's
     /// coordinates.
     func layout(_ overrides: TouchOverlayLayoutOverrides = .none) -> TouchOverlayLayout {
+        if let live { return live.layout(overrides) }
         let window = CGRect(origin: .zero, size: window)
         return TouchOverlayLayout(bounds: window, safeAreaInsets: insets, hudReserve: 0, overrides: overrides,
                                   pictureRect: TouchOverlayLayout.predictedPictureRect(in: window))
@@ -180,6 +184,9 @@ struct TouchLayoutEditorSpace: Equatable {
 /// step to undo stops (issue #676).
 struct TouchLayoutEditorCanvasRepresentable: UIViewRepresentable {
     let draft: TouchLayoutEditorDraft
+    /// Over the paused game (issue #748): the session's geometry as it
+    /// stands. Nil in the Settings editor.
+    var live: TouchLayoutLiveGeometryModel?
 
     /// Everything the canvas tells the draft. Apart from the view so that
     /// the tests drive the editor's own wiring.
@@ -230,13 +237,15 @@ struct TouchLayoutEditorCanvasRepresentable: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> TouchLayoutEditorCanvas {
-        let canvas = TouchLayoutEditorCanvas(layouts: draft.layouts)
+        let canvas = TouchLayoutEditorCanvas(layouts: draft.layouts, isLive: live != nil)
+        canvas.geometry = live?.value
         canvas.selection = draft.selection
         Self.connect(canvas, to: draft)
         return canvas
     }
 
     func updateUIView(_ canvas: TouchLayoutEditorCanvas, context: Context) {
+        if let live, canvas.geometry != live.value { canvas.geometry = live.value }
         Self.update(canvas, from: draft)
     }
 }

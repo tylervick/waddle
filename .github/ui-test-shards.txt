@@ -37,6 +37,7 @@
 # (issue #602); until then, a new class goes where its name
 # sorts, and a cut moves only to another class boundary.
 
+1 AdjustControlsSessionTests
 1 BackgroundSuspendTests
 1 CompressedNodesTests
 1 CrashReportTests

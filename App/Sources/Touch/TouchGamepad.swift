@@ -213,6 +213,23 @@ extension TouchGamepad: TextInjecting {
     /// Title screen or demo with no menu up.
     var isAttractMode: Bool { WoofIOS_IsAttractMode() }
 
+    // MARK: Adjusting the controls over the paused game (issue #748)
+
+    /// A level the player is playing: not the title screen, a demo, an
+    /// intermission or a finale.
+    var isPlayersLevel: Bool { WoofIOS_IsPlayersLevel() }
+
+    /// Whether the engine is leaving its open menu undrawn.
+    var isMenuUndrawn: Bool { WoofIOS_IsMenuUndrawn() }
+
+    /// Stops the engine drawing its open menu, or lets it draw it again.
+    /// The menu stays open either way, and so the level stays paused.
+    func setMenuUndrawn(_ undrawn: Bool) { WoofIOS_SetMenuUndrawn(undrawn) }
+
+    /// Closes the engine's menu from whatever page it is on, back to the
+    /// game, with nothing left held.
+    func closeMenu() { WoofIOS_CloseMenu() }
+
     /// Open the engine menu from the title or a demo: KEY_ESCAPE, paired.
     func openMenu() {
         WoofIOS_InjectKey(27, true)  // KEY_ESCAPE (doomkeys.h)
