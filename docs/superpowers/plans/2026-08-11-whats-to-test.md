@@ -19,7 +19,7 @@
 - **This is the release path. It is owner-only and must never be `agent:eligible`.** Do not add it to the loop's backlog.
 - Secrets must never reach a log. A decoded `.p8` is multi-line PEM and GitHub's masking needs a single-line exact match, so it would NOT be redacted — `testflight.yml` already forbids `set -x` in the signing step for exactly this reason. The same rule binds every step you add.
 - Bundle id is `com.tylervick.waddle` (`App/project.yml:58`).
-- Never weaken, delete, or skip an existing test. Current counts: `test-check-red-green.sh` 32, `test-loop-report.sh` 24, `test-loop-precheck.sh` 14, `test-check-simulator-available.sh` 8, `test-release-args.sh` 10. `check-substrate.sh` and `check-issue-format.sh` exit 0.
+- Never weaken, delete, or skip an existing test. Current counts: the red-green proof suite (since removed) 32, `test-loop-report.sh` 24, `test-loop-precheck.sh` 14, `test-check-simulator-available.sh` 8, `test-release-args.sh` 10. `check-substrate.sh` and `check-issue-format.sh` exit 0.
 - Conventional commits, no `Co-Authored-By`, no Claude/AI mention. **Never write a bare `Closes #N` / `Fixes #N` / `Resolves #N` in a commit message** — a commit in this repo once closed a live issue that way.
 - Commit with the repo default signing config. Do **not** override `gpg.ssh.program`; the owner's key lives in the 1Password agent. Retry up to 10 times at 15s intervals if it fails; report BLOCKED with work staged rather than bypassing signing.
 

@@ -3,12 +3,11 @@ import SwiftUI
 /// "Waddle closed unexpectedly": the form a crash report is sent from
 /// (issue #750).
 ///
-/// Its order is the App Store label's condition, not taste. Apple lets a
-/// submission like this go undeclared only when the name is displayed in
-/// the form beside the data, it is clear what is collected, and the player
-/// chooses each time. So the name is at the top and required, the report is
-/// shown whole and is the exact text sent, one line names everything Send
-/// transmits, and nothing leaves without a tap on Send.
+/// A report is anonymous: the sheet has nothing to type in, no name and no
+/// note, and nothing sent says who the player is. The App Store label declares it as Crash Data, not
+/// linked to the player, and the sheet is what keeps that true and plain:
+/// the report is shown whole and is the exact text sent, one line names
+/// everything Send transmits, and nothing leaves without a tap on Send.
 struct CrashReportSheet: View {
     @Bindable var model: CrashReportSheetModel
     /// Closes the sheet. The presenter owns its state.
@@ -16,18 +15,12 @@ struct CrashReportSheet: View {
 
     static let title = "Waddle closed unexpectedly"
     static let introduction = "iOS saved a report of what the app was doing. You can send it to Waddle's developer. Nothing has been sent, and nothing is sent unless you tap Send."
-    static let nameFootnote = "A nickname is fine. It is sent with the report."
-    static let notePlaceholder = "What were you doing? (optional)"
-    static let whatIsSent = "Send transmits your name, your note and the report above to Waddle's developer, and nothing else."
+    static let whatIsSent = "Send transmits the report above to Waddle's developer, and nothing else. It does not say who you are."
     /// How long "Sent. Thank you." stays up before the sheet closes.
     static let sentLinger: Duration = .milliseconds(1500)
 
-    private enum Field { case name, note }
-    @FocusState private var focus: Field?
     /// Send succeeded while this sheet was up.
     @State private var sentHere = false
-
-    private var fieldsAreLocked: Bool { model.isSending || model.status == .sent }
 
     var body: some View {
         ScrollView {
@@ -40,22 +33,6 @@ struct CrashReportSheet: View {
                     .accessibilityAddTraits(.isHeader)
                 Text(Self.introduction)
                     .font(Theme.Typography.secondary)
-
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text("Your name")
-                        .font(Theme.Typography.sectionHeader)
-                    TextField("Your name", text: $model.name)
-                        .textFieldStyle(.roundedBorder)
-                        .textContentType(.nickname)
-                        .autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .focused($focus, equals: .name)
-                        .disabled(fieldsAreLocked)
-                        .accessibilityIdentifier("crashReportName")
-                    Text(Self.nameFootnote)
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Color.appSecondaryText)
-                }
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     Text("The report")
@@ -71,14 +48,6 @@ struct CrashReportSheet: View {
                     .frame(maxHeight: 260)
                     .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 8))
                 }
-
-                TextField(Self.notePlaceholder, text: $model.note, axis: .vertical)
-                    .lineLimit(2...6)
-                    .textFieldStyle(.roundedBorder)
-                    .submitLabel(.done)
-                    .focused($focus, equals: .note)
-                    .disabled(fieldsAreLocked)
-                    .accessibilityIdentifier("crashReportNote")
 
                 if let status = model.statusText {
                     Text(status)
@@ -123,23 +92,11 @@ struct CrashReportSheet: View {
             }
             .padding(Theme.Spacing.base)
         }
-        .scrollDismissesKeyboard(.interactively)
         .background(Color.appBackground)
         .accessibilityIdentifier("crashReportSheet")
         // A send in flight finishes or fails with the sheet still up, so
         // the player sees which.
         .interactiveDismissDisabled(model.isSending)
-        .onChange(of: model.name) { model.fieldsChanged() }
-        .onChange(of: model.note) {
-            // A field that grows downward takes Return as a new line, and
-            // the keyboard would stay over Send. Return ends the note here,
-            // as Done ends the name; a pasted note keeps its lines.
-            if focus == .note, model.note.hasSuffix("\n") {
-                model.note.removeLast()
-                focus = nil
-            }
-            model.fieldsChanged()
-        }
         // Only a report sent from this sheet closes it: one already sent,
         // opened again from About, stays to be read. The wait is the view's
         // own task, so a sheet closed by hand in the meantime takes it along
@@ -254,7 +211,7 @@ enum CrashReportTestSeams {
             for file in DiagnosticsStore.payloadFiles(in: DiagnosticsPaths.directory) {
                 try? FileManager.default.removeItem(at: file)
             }
-            for key in [CrashReportLedger.statesKey, CrashReportLedger.nameKey, CrashReportLedger.asksKey] {
+            for key in [CrashReportLedger.statesKey, CrashReportLedger.asksKey] {
                 defaults.removeObject(forKey: key)
             }
         }

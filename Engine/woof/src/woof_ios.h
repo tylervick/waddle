@@ -268,14 +268,6 @@ const char *WoofIOS_DebugLevelStateNow(void);
 // after a session that opened the automap, it is that session's map's.
 const char *WoofIOS_DebugAutomapBounds(void);
 
-// Debug readout for the map outside the picture (#765): "maplines=<n>
-// square=<w>x<h>". n is the most segments one frame of this process handed
-// over. w and h are what a square of map lines comes out as through the
-// recorder, in the units of WoofIOS_GetMapLines; they must be equal, or the
-// app draws a map of the wrong shape. Reads the minimap's view as the last
-// recorded frame left it, so it is good after a session as well.
-const char *WoofIOS_DebugMapStrip(void);
-
 // Debug/test telemetry only: what the engine sees of the overlay's input,
 // for the in-game debug HUD --
 //   "pad=<name> <virtual|foreign|none> pads=<count> btn=<events> menu=<item|off>"
@@ -607,65 +599,5 @@ void WoofIOS_CountMusicBuffer(uint64_t ns, int frames, int rate, bool prefill);
 void WoofIOS_CountMusicUnderrun(void);
 void WoofIOS_CountSoundFontLoad(uint64_t ns);
 void WoofIOS_MarkFrameDrawn(bool in_level);
-
-// The corner minimap (#754). The engine draws it as a status bar widget near
-// the picture's top-left corner; the picture can run under a notch, a status
-// column or a rounded screen corner there, which the engine knows nothing of.
-//
-// WoofIOS_SetMinimapOrigin: the window point (the space
-// WoofIOS_GetPictureRect answers in) the minimap may not start left of or
-// above. It only ever moves the widget right and down from where the status
-// bar data puts it, and never out of the picture. Kept across sessions; call
-// it whenever the safe area or the window changes.
-//
-// WoofIOS_GetMinimapRect: where the last frame drew the minimap, in the same
-// window points. False, leaving the outputs untouched, when that frame drew
-// none: the setting is off, strict mode is on, the WAD's own status bar has
-// no minimap, the full map is up, or no level is on screen.
-void WoofIOS_SetMinimapOrigin(float min_x, float min_y);
-bool WoofIOS_GetMinimapRect(float *x, float *y, float *w, float *h);
-
-// The map outside the picture (#765). Where the app has room for it (the
-// lower display of a Duo standing half open, the band above the picture in
-// an upright window), the minimap is not drawn in the picture: each frame
-// that would have drawn it hands its line segments over instead, and the app
-// strokes them. What is on the map and whether there is one at all stay the
-// engine's decisions, made where they are made for the minimap in the picture.
-//
-// WoofIOS_SetMapOutside: the size, in window points, of the place the app
-// will draw the map in; zero or less for none, which puts the minimap back in
-// the picture. Kept across sessions; call it whenever the layout changes.
-//
-// WoofIOS_GetMapLines: the segments of the last finished frame, or -1 when
-// that frame recorded none (no place set, and every case in which
-// WoofIOS_GetMinimapRect is false). Coordinates count from the place's top
-// left corner in units of 1 / WOOFIOS_MAP_LINE_SCALE of a point, already
-// clipped to it. The zoom is the minimap's own: a point shows as much map as
-// a point of the minimap in the picture would. `serial` changes with every
-// recorded frame. The array is the engine's and is overwritten by the next
-// frame; read it on the engine's thread and copy what must outlast the call.
-#define WOOFIOS_MAP_LINE_SCALE 2
-
-typedef struct
-{
-    int16_t x1, y1, x2, y2;
-    uint8_t r, g, b, reserved;
-} WoofIOS_MapLine;
-
-void WoofIOS_SetMapOutside(float width_points, float height_points);
-int WoofIOS_GetMapLines(const WoofIOS_MapLine **lines, uint32_t *serial);
-
-// Engine-internal, st_stuff.c: records the minimap for the app instead of
-// drawing it, when a place is set. `width_units` is the widget's width in
-// status bar units, `scale` its SBARDEF scale. Nonzero if it recorded.
-int WoofIOS_RecordMinimap(int width_units, int scale, int unscaledw);
-
-// Engine-internal, st_stuff.c: `x` and `y` are in status bar units (200 rows;
-// x counted from the 4:3 frame's left edge, which is `deltaw` units in from
-// the picture's left edge, the picture being `unscaledw` units wide).
-void WoofIOS_ClampMinimapOrigin(int *x, int *y, int w, int h, int deltaw,
-                                int unscaledw);
-void WoofIOS_NoteMinimapDrawn(int x, int y, int w, int h, int deltaw,
-                              int unscaledw);
 
 #endif

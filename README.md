@@ -111,8 +111,8 @@ downloaded: the one game the app offers to download is the freely licensed
 Freedoom, from the Freedoom project's own release, when you tap Get. This
 project is not affiliated with or
 endorsed by id Software or Bethesda. The app collects no data on its own;
-the one thing it can send its developer is a crash report you choose to
-send (see [PRIVACY.md](PRIVACY.md)).
+the one thing it can send its developer is an anonymous crash report you
+choose to send (see [PRIVACY.md](PRIVACY.md)).
 
 ## Building
 
@@ -318,12 +318,7 @@ starting it offers that download instead of a session.
 ## Controls
 
 - **Touch:** left side of the screen is a floating movement stick. On-screen
-  buttons: FIRE, USE, weapon prev/next, automap (MAP), and menu (≡). With
-  Show Minimap on in Settings, the minimap in the picture's top-left corner
-  takes MAP's place: tap it to open the full map, and tap the MAP button
-  that stands there while the map is up to close it. Where there is room
-  outside the picture (a Duo standing half open, any upright window) the
-  map is drawn there instead, takes no touches, and MAP stays a button. In the
+  buttons: FIRE, USE, weapon prev/next, automap (MAP), and menu (≡). In the
   engine's menus, tap an item to choose it and drag a slider to set it; a
   Y/N prompt shows Yes/No buttons; tap the title screen to open the menu.
   Walking

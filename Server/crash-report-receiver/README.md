@@ -27,22 +27,21 @@ refused, so the app cannot start sending more without `src/contract.ts`
 changing on purpose. The app's half is
 `App/Sources/Diagnostics/CrashReportSender.swift`; change the two together.
 
-**One known mismatch, in the name's trimming.** The receiver trims with
-JavaScript's `trim()`, the app with Swift's `.whitespacesAndNewlines`, and the
-two sets differ in three characters (review of pull request 757):
+**The name and the note, which the app no longer asks for.** Reports are
+anonymous since pull request 773: the crash sheet has nothing to type in.
+This receiver still requires both members, so the app sends the fixed word
+`anonymous` as `name` (`CrashReportSender.anonymousName`; without the member
+the answer is `400`) and an empty string as `note`, which the contract
+accepts. So the stored reports all read "anonymous" under Name and have no
+note, and the receiver's trimming of the name, which differs from Swift's in
+three characters (review of pull request 757), no longer meets anything a
+player typed.
 
-| Character | Swift trims it | JavaScript trims it |
-|---|---|---|
-| U+FEFF (byte order mark) | no | yes |
-| U+200B (zero-width space) | yes | no |
-| U+0085 (next line) | yes | no |
-
-Only the first matters. A name made of nothing but U+FEFF is not empty to
-the app, so it is sent, and is empty here, so it is answered `400` every
-time the player taps Send. A keyboard does not type one; a paste can. The
-receiver refusing a name nobody can read is right and stays. The fix belongs
-on the app's side: `CrashReportLimits.name` should also strip U+FEFF before
-it decides the name is not empty.
+Removing the two members is a change to this receiver, and its order
+matters: the receiver must first accept a report with and without `name`
+and `note`, and be deployed, before any build of the app stops sending
+them. A build already on a phone keeps sending both for as long as it is
+installed.
 
 | Case | Status |
 |---|---|
@@ -287,9 +286,11 @@ No secret is written in any file. Before the first run:
     Worker's cron events in the Cloudflare dashboard should show a run that
     did not fail.
 
-The pull request that follows sets `WADDLE_CRASH_REPORT_URL` in
-`App/project.yml` to `https://crash.waddle.page/v1/crash-report` and finishes
-the sentence in `PRIVACY.md` (a private GitHub repository, 30 days).
+The app's side (pull request 773): `Scripts/archive.sh` gives the shipped
+archive, and no other build, this address as `WADDLE_CRASH_REPORT_URL`.
+`Scripts/check-crash-report-endpoint.sh` reads the address from `routes` in
+`wrangler.jsonc` and `PATH` in `src/receiver.ts`, so it is written nowhere
+in the app; `PRIVACY.md` says where reports are kept and for how long.
 
 ## Another destination
 

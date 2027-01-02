@@ -2,6 +2,14 @@
 
 Found 2026-12-24 while switching on the engine's corner minimap (issue #754).
 
+> **Parked, 2026-12-29.** The minimap work this came from was taken out of
+> `main` and is kept on the branch `parked/minimap` (issue #777). The first
+> two sections are true of the engine as it is. "One number in the data
+> cannot place an element for every device" describes what was built:
+> `WoofIOS_SetMinimapOrigin`, `WoofIOS_GetMinimapRect` and `MinimapStandIn`
+> exist only on that branch. Read "Parked: what went wrong after this" at
+> the end before building on it again.
+
 ## Two coordinate systems that never meet
 
 Everything the engine draws over the game (messages, the status bar, the
@@ -65,3 +73,43 @@ on whether the full map is up.
 `Engine/woof/src`, so an edit to either needs `mise run build-engine` before
 the app sees it, and `Scripts/check-engine-fresh.sh` refuses the stale
 framework until then.
+
+## Parked: what went wrong after this
+
+The corner minimap above merged as #755. A second place for the map, a strip
+outside the picture (#766), followed, and on the owner's iPhone Duo the map
+then jumped after a level loaded. Two fixes (pull requests 771 and 774, both
+unmerged) each passed every simulator check and were each wrong on the
+device; the second made the whole controls overlay slide in when the screen
+first drew. The owner had all of it taken out on 2026-12-29.
+
+What that adds to the lesson above:
+
+- **"The engine reports where it drew" is a frame late.** The app corrected
+  afterwards, on 0.25 s polls, and a level's first frame is the one the
+  screen melt holds for over a second. Whatever is wrong in that frame is
+  what the player sees longest.
+- **A session that starts straight in a level draws before the overlay
+  exists.** The engine owns the main thread; the overlay is installed only
+  when the run loop next turns. Through the title screen there are hundreds
+  of turns first, which is why a new game from the menu and a Continue
+  behaved differently.
+- **A layout made inside the engine's first frame is animated.** Pull
+  request 774 installed and laid out the overlay there, so that the map's
+  place was known before anything was drawn. A recording of its build on an
+  iPhone Duo simulator shows every control starting in the window's
+  top-left corner and travelling to its place over about ten frames; with
+  the install on its timer, as on `main`, they appear in place in one
+  frame. The likely cause, not proven, is that the first frame is drawn
+  while the system is still bringing the window in.
+- **A simulator pass said nothing about the device here, three times.** The
+  faults were in the first second on a Duo in the owner's hand: a start in
+  landscape that turns upright, a real hinge. None of that was ever run.
+- **The engine keeps its own `minimap` setting.** The app's switch wrote
+  `minimap 1` to `woof.cfg`; with the switch gone the engine would go on
+  drawing the minimap where upstream puts it, on MAP. Taking a setting's
+  switch away means taking its saved value away too
+  (`EngineConfig.switchOffParkedMinimapOnce`).
+
+The diagnosis of the recorder and of who owns the map's position is in issue
+#777 and in two learnings on the branch of pull request 774.

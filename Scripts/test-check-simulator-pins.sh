@@ -2,7 +2,7 @@
 # Tests for Scripts/check-simulator-pins.sh.
 #
 # Fully HERMETIC for the discrimination cases: every one builds its own set of
-# six fixture files under $TMP and points the guard at them with the
+# five fixture files under $TMP and points the guard at them with the
 # SIMULATOR_PINS_*_FILE overrides. Nothing there reads the repository.
 #
 # The last case is the deliberate exception, on the model of
@@ -56,11 +56,6 @@ env:
   SIMULATOR_OS: "27.2"
   SIMULATOR_DEVICE: "iPhone 18 Pro"
 UI
-    cat > "$1/check-red-green.sh" <<'RG'
-#!/bin/bash
-# Overridable so the hermetic suite never needs a real simulator.
-RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2}"
-RG
     cat > "$1/mise.toml" <<'MISE'
 run = """
 xcodebuild -project App/Waddle.xcodeproj -scheme Waddle \
@@ -87,7 +82,6 @@ PROV
 check() { # dir
     env SIMULATOR_PINS_CI_FILE="$1/ci.yml" \
         SIMULATOR_PINS_UI_TESTS_FILE="$1/ui-tests.yml" \
-        SIMULATOR_PINS_RED_GREEN_FILE="$1/check-red-green.sh" \
         SIMULATOR_PINS_MISE_FILE="$1/mise.toml" \
         SIMULATOR_PINS_README_FILE="$1/README.md" \
         SIMULATOR_PINS_PROVISION_FILE="$1/provision-test-wads.sh" \
@@ -145,7 +139,7 @@ expect_refusal "$TMP/prov" "provision-test-wads.sh does not default" "stale prov
 pass "a provisioning default on another phone is refused"
 
 # 2b. The stale phone on the live DEVICE= line and the right default only in
-#     a comment (issue #416): rule 5 loosened from a whole-line match to a
+#     a comment (issue #416): rule 4 loosened from a whole-line match to a
 #     substring match would be satisfied by the comment.
 make_fixture "$TMP/provcomment"; leave_behind "$TMP/provcomment/provision-test-wads.sh"
 echo '# was: DEVICE="${1:-iPhone 18 Pro}"' >> "$TMP/provcomment/provision-test-wads.sh"
@@ -182,7 +176,7 @@ expect_refusal "$TMP/misenone" "mise.toml has 0 whole-scheme test legs" "no phon
 pass "a mise.toml with no whole-scheme leg fails closed"
 
 # 4. The README's copy of the command left behind. Only the command line:
-#    the dispatch-input line below it is rule 7's (cases 4b-4d).
+#    the dispatch-input line below it is rule 6's (cases 4b-4d).
 make_fixture "$TMP/readme"
 edit "$TMP/readme/README.md" "/' test\$/s/iPhone 18 Pro/iPhone 17 Pro/"
 expect_refusal "$TMP/readme" "README.md does not run the whole scheme" "stale README"
@@ -210,38 +204,8 @@ echo '- `device` — simulator device name. Default `iPhone 17 Pro`.' >> "$TMP/r
 expect_refusal "$TMP/readmetwo" "README.md has 2 " "two README dispatch defaults"
 pass "a second README dispatch-default line is refused"
 
-# 5. check-red-green.sh's default left on the old phone.
-make_fixture "$TMP/rgdev"; leave_behind "$TMP/rgdev/check-red-green.sh"
-expect_refusal "$TMP/rgdev" "check-red-green.sh does not default" "stale red-green device"
-pass "a red-green default on another phone is refused"
-
-# 5b. Right phone, wrong OS. The default carries both, and iPhone 18 Pro does
-#     not exist on every runtime, so a device-only comparison would pass a
-#     destination xcodebuild cannot resolve.
-make_fixture "$TMP/rgos"
-sed 's/OS=27.2}/OS=27.0}/' "$TMP/rgos/check-red-green.sh" > "$TMP/rgos/rg.new"
-mv "$TMP/rgos/rg.new" "$TMP/rgos/check-red-green.sh"
-expect_refusal "$TMP/rgos" "check-red-green.sh does not default" "stale red-green OS"
-pass "a red-green default on another OS is refused"
-
-# 5c. The right destination only in a comment, the live default stale: what a
-#     half-finished edit leaves behind.
-make_fixture "$TMP/rgcomment"; leave_behind "$TMP/rgcomment/check-red-green.sh"
-echo '# was: RG_DESTINATION="${RG_DESTINATION:-platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2}"' \
-    >> "$TMP/rgcomment/check-red-green.sh"
-expect_refusal "$TMP/rgcomment" "check-red-green.sh does not default" "red-green default in a comment"
-pass "the right default in a comment does not satisfy the check"
-
-# 5d. A correct default line and a later plain reassignment to the old phone
-#     (issue #416): the default line is there, and the script would still run
-#     on the stale destination.
-make_fixture "$TMP/rgtwice"
-echo 'RG_DESTINATION="platform=iOS Simulator,name=iPhone 17 Pro,OS=26.2"' >> "$TMP/rgtwice/check-red-green.sh"
-expect_refusal "$TMP/rgtwice" "check-red-green.sh assigns RG_DESTINATION on 2 lines" "second red-green assignment"
-pass "a second RG_DESTINATION assignment is refused"
-
 # 6. ui-tests.yml on another device, then on another OS. Only the env pin:
-#    the dispatch default above it is rule 6's (cases 6b-6d).
+#    the dispatch default above it is rule 5's (cases 6b-6d).
 make_fixture "$TMP/uidev"
 edit "$TMP/uidev/ui-tests.yml" '/^  SIMULATOR_DEVICE: /s/iPhone 18 Pro/iPhone 17 Pro/'
 expect_refusal "$TMP/uidev" 'ui-tests.yml pins SIMULATOR_DEVICE "iPhone 17 Pro"' "stale ui-tests device"
@@ -287,16 +251,15 @@ if out="$(check "$TMP/bump" 2>&1)"; then
     fail "accepted a ci.yml bump nothing followed; got: $out"
 fi
 case "$out" in
-    *"check-simulator-pins: 7 problem(s)"*) ;;
-    *) fail "expected all seven dependents reported after a ci.yml bump; got: $out" ;;
+    *"check-simulator-pins: 6 problem(s)"*) ;;
+    *) fail "expected all six dependents reported after a ci.yml bump; got: $out" ;;
 esac
 pass "a ci.yml bump nothing followed reports every dependent"
 
 # 7b. ci.yml's runtime alone moves and nothing follows. From 2026-12-20 to
 #     12-21 the unit tests were on 27.2 and the UI tests on 27.0, on purpose
 #     and under a second pin; with one pin again that state is a defect. The
-#     UI workflow and the red-green default are both named, and nothing that
-#     carries only the device is.
+#     UI workflow is named, and nothing that carries only the device is.
 make_fixture "$TMP/osbump"
 edit "$TMP/osbump/ci.yml" '/^  SIMULATOR_OS: /s/27\.2/27.3/'
 if out="$(check "$TMP/osbump" 2>&1)"; then
@@ -307,19 +270,15 @@ case "$out" in
     *) fail "expected ui-tests.yml named after a SIMULATOR_OS bump; got: $out" ;;
 esac
 case "$out" in
-    *"check-red-green.sh does not default"*) ;;
-    *) fail "expected check-red-green.sh named after a SIMULATOR_OS bump; got: $out" ;;
+    *"check-simulator-pins: 1 problem(s)"*) ;;
+    *) fail "expected exactly the one place that carries the OS after a SIMULATOR_OS bump; got: $out" ;;
 esac
-case "$out" in
-    *"check-simulator-pins: 2 problem(s)"*) ;;
-    *) fail "expected exactly the two places that carry the OS after a SIMULATOR_OS bump; got: $out" ;;
-esac
-pass "a SIMULATOR_OS bump nothing followed reports the UI workflow and the red-green default"
+pass "a SIMULATOR_OS bump nothing followed reports the UI workflow and nothing else"
 
 # 8. ci.yml with no SIMULATOR_DEVICE pin (renamed, or moved into a matrix)
 #    fails closed. The iPad and Duo pins are still there and must not be read
 #    in its place; an empty device would otherwise "match" nothing and the
-#    error would blame seven innocent lines.
+#    error would blame six innocent lines.
 make_fixture "$TMP/nopin"
 grep -v '^  SIMULATOR_DEVICE: ' "$TMP/nopin/ci.yml" > "$TMP/nopin/ci.new"
 mv "$TMP/nopin/ci.new" "$TMP/nopin/ci.yml"

@@ -1,0 +1,18 @@
+# SHA-256 of each archive Scripts/demo-differential.py fetches, by the URL
+# Engine/woof/demotest/config.toml gives for it. Third-party files from
+# dsdarchive.com, never committed: a changed archive is refused here before
+# the engine reads it. When a pin move adds a demo upstream, the runner
+# prints the line to add.
+ad4cb5dca6e9f9494673b3d4487d99f7cfe18c2f4b8ad2a3338644d0313d8d74  https://dsdarchive.com/files/demos/judgment/65491/judgep1m3018.zip
+ebaf7e63ad3f0554a3b201e7135a4e9c2da7cd98a4ac187c2ddfd72210ae5bb8  https://dsdarchive.com/files/wads/doom2/3724/judgment.zip
+0991999500118878ad4569fec67c8e28e297b5a4ba7b0aad06bcb19ca33d8e10  https://dsdarchive.com/files/demos/judgment/66305/judgep5m3536.zip
+be6b0b890d7d4e10bcee73757a388a8348c423b8e4e88cd65663fe8ea0473fa6  https://dsdarchive.com/files/demos/gd/54630/gdallm15226.zip
+6abcbbeea6086aef67b02cf986bade96c08a38c08b57e0247a786047d5fbf41f  https://dsdarchive.com/files/wads/doom2/1472/gd.zip
+50f425ad952966116890d2db9a72b245f9c7d96243f7c055d6782f7f00cca947  https://dsdarchive.com/files/demos/av/28171/avall-41337.zip
+e6b18efde3882b926b5485b30f6eddc1c08586a8cecf9760d4e17a744f0c57ca  https://dsdarchive.com/files/wads/doom2/385/av_new.zip
+d44a10e910f8a08b4982ea36c6c3c3294f25f37457b6a5343cd3c397c217e08b  https://dsdarchive.com/files/demos/pl2/19121/p2all-6504.zip
+995597e0aa6bd171b8837d88fff5d2c2d81d9c1f2d1991f56d5d6ed2c0a0c5a7  https://dsdarchive.com/files/wads/plutonia/2283/pl2.zip
+b3e4776b6f45401525e6d9b46d12a267a30d650098bf0d0721cb149465645704  https://dsdarchive.com/files/demos/cydreams/45733/cyallx1904.zip
+47fb236f3e97bd2323caeebae1152b958870f6031dcdb5e644f6aecdb2d6c452  https://dsdarchive.com/files/wads/doom2/806/cydreams.zip
+ca568376e0976cfbbda87c8ef0d0118287c83b1ccc6c6a8e6184304f5df1645e  https://dsdarchive.com/files/demos/longdays/76921/lodam642.zip
+8c5f1cd311201281f2d3e993020d5526f17c3ba62ffcf1b7cb399aee53828891  https://dsdarchive.com/files/wads/doom2/1879/longdays.zip

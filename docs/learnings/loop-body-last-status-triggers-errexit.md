@@ -60,12 +60,11 @@ So the dangerous shape is specifically **a loop fed by a pipe** (or otherwise
 wrapped in a subshell or returned from a function), whose body's last statement
 is an `&&`/`||` list that is expected to short-circuit.
 
-This bit `run_shell_domain` in `Scripts/check-red-green.sh`, which is
-pipe-fed: the first source file with no matching `Scripts/test-<name>.sh` --
+This bit `run_shell_domain` in the red-green proof script (removed with issue
+#787), which was pipe-fed: the first source file with no matching `Scripts/test-<name>.sh` --
 an ordinary, expected outcome, not a failure -- aborted the whole script with
 no verdict printed at all. It surfaced as one specific test case failing
-(`Scripts/test-check-red-green.sh` case 11, a changed script with no matching
-suite) while the sibling cases with a match kept passing, because a match
+(its suite's case 11, a changed script with no matching suite) while the sibling cases with a match kept passing, because a match
 makes the `&&` list's status 0 and hides the trap.
 
 ## The fix
@@ -84,8 +83,8 @@ The rows above are easy to misread as "loops are fine, this was overblown."
 Verifying the `for` or `while … < file` form, concluding the shape is
 harmless, and stripping an `if`/`fi` guard back to `&&` inside a *piped* loop
 reintroduces the exact abort, and it reintroduces it silently: the script dies
-between statements with no message, and in `check-red-green.sh`'s case that
-means no verdict at all where a verdict was expected. An earlier version of
+between statements with no message, and in that script's case that meant no
+verdict at all where a verdict was expected. An earlier version of
 this file made the opposite error -- it claimed the trailing status behaves
 "exactly like a bare failing command" regardless of shape and explicitly
 denied any subshell involvement -- which is why the table is here, measured,
@@ -119,7 +118,7 @@ the unchecked command is never last) is the fix, not blanket masking.
 `pipefail` produces a similar-looking shape with no `&&`/`||` in sight -- and
 it is *worse*, because there is no exemption to inherit in the first place, so
 it aborts in every loop shape above, redirect-fed included. `test_classes` in
-`Scripts/check-red-green.sh` (the Swift domain runner) ends each loop iteration
+that same script (its Swift domain runner) ended each loop iteration
 with `grep -o … | sed …`: a test file that legitimately declares no
 `XCTestCase` class makes `grep` exit 1 for "no lines selected" even though
 `sed` runs and exits 0. Under `set -o pipefail` the pipeline's own status is

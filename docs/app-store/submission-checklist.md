@@ -329,57 +329,67 @@ existing version. The dry run only says what it would create; with
       This is an attestation that the *owner* holds those rights, so it is
       the owner's to make, not an agent's.
 
-- [ ] **App Privacy:** "Data Not Collected" across the board — the app
-      collects nothing on its own, and its one transmission to the
-      developer, the crash report a player chooses to send (#750, below),
-      is optional to disclose (matches
-      `App/PrivacyInfo.xcprivacy`: `NSPrivacyCollectedDataTypes` empty,
-      `NSPrivacyTracking` false, UserDefaults reason CA92.1,
-      FileTimestamp C617.1, DiskSpace E174.1 and SystemBootTime 35F9.1
-      only; DiskSpace since #562, SystemBootTime since #564, and
-      `Scripts/check-required-reason-apis.sh` refuses a build whose binary
-      and manifest disagree). The answer never changes, but the questionnaire
-      must still be **completed and published once** — that is the gate,
-      not the value. Web UI only: App Privacy is absent from the REST API
-      entirely (`appDataUsages` and friends 404 at the resource level), so
-      it cannot be scripted or even inspected from a tool.
+- [ ] **App Privacy:** one data type, **Crash Data, not linked to the
+      player, not used for tracking** (the owner's decision of 2026-12-29;
+      until then the label was "Data Not Collected"). The app collects
+      nothing on its own, and its one transmission to the developer is the
+      anonymous crash report a player chooses to send (#750, below). In the
+      questionnaire: "Yes, we collect data from this app"; Diagnostics ›
+      Crash Data; purpose App Functionality (Apple's definition includes
+      minimising crashes); linked to the user's identity: No; used for
+      tracking: No. Every other type stays unselected. This matches
+      `App/PrivacyInfo.xcprivacy`: `NSPrivacyCollectedDataTypes` holds that
+      one entry (`NSPrivacyCollectedDataTypeCrashData`, not linked, not
+      tracking, purpose App Functionality), `NSPrivacyTracking` false,
+      UserDefaults reason CA92.1, FileTimestamp C617.1, DiskSpace E174.1
+      and SystemBootTime 35F9.1 only (DiskSpace since #562, SystemBootTime
+      since #564, and `Scripts/check-required-reason-apis.sh` refuses a
+      build whose binary and manifest disagree on the reason APIs). The
+      questionnaire must be **completed and published** with the first
+      build that can send a report, by the owner: App Privacy is Web UI
+      only and absent from the REST API entirely (`appDataUsages` and
+      friends 404 at the resource level), so it cannot be scripted or even
+      inspected from a tool.
 
-      The on-device diagnostics export does not change this. Nothing is
-      transmitted, and `AboutView` discloses the behaviour in-app.
+      The on-device diagnostics export adds nothing to the label. Nothing
+      is transmitted, and `AboutView` discloses the behaviour in-app.
 
       Nor does the feedback capture, which is Debug-only:
       `Scripts/check-feedback-capture-debug-only.sh` refuses an archive that
       contains any of it (#689).
 
-      Downloading from a link (#500, shipping in 1.6) does not change it
+      Downloading from a link (#500, shipping in 1.6) adds nothing
       either. The app connects only when the player asks: to the link the
       player gave it (pasted under Add › From a Link…, or dropped on the
       shelf), or to Freedoom's release on github.com from the Get Freedoom
       tile. Nothing about the player is sent to the developer or any
-      partner of the developer's, which is what Apple's "collect" means.
-      **Confirmed by the owner on 2026-12-05** for 1.6: the label stays
-      "Data Not Collected", because those downloads collect nothing. The
-      About screen's Report a bug and Send feedback (#484) do not change
-      it: the player sends them, to GitHub or by mail, only when they
+      partner of the developer's, which is what Apple's "collect" means
+      (**confirmed by the owner on 2026-12-05** for 1.6). The
+      About screen's Report a bug and Send feedback (#484) add nothing:
+      the player sends them, to GitHub or by mail, only when they
       choose to.
 
       The crash report sheet (#750) is the one thing the app sends to the
-      developer, and the label holds for a different reason: it meets all
-      four of Apple's optional-disclosure criteria
-      (https://developer.apple.com/app-store/app-privacy-details/,
-      "Optional disclosure"). It is not used for tracking, nor for
-      advertising, marketing or any other purpose than fixing the crash;
-      it happens only after a crash and the game works the same whether or
-      not anything is sent; and it is provided in the app's interface, with
-      the player's name displayed in the form beside the full report, by a
-      tap on Send each time. Issue #750's table says what would break each
-      one: an identifier, a retry the player did not start, an "always
-      send" setting, anything sent that the sheet did not show. A change
-      to that sheet or to `CrashReportSender` is a change to this answer.
-      `App/PrivacyInfo.xcprivacy` is unchanged by it; declaring Crash Data
-      and Name there anyway would mean changing the label with it, and is
-      the owner's call. Until a build sets `WADDLE_CRASH_REPORT_URL`
-      (#753) the feature is dormant and nothing is sent at all.
+      developer, and it is what the label declares. "Not linked" is true
+      because a report is anonymous: the sheet asks for no name and no
+      note and has nothing to type in, the body holds only the report shown
+      on the sheet (its `name` member is the fixed word "anonymous" and its
+      `note` member is empty, both of which the receiver's schema still
+      requires), and no identifier of the player,
+      the device or the install is sent or kept; the receiver uses the IP
+      address for about a minute to limit requests and never saves it. It
+      is not used for tracking, nor for advertising, marketing or any
+      purpose but fixing the crash, and it is sent only by a tap on Send,
+      each time. Crash Data is the whole of it: with no note there is no
+      text of the player's own, so no Other User Content (the owner's
+      decision of 2026-12-29). What would make the label untrue: an
+      identifier, a name, note or contact field, a retry the player did not start, an "always send"
+      setting, anything sent that the sheet did not show. A change to that
+      sheet or to `CrashReportSender` is a change to this answer. The
+      shipped archive, and no other build, carries the receiver's address
+      (`Scripts/archive.sh` passes `WADDLE_CRASH_REPORT_URL`, held by
+      `Scripts/check-crash-report-endpoint.sh`); the receiver keeps a
+      report 30 days in a private repository, which `PRIVACY.md` says.
 - [ ] **Age rating:** answer the questionnaire exactly per the §8 table,
       which covers all 29 `ageRatingDeclaration` fields. Three answers are
       non-None — Cartoon/Fantasy Violence: Frequent/Intense; **Guns or

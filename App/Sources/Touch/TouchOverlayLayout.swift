@@ -149,16 +149,6 @@ struct TouchOverlayLayout {
     private let topRowY: CGFloat
     private let bottomLimit: CGFloat
 
-    /// The part of the window with room for a map outside the picture
-    /// (issue #765), or nil where there is none. Standing half open it is the
-    /// top of the lower half, from the top row down to where the bottom
-    /// cluster's default places begin. Otherwise it is whatever lies between
-    /// the top row and the picture, which is something only when the picture
-    /// is centred in an upright window: wide, the picture starts at the top
-    /// and there is no band. `MapStrip.rect` decides what, if anything, of it
-    /// is drawn in.
-    let mapStripBand: CGRect?
-
     /// - Parameters:
     ///   - pictureRect: the rect the engine is drawing the game into, in
     ///     overlay coordinates, when it is known. `nil` keeps the
@@ -223,35 +213,6 @@ struct TouchOverlayLayout {
                                         width: usable.width, height: statusBarReserve)
             self.bottomLimit = windowLimit
         }
-
-        let halfOpen = usable.minY > window.minY
-        var bandBottom: CGFloat?
-        if halfOpen {
-            let clusterTop = bottomLimit - Self.bottomClusterBaseHeight * scale
-            bandBottom = Swift.min(clusterTop, topRowY + MapStrip.maximumHeight + 2 * MapStrip.gap)
-        } else if let picture = pictureRect, picture.width > 0, picture.height > 0,
-                  Self.spansWidth(picture, of: bounds) {
-            bandBottom = picture.minY
-        }
-        if let bandBottom, bandBottom > topRowY {
-            self.mapStripBand = CGRect(x: usable.minX, y: topRowY,
-                                       width: usable.width, height: bandBottom - topRowY)
-        } else {
-            self.mapStripBand = nil
-        }
-    }
-
-    /// Whether a picture with room above it can be this window's picture.
-    ///
-    /// The picture rect is the engine's and reaches the overlay on a poll,
-    /// while a turn lays the overlay out at once, so for a moment the layout
-    /// holds the new window and the old picture. A picture that leaves room
-    /// above itself is as wide as its window; one that is not was drawn for
-    /// another shape of window, and a band measured from it would lie across
-    /// the game.
-    private static func spansWidth(_ picture: CGRect, of bounds: CGRect) -> Bool {
-        abs(picture.minX - bounds.minX) < 1 && abs(picture.width - bounds.width) < 1
-            && picture.maxY <= bounds.maxY + 1
     }
 
     private static func scale(of size: CGSize) -> CGFloat {

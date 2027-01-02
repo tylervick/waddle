@@ -14,9 +14,9 @@ import XCTest
 /// too.
 ///
 /// An observer, not a base class, so that no test class can be written
-/// without it, and so that the scripts which find test classes by their
-/// `XCTestCase` superclass (`Scripts/check-ui-test-shards.sh`,
-/// `Scripts/check-red-green.sh`) keep finding them.
+/// without it, and so that the script which finds test classes by their
+/// `XCTestCase` superclass (`Scripts/check-ui-test-shards.sh`) keeps finding
+/// them.
 /// `EngineSmokeTests.testATestLeftMidSessionIsEndedBeforeTheAppIsTerminated`
 /// fails if this class was never created.
 ///

@@ -197,11 +197,9 @@ final class AdjustControlsTests: XCTestCase {
             let played = try XCTUnwrap(overlay.subviews.first { $0.accessibilityIdentifier == control.rawValue })
             let shown = try XCTUnwrap(canvas.subviews.first { $0.accessibilityIdentifier == control.rawValue },
                                       "the live canvas has no \(control.rawValue) under the session's identifier")
-            // MAP is put over the minimap by the overlay once the engine
-            // draws one; the layout's place for it is what is edited.
             XCTAssertEqual(shown.frame, overlay.liveGeometry.layout(set[.upright]).frame(for: control),
                            control.rawValue)
-            if control != .automap { XCTAssertEqual(shown.frame, played.frame, control.rawValue) }
+            XCTAssertEqual(shown.frame, played.frame, control.rawValue)
             XCTAssertEqual(shown.layer.borderWidth, played.layer.borderWidth, "\(control.rawValue) is not drawn as play draws it")
             XCTAssertEqual(shown.accessibilityTraits, .button,
                            "\(control.rawValue) is a direct-touch element in the editor")

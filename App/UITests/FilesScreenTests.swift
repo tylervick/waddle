@@ -90,7 +90,7 @@ final class FilesScreenTests: XCTestCase {
         scrollTo(row, in: app)
         let cell = app.cells.containing(.staticText, identifier: rowID).firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 5), "no list cell contains the SCYTHE.WAD row")
-        cell.swipeLeft()
+        dragSwipeActionsOpen(on: cell)
         let delete = app.buttons["Delete"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5), "swiping an imported row revealed no Delete action")
         Thread.sleep(forTimeInterval: 1) // let the reveal animation settle before the shot
@@ -124,7 +124,7 @@ final class FilesScreenTests: XCTestCase {
         XCTAssertTrue(cell.waitForExistence(timeout: 5), "no list cell contains the freedoom1.wad row")
         let alert = app.alerts["Delete Freedoom Phase 1?"]
 
-        cell.swipeLeft()
+        dragSwipeActionsOpen(on: cell)
         let swipeDelete = app.buttons["Delete"]
         XCTAssertTrue(swipeDelete.waitForExistence(timeout: 5), "swiping the Freedoom row revealed no Delete action")
         swipeDelete.tap()
@@ -135,7 +135,7 @@ final class FilesScreenTests: XCTestCase {
         XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         XCTAssertTrue(row.waitForExistence(timeout: 5), "Cancel deleted the file anyway")
 
-        cell.swipeLeft()
+        dragSwipeActionsOpen(on: cell)
         XCTAssertTrue(swipeDelete.waitForExistence(timeout: 5), "the row could not be swiped again after Cancel")
         swipeDelete.tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "the second delete did not ask")
@@ -203,7 +203,7 @@ final class FilesScreenTests: XCTestCase {
         scrollTo(row, in: app)
         let cell = app.cells.containing(.staticText, identifier: "fileRow-\(name)").firstMatch
         let target = cell.waitForExistence(timeout: 5) ? cell : row
-        target.swipeLeft()
+        dragSwipeActionsOpen(on: target)
         let delete = app.buttons["Delete"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5), "swiping \(name) revealed no Delete action")
         delete.tap()

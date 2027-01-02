@@ -13,8 +13,8 @@ x="$(f)"
 echo "$REVERTED"   # prints nothing -- the assignment never left the subshell
 ```
 
-This bit `Scripts/check-red-green.sh` for two effects at once, both inside the
-same call:
+This bit the red-green proof script (removed with issue #787) for two effects
+at once, both inside the same call:
 
 ```bash
 sw="$(classify_domain swift "$(swift_src)" "$(swift_test)")"
@@ -60,8 +60,8 @@ status or output was ever masked. A perfectly unmasked, perfectly honest
 `exit 70` still doesn't stop the script, because it never reaches the process
 that's running the script.
 
-It is the same family as the `while | subshell` trap called out inline in
-`Scripts/check-red-green.sh` (a piped `while read` loop also forks a subshell,
-for the same reason, and loses variables assigned inside it the same way) —
+It is the same family as the `while | subshell` trap (a piped `while read`
+loop also forks a subshell, for the same reason, and loses variables assigned
+inside it the same way) —
 just one call shape further out: there it's a pipeline, here it's `$(...)`
 wrapped around a whole function call.

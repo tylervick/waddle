@@ -4,8 +4,8 @@
 #
 # Issue #689 bought it. The feedback capture (issues #687 to #693) takes
 # pictures of the window and keeps them with notes and logs. PRIVACY.md and
-# the App Store label "Data Not Collected" hold because the store binary has
-# none of it, and until this script only a comment said so.
+# the App Store label, which declares crash data and nothing else, hold
+# because the store binary has none of it, and until this script only a comment said so.
 #
 # Usage: Scripts/check-feedback-capture-debug-only.sh [--tree DIR] [Waddle.app]
 #

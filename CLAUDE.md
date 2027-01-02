@@ -43,8 +43,8 @@ An iOS port of the Woof! Doom engine. See `README.md` for build instructions and
   changes intended behaviour, update the tests that pin the old behaviour and
   list each one in the pull request description.
 - Work lands through pull requests, never directly on `main`.
-- Hit a trap worth remembering? Add a file under `docs/learnings/` and one line
-  to its `INDEX.md`, in the same PR.
+- An issue that claims a number names its baseline; without one, measure first.
+- Hit a trap worth remembering? Add a `docs/learnings/` file and its `INDEX.md` line, in the same PR.
 - A learning that can be an executable check should become one —
   `Scripts/check-engine-fresh.sh` is the pattern — and the learning file then
   points at the check instead of restating it.

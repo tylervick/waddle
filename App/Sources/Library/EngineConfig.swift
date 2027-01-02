@@ -1,11 +1,11 @@
 import Foundation
 
-/// The engine's own settings file, `woof.cfg`, for the values the app reads
-/// and writes in it: the saved MIDI device, `midi_player_string` (issues
-/// #610, #611), and whether the engine draws its corner minimap, `minimap`.
-/// The engine reads the file at each session start and writes it at each
-/// session end; the app touches it only between sessions. Every other line
-/// is left exactly as the engine wrote it.
+/// The engine's own settings file, `woof.cfg`, for the one value the app
+/// reads and writes in it: the saved MIDI device, `midi_player_string`
+/// (issues #610, #611). The engine reads it at each session start and writes
+/// it at each session end; the app touches it only between sessions. Every
+/// other line is left exactly as the engine wrote it. (One exception, once
+/// per install: `switchOffParkedMinimapOnce`.)
 struct EngineConfig: Sendable {
     let url: URL
 
@@ -118,32 +118,37 @@ struct EngineConfig: Sendable {
         try all.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
     }
 
-    /// The engine's "Show Minimap" setting (`st_stuff.c` binds it): 1 draws
-    /// a small map that follows the player in the game picture, 0, the
-    /// engine's default, does not. The engine's own menu sets it too.
+    /// The engine's own "Show Minimap" setting (`st_stuff.c` binds it,
+    /// default 0), which its menu still offers.
     static let minimapKey = "minimap"
+    /// Set once `switchOffParkedMinimapOnce` has had its look.
+    static let parkedMinimapSwitchedOffKey = "parkedMinimapSwitchedOff"
 
-    /// Whether the engine will draw its minimap; false when the file or the
-    /// line is missing, which is the engine's default, or the file cannot
-    /// be read. The last line holding the key is the one the engine applies.
-    func showsMinimap() -> Bool {
-        guard let all = try? lines(), let line = all.last(where: { Self.isLine($0, for: Self.minimapKey) })
-        else { return false }
-        return Self.withoutCR(line).dropFirst(Self.minimapKey.count).trimmingCharacters(in: .whitespaces) == "1"
+    /// Builds 755 to 776 had a Show Minimap switch in Settings that saved
+    /// `minimap 1` here, and moved the engine's minimap off the MAP button.
+    /// Both are parked (issue #777), so a config that switch wrote would
+    /// leave the minimap on, drawn where upstream puts it, with no switch
+    /// in Settings to take it away. Once per install, a `minimap 1` is set
+    /// back to the engine's default, every other line kept byte for byte.
+    /// A config that cannot be read or written is left alone and looked at
+    /// again at the next launch. After that the engine's own menu row is
+    /// the player's, as it was before the switch existed.
+    func switchOffParkedMinimapOnce(defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: Self.parkedMinimapSwitchedOffKey) else { return }
+        do {
+            if var all = try lines(), all.contains(where: Self.isMinimapOn) {
+                Self.set(Self.minimapKey, to: "0", in: &all)
+                try all.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+            }
+            defaults.set(true, forKey: Self.parkedMinimapSwitchedOffKey)
+        } catch {
+            // Not marked done: the next launch tries again.
+        }
     }
 
-    /// Saves whether the engine draws its minimap, the way `setMidiPlayer`
-    /// saves a device: the value replaced in place on every line holding
-    /// the key, every other line kept byte for byte, the line added when
-    /// missing and the file created when there is none. Throws
-    /// `ConfigError.unreadable`, writing nothing, for a file that is there
-    /// but cannot be read.
-    func setShowsMinimap(_ shown: Bool) throws {
-        var all = try lines() ?? []
-        Self.set(Self.minimapKey, to: shown ? "1" : "0", in: &all)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
-        try all.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+    private static func isMinimapOn(_ line: String) -> Bool {
+        isLine(line, for: minimapKey)
+            && withoutCR(line).dropFirst(minimapKey.count).trimmingCharacters(in: .whitespaces) != "0"
     }
 
     /// Sets `key`'s value on every line holding it, keeping the line's key

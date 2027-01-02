@@ -15,7 +15,8 @@ run 52067405440; one local run in three on an iPhone 18 Pro, iOS 27.2).
 Whether it happens is a matter of how far the second flick travelled: where
 it left the row wholly on screen the test passed (main's run 52039523248, two
 flicks), and where it left the row hanging off the bottom a third flick threw
-it past. #755's Map section made the list longer and the third flick common.
+it past. #755's Map section made the list longer and the third flick common (the
+section left again with the parked minimap, issue #777; the trap did not).
 
 The failure's screen recording is what shows it. The hierarchy captured at the
 failure has the list back at its top and reads as "the tap did nothing".
